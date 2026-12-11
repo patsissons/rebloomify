@@ -107,13 +107,10 @@ export function RecipeCard({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const favourite = favourites.has(entry.id)
-  // The count came with the page; adjust it for this visitor's own change
-  // since then (their favourite may or may not already be included).
-  const [initiallyFavourite] = useState(favourite)
-  const favouriteCount = Math.max(
-    0,
-    entry.favourites + Number(favourite) - Number(initiallyFavourite),
-  )
+  // The count came with the page and already includes this visitor's
+  // favourite if they had one; only changes made on this card adjust it.
+  const [countChange, setCountChange] = useState(0)
+  const favouriteCount = Math.max(0, entry.favourites + countChange)
 
   // Both actions need an account: signed-out visitors go to sign-in and
   // come back to the same page.
@@ -129,6 +126,7 @@ export function RecipeCard({
     setProblem(null)
     try {
       await toggleFavourite(entry.id)
+      setCountChange((change) => change + (favourite ? -1 : 1))
     } catch {
       setProblem('Could not update favourites. Please try again.')
     } finally {
