@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   INGEST_FAILURE_MESSAGES,
+  isWaterBalanced,
   recipeSchema,
+  studioRangeIssues,
   type Recipe,
 } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
@@ -15,6 +17,7 @@ import {
   fetchIteration,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
+import { describeRangeIssue } from '@/recipes/describe'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeEditor } from '@/recipes/RecipeEditor'
 import { signInUrl, useSession } from '@/session/SessionContext'
@@ -128,6 +131,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
   const ownBranch =
     user !== null && base.branch !== null && base.branch.ownerId === user.id
   const valid = recipeSchema.safeParse(recipe)
+  const rangeIssues = valid.success ? studioRangeIssues(valid.data) : []
+  const balanced = !valid.success || isWaterBalanced(valid.data)
   const unchanged = JSON.stringify(recipe) === JSON.stringify(base.recipe)
 
   async function save() {
@@ -214,6 +219,27 @@ function RemixEditor({ base }: { base: RemixBase }) {
               onChange={(event) => setMessage(event.target.value)}
             />
           </label>
+          {(rangeIssues.length > 0 || !balanced) && (
+            <div
+              role="note"
+              aria-label="xBloom compatibility"
+              className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm"
+            >
+              <p className="font-medium">
+                The xBloom app would not accept this recipe as it is
+              </p>
+              <ul className="mt-1 list-disc pl-5">
+                {!balanced && <li>Pours do not add up to dose × ratio</li>}
+                {rangeIssues.map((issue) => (
+                  <li key={issue.path}>{describeRangeIssue(issue)}</li>
+                ))}
+              </ul>
+              <p className="text-muted-foreground mt-1">
+                You can still save it here. What the machine does with values
+                outside the app’s ranges has not been tested.
+              </p>
+            </div>
+          )}
           {!valid.success && (
             <p role="alert" className="text-destructive text-sm">
               Some values are missing or out of range.

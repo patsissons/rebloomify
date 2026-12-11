@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Copy, Minus, Plus, Trash2 } from 'lucide-react'
 import {
   estimateBrewSeconds,
+  isWaterBalanced,
   scalePoursTo,
   STUDIO_LIMITS,
   targetWaterMl,
@@ -275,10 +276,15 @@ export function RecipeEditor({
   const grinderOff = recipe.grindSize === null
   const total = totalPourVolumeMl(recipe)
   const target = targetWaterMl(recipe)
-  // Ratios move in half steps, so the pours "match" when they are closer to
-  // this ratio than to its neighbours, not only when they are exact.
+  // The xBloom app only saves a recipe whose pours add up to dose × ratio
+  // exactly, so that is the rule here too.
+  const balanced = isWaterBalanced(recipe)
+  // Offer to change the ratio only when a half-step ratio fits exactly.
   const ratioFromPours = snap(total / recipe.doseG, 0.5)
-  const balanced = ratioFromPours === recipe.ratio
+  const ratioFits =
+    Math.abs(ratioFromPours * recipe.doseG - total) < 0.5 &&
+    ratioFromPours >= LIMITS.ratio.min &&
+    ratioFromPours <= LIMITS.ratio.max
   const canAdd = recipe.pours.length < LIMITS.pours.max
 
   return (
@@ -390,26 +396,21 @@ export function RecipeEditor({
               >
                 Scale pours to {target} ml
               </Button>
-              {ratioFromPours >= LIMITS.ratio.min &&
-                ratioFromPours <= LIMITS.ratio.max && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => set({ ratio: ratioFromPours })}
-                  >
-                    Set ratio to 1:{ratioFromPours}
-                  </Button>
-                )}
+              {ratioFits && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => set({ ratio: ratioFromPours })}
+                >
+                  Set ratio to 1:{ratioFromPours}
+                </Button>
+              )}
             </div>
           )}
 
           {/* Timeline: each pour's width is its share of the water. */}
-          <div
-            role="tablist"
-            aria-label="Pours"
-            className="flex h-16 gap-1 overflow-hidden rounded-lg"
-          >
+          <div role="tablist" aria-label="Pours" className="flex h-16 gap-1">
             {recipe.pours.map((item, index) => (
               <button
                 // Pours have no identity beyond their position.
@@ -424,9 +425,9 @@ export function RecipeEditor({
                   backgroundColor: temperatureColour(item.temperatureC),
                 }}
                 className={
-                  'flex min-w-12 basis-0 flex-col items-center justify-center px-1 text-xs font-medium text-white transition-opacity ' +
+                  'flex min-w-12 basis-0 flex-col items-center justify-center rounded-md px-1 text-xs font-medium text-white transition-opacity first:rounded-l-lg ' +
                   (index === selected
-                    ? 'ring-foreground ring-2 ring-inset'
+                    ? 'ring-foreground ring-offset-background ring-2 ring-offset-1'
                     : 'opacity-70 hover:opacity-100')
                 }
                 onClick={() => setSelectedIndex(index)}
@@ -442,7 +443,7 @@ export function RecipeEditor({
               type="button"
               disabled={!canAdd}
               title={canAdd ? undefined : `At most ${LIMITS.pours.max} pours`}
-              className="hover:bg-accent flex w-20 shrink-0 flex-col items-center justify-center rounded-r-lg border border-dashed text-xs disabled:opacity-50"
+              className="hover:bg-accent flex w-20 shrink-0 flex-col items-center justify-center rounded-md rounded-r-lg border border-dashed text-xs disabled:opacity-50"
               onClick={() =>
                 setPours(
                   [
@@ -536,7 +537,7 @@ export function RecipeEditor({
                   unit="ml"
                   value={pour.volumeMl}
                   min={5}
-                  max={200}
+                  max={LIMITS.volumeMl.max}
                   step={5}
                   onChange={(volumeMl) => setPour({ volumeMl })}
                 />
@@ -553,8 +554,8 @@ export function RecipeEditor({
                   label="Pause after"
                   unit="s"
                   value={pour.pauseS}
-                  min={0}
-                  max={90}
+                  min={LIMITS.pauseS.min}
+                  max={LIMITS.pauseS.max}
                   onChange={(pauseS) => setPour({ pauseS })}
                 />
                 <Segmented

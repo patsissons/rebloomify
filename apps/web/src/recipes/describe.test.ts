@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { diffRecipes, type Recipe } from '@rebloomify/core'
-import { describeDiff } from './describe'
+import { describeDiff, describeRangeIssue } from './describe'
 
 const pour = (volumeMl: number, temperatureC: number) => ({
   volumeMl,
@@ -84,5 +84,36 @@ describe('describeDiff', () => {
       label: 'Pour 3',
       after: '100 ml at 90 °C, circular, 3 ml/s, pause 10 s',
     })
+  })
+})
+
+describe('describeRangeIssue', () => {
+  it('names the field, its value and the allowed range', () => {
+    expect(
+      describeRangeIssue({ path: 'doseG', value: 26, min: 1, max: 25 }),
+    ).toBe('Dose 26 g (1–25 g)')
+    expect(
+      describeRangeIssue({
+        path: 'pours.1.temperatureC',
+        value: 99,
+        min: 40,
+        max: 95,
+      }),
+    ).toBe('Pour 2 temperature 99 °C (40–95 °C)')
+  })
+
+  it('explains values that are off the allowed steps, and too many pours', () => {
+    expect(
+      describeRangeIssue({
+        path: 'rpm',
+        value: 85,
+        min: 60,
+        max: 120,
+        step: 10,
+      }),
+    ).toBe('Grinder speed 85 RPM (steps of 10)')
+    expect(
+      describeRangeIssue({ path: 'pours', value: 8, min: 1, max: 7 }),
+    ).toBe('8 pours (at most 7)')
   })
 })

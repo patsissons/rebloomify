@@ -142,23 +142,25 @@ describe('RecipeEditor', () => {
     expect(screen.getByTestId('pour-total')).toHaveTextContent('256 ml')
     expect(changes()).toHaveTextContent('Bloom volume60 ml → 64 ml')
 
-    // Or keep the pours and let the ratio follow them. A small trim stays
-    // within the same half-step ratio, so it does not warn. (Stepping snaps
-    // to the 5 ml grid: 64 → 60 → 55 → 50 → 45.)
+    // Or keep the pours and let the ratio follow them. The check is exact
+    // (as in the xBloom app), so any trim shows it again.
     await selectPour(/^Bloom:/)
-    const decrease = screen.getByRole('button', { name: 'Decrease volume' })
-    await userEvent.click(decrease)
-    expect(screen.queryByRole('status')).toBeNull()
-    await userEvent.click(decrease)
-    await userEvent.click(decrease)
-    await userEvent.click(decrease)
-    expect(screen.getByRole('status')).toHaveTextContent('add up to 237 ml')
-
     await userEvent.click(
-      screen.getByRole('button', { name: 'Set ratio to 1:15' }),
+      screen.getByRole('button', { name: 'Decrease volume' }),
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('add up to 252 ml')
+    // 252 ml is not a half-step ratio of 16 g, so only scaling is offered.
+    expect(screen.queryByRole('button', { name: /^Set ratio/ })).toBeNull()
+
+    const volume = screen.getByLabelText('Volume (ml)')
+    await userEvent.clear(volume)
+    await userEvent.type(volume, '56')
+    // 248 ml is exactly 16 g at 1:15.5.
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Set ratio to 1:15.5' }),
     )
     expect(screen.queryByRole('status')).toBeNull()
-    expect(changes()).toHaveTextContent('Ratio1:16 → 1:15')
+    expect(changes()).toHaveTextContent('Ratio1:16 → 1:15.5')
   })
 
   it('turns the grinder off for pre-ground coffee', async () => {

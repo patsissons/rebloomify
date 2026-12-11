@@ -57,19 +57,92 @@ export const recipeSchema = z.object({
 export type Recipe = z.infer<typeof recipeSchema>
 
 /**
- * What the Studio accepts, per community protocol documentation. The schema
- * above is deliberately looser so recipes published elsewhere can be stored
- * as-is; editors and send-to-machine code enforce these.
+ * The ranges the xBloom app offers for the Studio. Sources: community
+ * protocol documentation of the app's controls, and the values used across
+ * every Studio recipe published on xBloom's hub (December 2026): grinder
+ * speed is only ever 60–120 in steps of 10, grind 1–80, dose up to 25 g,
+ * ratio 1:5–1:25 in half steps.
+ *
+ * What the machine itself does outside these is not established (the wire
+ * format could carry other values), so editors warn rather than assume. The
+ * schema above is deliberately looser, so recipes published elsewhere can
+ * be stored as they are.
  */
 export const STUDIO_LIMITS = {
-  doseG: { min: 1, max: 20 },
-  ratio: { min: 10, max: 20 },
+  /** The app's dose range also depends on the dripper. */
+  doseG: { min: 1, max: 25 },
+  ratio: { min: 5, max: 25 },
   grindSize: { min: 1, max: 80 },
   rpm: { min: 60, max: 120, step: 10 },
-  pours: { min: 2, max: 7 },
+  pours: { min: 1, max: 7 },
+  /** Below and above this the app offers "room temperature" and "boiling". */
   temperatureC: { min: 40, max: 95 },
   flowRateMlPerS: { min: 3, max: 3.5 },
+  volumeMl: { min: 1, max: 240 },
+  pauseS: { min: 0, max: 59 },
 } as const
+
+export interface RangeIssue {
+  /** Dotted path, e.g. `doseG` or `pours.1.temperatureC`. */
+  path: string
+  value: number
+  min: number
+  max: number
+  /** Set when the value is in range but not on an allowed step. */
+  step?: number
+}
+
+/**
+ * Every value in the recipe that the xBloom app would not let you set for
+ * the Studio. An empty list means the recipe can be recreated there as is.
+ */
+export function studioRangeIssues(recipe: Recipe): RangeIssue[] {
+  const issues: RangeIssue[] = []
+  const check = (
+    path: string,
+    value: number | null,
+    range: { min: number; max: number; step?: number },
+  ) => {
+    if (value === null || !Number.isFinite(value)) return
+    if (value < range.min || value > range.max) {
+      issues.push({ path, value, min: range.min, max: range.max })
+    } else if (range.step && (value - range.min) % range.step !== 0) {
+      issues.push({ path, value, ...range, step: range.step })
+    }
+  }
+  const limits = STUDIO_LIMITS
+  check('doseG', recipe.doseG, limits.doseG)
+  check('ratio', recipe.ratio, limits.ratio)
+  check('grindSize', recipe.grindSize, limits.grindSize)
+  if (recipe.grindSize !== null) check('rpm', recipe.rpm, limits.rpm)
+  recipe.pours.forEach((pour, index) => {
+    check(`pours.${index}.volumeMl`, pour.volumeMl, limits.volumeMl)
+    check(`pours.${index}.temperatureC`, pour.temperatureC, limits.temperatureC)
+    check(
+      `pours.${index}.flowRateMlPerS`,
+      pour.flowRateMlPerS,
+      limits.flowRateMlPerS,
+    )
+    check(`pours.${index}.pauseS`, pour.pauseS, limits.pauseS)
+  })
+  if (recipe.pours.length > limits.pours.max) {
+    issues.push({
+      path: 'pours',
+      value: recipe.pours.length,
+      min: limits.pours.min,
+      max: limits.pours.max,
+    })
+  }
+  return issues
+}
+
+/**
+ * Whether the pours add up to dose × ratio. The xBloom app requires this
+ * exactly before it will save a recipe.
+ */
+export function isWaterBalanced(recipe: Recipe): boolean {
+  return Math.abs(totalPourVolumeMl(recipe) - recipe.doseG * recipe.ratio) < 0.5
+}
 
 /** Total water across all pours, ml (excludes bypass). */
 export function totalPourVolumeMl(recipe: Recipe): number {

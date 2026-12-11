@@ -123,6 +123,22 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
     'The pours add up to 240 ml',
   )
   await page.getByRole('button', { name: 'Add pour' }).click()
+  // Still unbalanced, and the new pour gets a pause the app does not offer:
+  // both are pointed out, but saving is allowed.
+  await page
+    .getByRole('group', { name: 'Pour 4' })
+    .getByLabel('Pause after (s)')
+    .fill('75')
+  const compatibility = page.getByRole('note', { name: 'xBloom compatibility' })
+  await expect(compatibility).toContainText(
+    'Pours do not add up to dose × ratio',
+  )
+  await expect(compatibility).toContainText('Pour 4 pause 75 s (0–59 s)')
+  await page
+    .getByRole('group', { name: 'Pour 4' })
+    .getByLabel('Pause after (s)')
+    .fill('10')
+  await expect(compatibility).not.toContainText('Pour 4 pause')
   await page.getByRole('button', { name: 'Save iteration' }).click()
 
   const iterations = page.getByRole('list', { name: 'Iterations' })

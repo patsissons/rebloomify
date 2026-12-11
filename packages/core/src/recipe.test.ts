@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { diffRecipes, isEmptyDiff } from './diff'
 import {
   estimateBrewSeconds,
+  isWaterBalanced,
   recipeSchema,
   scalePoursTo,
+  studioRangeIssues,
   targetWaterMl,
   totalPourVolumeMl,
   type Recipe,
@@ -139,5 +141,49 @@ describe('brew maths', () => {
   it('leaves pours alone when there is nothing sensible to scale', () => {
     expect(scalePoursTo([], 200)).toEqual([])
     expect(scalePoursTo(base.pours, 0)).toBe(base.pours)
+  })
+})
+
+describe('studioRangeIssues', () => {
+  it('finds nothing wrong with a normal Studio recipe', () => {
+    expect(studioRangeIssues(base)).toEqual([])
+  })
+
+  it('reports values outside the app’s ranges, by path', () => {
+    const recipe: Recipe = {
+      ...base,
+      doseG: 26,
+      pours: [
+        { ...base.pours[0]!, temperatureC: 99, pauseS: 75 },
+        ...base.pours.slice(1),
+      ],
+    }
+
+    expect(studioRangeIssues(recipe)).toEqual([
+      { path: 'doseG', value: 26, min: 1, max: 25 },
+      { path: 'pours.0.temperatureC', value: 99, min: 40, max: 95 },
+      { path: 'pours.0.pauseS', value: 75, min: 0, max: 59 },
+    ])
+  })
+
+  it('reports a grinder speed that is not a multiple of 10', () => {
+    expect(studioRangeIssues({ ...base, rpm: 85 })).toEqual([
+      { path: 'rpm', value: 85, min: 60, max: 120, step: 10 },
+    ])
+    expect(studioRangeIssues({ ...base, rpm: 130 })).toEqual([
+      { path: 'rpm', value: 130, min: 60, max: 120 },
+    ])
+  })
+
+  it('ignores grinder settings when the grinder is off', () => {
+    expect(studioRangeIssues({ ...base, grindSize: null, rpm: 5 })).toEqual([])
+  })
+})
+
+describe('isWaterBalanced', () => {
+  it('requires the pours to add up to dose × ratio', () => {
+    expect(isWaterBalanced(base)).toBe(true)
+    expect(isWaterBalanced({ ...base, ratio: 14.5 })).toBe(false)
+    expect(isWaterBalanced({ ...base, doseG: 16 })).toBe(false)
   })
 })
