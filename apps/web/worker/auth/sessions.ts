@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ulid } from '../lib/id'
 import { randomToken, sha256Base64Url, type Identity } from './oidc'
 
 export const SESSION_COOKIE = 'rb_session'
@@ -28,7 +29,7 @@ export async function upsertUser(
        RETURNING id`,
     )
     .bind(
-      crypto.randomUUID(),
+      ulid(),
       identity.sub,
       identity.provider,
       identity.email,
