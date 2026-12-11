@@ -4,7 +4,6 @@ import {
   AUTHOR_LABELS,
   CUP_TYPE_LABELS,
   MACHINE_LABELS,
-  ROAST_LABELS,
   type CatalogFacets,
   type CatalogPage,
 } from '@rebloomify/core'
@@ -133,7 +132,7 @@ export function CataloguePage() {
           value={searchText}
           onChange={(event) => setSearchText(event.target.value)}
         />
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <FilterSelect
             name="Machine"
             value={params.machine}
@@ -145,18 +144,6 @@ export function CataloguePage() {
             value={params.cupType}
             options={withCount(facets?.cupTypes, CUP_TYPE_LABELS)}
             onChange={set('cupType')}
-          />
-          <FilterSelect
-            name="Roast"
-            value={params.roast}
-            options={withCount(facets?.roasts, ROAST_LABELS)}
-            onChange={set('roast')}
-          />
-          <FilterSelect
-            name="Process"
-            value={params.process}
-            options={withCount(facets?.processes, {})}
-            onChange={set('process')}
           />
           <FilterSelect
             name="Published by"
@@ -200,8 +187,6 @@ export function CataloguePage() {
                 q: '',
                 machine: '',
                 cupType: '',
-                roast: '',
-                process: '',
                 author: '',
                 tags: '',
                 notTags: '',
@@ -221,6 +206,7 @@ export function CataloguePage() {
               key={entry.id}
               entry={entry}
               onTag={(tag) => onSetTag(tag, 'include')}
+              onFilter={(key, value) => update({ [key]: value })}
             />
           ))}
         </div>

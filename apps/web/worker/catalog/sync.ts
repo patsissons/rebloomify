@@ -24,6 +24,7 @@ export async function upsertCatalogEntries(
     entries.map((entry) => ({
       ...entry,
       official: entry.official ? 1 : 0,
+      regions: JSON.stringify(entry.regions ?? []),
       origins: JSON.stringify(entry.origins),
       varietals: JSON.stringify(entry.varietals),
       processes: JSON.stringify(entry.processes),
@@ -39,14 +40,14 @@ export async function upsertCatalogEntries(
       .prepare(
         `INSERT INTO catalog_entries (
            source_id, external_id, recipe_id, title, author, official, recipe_type,
-           machine, cup_type, kind, roast, origins, varietals, processes,
+           machine, cup_type, kind, roast, regions, origins, varietals, processes,
            flavors, likes, share_url, source_url
          )
          SELECT ?2, value ->> 'externalId', value ->> 'recipeId',
            value ->> 'title',
            value ->> 'author', value ->> 'official', value ->> 'recipeType',
            value ->> 'machine', value ->> 'cupType', value ->> 'kind',
-           value ->> 'roast', value ->> 'origins', value ->> 'varietals',
+           value ->> 'roast', value ->> 'regions', value ->> 'origins', value ->> 'varietals',
            value ->> 'processes', value ->> 'flavors', value ->> 'likes',
            value ->> 'shareUrl', value ->> 'sourceUrl'
          FROM json_each(?1)
@@ -57,7 +58,7 @@ export async function upsertCatalogEntries(
            official = excluded.official, recipe_type = excluded.recipe_type,
            machine = excluded.machine, cup_type = excluded.cup_type,
            kind = excluded.kind, roast = excluded.roast,
-           origins = excluded.origins, varietals = excluded.varietals,
+           regions = excluded.regions, origins = excluded.origins, varietals = excluded.varietals,
            processes = excluded.processes, flavors = excluded.flavors,
            likes = excluded.likes, share_url = excluded.share_url,
            source_url = excluded.source_url, last_seen_at = unixepoch()`,

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { RecipeType } from '@rebloomify/core'
+import { growingRegions, type RecipeType } from '@rebloomify/core'
 import type { NewCatalogEntryRow } from '../db/schema'
 
 /**
@@ -91,12 +91,18 @@ export function mapHubItem(
   const item = parsed.data
 
   const model = item.model?.toLowerCase()
+  const title = item.recipeName.replace(/\s+/g, ' ')
+  const origins = tags(item.origin)
+  // Origin text is the best source; recipes without one often name the
+  // country in their title.
+  const fromOrigins = growingRegions(item.origin)
+  const regions = fromOrigins.length > 0 ? fromOrigins : growingRegions([title])
   const roast = item.roast
   return {
     sourceId: HUB_SOURCE_ID,
     externalId: String(item.communityRecipeId),
     recipeId: item.recipeId != null ? String(item.recipeId) : null,
-    title: item.recipeName.replace(/\s+/g, ' '),
+    title,
     author: item.userName?.trim() || 'Unknown',
     official: item.official === 1,
     recipeType,
@@ -107,7 +113,8 @@ export function mapHubItem(
       typeof roast === 'number' && roast >= 1 && roast <= 5
         ? Math.round(roast)
         : null,
-    origins: tags(item.origin),
+    regions,
+    origins,
     varietals: tags(item.varietal),
     processes: tags(item.process),
     flavors: tags(item.flavor),

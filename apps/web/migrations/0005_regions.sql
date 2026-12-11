@@ -1,0 +1,1 @@
+ALTER TABLE `catalog_entries` ADD `regions` text DEFAULT '[]' NOT NULL;

@@ -20,6 +20,8 @@ export const catalogEntrySchema = z.object({
   cupType: cupTypeSchema.nullable(),
   kind: z.string().nullable(),
   roast: z.number().int().nullable(),
+  /** Normalised growing regions, e.g. `Ethiopia`, `Ethiopia/Guji`. */
+  regions: z.array(z.string()),
   origins: z.array(z.string()),
   varietals: z.array(z.string()),
   processes: z.array(z.string()),
@@ -65,8 +67,6 @@ export const catalogQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   machine: machineSchema.optional(),
   cupType: cupTypeSchema.optional(),
-  roast: z.coerce.number().int().min(1).max(5).optional(),
-  process: z.string().trim().min(1).max(60).optional(),
   type: recipeTypeSchema.optional(),
   author: catalogAuthorSchema.optional(),
   /** Recipes must carry every one of these tags. */
@@ -93,8 +93,6 @@ export const catalogFacetsSchema = z.object({
   authors: facetSchema,
   machines: facetSchema,
   cupTypes: facetSchema,
-  roasts: facetSchema,
-  processes: facetSchema,
 })
 export type CatalogFacets = z.infer<typeof catalogFacetsSchema>
 
@@ -110,6 +108,49 @@ export const ROAST_LABELS: Record<number, string> = {
   3: 'Medium',
   4: 'Medium-dark',
   5: 'Dark',
+}
+
+/**
+ * Namespaced tags. Plain tags match a recipe's origins, varietals,
+ * processes and flavours as written; these match a specific attribute.
+ * Tag matching ignores case.
+ */
+export const ROAST_TAG_PREFIX = 'roast:'
+export const ORIGIN_TAG_PREFIX = 'origin:'
+
+const ROAST_SLUGS: Record<number, string> = {
+  1: 'light',
+  2: 'medium-light',
+  3: 'medium',
+  4: 'medium-dark',
+  5: 'dark',
+}
+
+/** `roast:medium` for roast level 3; null for an unknown level. */
+export function roastTag(roast: number | null): string | null {
+  const slug = roast === null ? undefined : ROAST_SLUGS[roast]
+  return slug ? `${ROAST_TAG_PREFIX}${slug}` : null
+}
+
+/** The roast level (1–5) a `roast:` tag names, or null. */
+export function roastFromTag(tag: string): number | null {
+  const lower = tag.toLowerCase()
+  if (!lower.startsWith(ROAST_TAG_PREFIX)) return null
+  const slug = lower.slice(ROAST_TAG_PREFIX.length)
+  const match = Object.entries(ROAST_SLUGS).find(([, value]) => value === slug)
+  return match ? Number(match[0]) : null
+}
+
+/** `origin:Ethiopia/Guji` for the region `Ethiopia/Guji`. */
+export function originTag(region: string): string {
+  return `${ORIGIN_TAG_PREFIX}${region}`
+}
+
+/** The region an `origin:` tag names, or null if it is another kind of tag. */
+export function regionFromTag(tag: string): string | null {
+  return tag.toLowerCase().startsWith(ORIGIN_TAG_PREFIX)
+    ? tag.slice(ORIGIN_TAG_PREFIX.length).trim() || null
+    : null
 }
 
 export const AUTHOR_LABELS = {

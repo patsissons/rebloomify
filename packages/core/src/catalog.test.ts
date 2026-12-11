@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { catalogQuerySchema, parseTagList, toFtsQuery } from './catalog'
+import {
+  catalogQuerySchema,
+  originTag,
+  parseTagList,
+  regionFromTag,
+  roastFromTag,
+  roastTag,
+  toFtsQuery,
+} from './catalog'
 
 describe('toFtsQuery', () => {
   it('requires every word as a prefix match', () => {
@@ -23,9 +31,8 @@ describe('toFtsQuery', () => {
 
 describe('catalogQuerySchema', () => {
   it('defaults to the first page and coerces numbers', () => {
-    expect(catalogQuerySchema.parse({ roast: '2' })).toEqual({
-      roast: 2,
-      page: 1,
+    expect(catalogQuerySchema.parse({ page: '2' })).toEqual({
+      page: 2,
       tags: [],
       notTags: [],
     })
@@ -38,9 +45,8 @@ describe('catalogQuerySchema', () => {
     expect(catalogQuerySchema.safeParse({ author: 'me' }).success).toBe(false)
   })
 
-  it('rejects unknown machines and out-of-range roasts', () => {
+  it('rejects unknown machines', () => {
     expect(catalogQuerySchema.safeParse({ machine: 'j99' }).success).toBe(false)
-    expect(catalogQuerySchema.safeParse({ roast: '9' }).success).toBe(false)
   })
 })
 
@@ -65,5 +71,23 @@ describe('parseTagList', () => {
 
     expect(query.tags).toEqual(['Kenya'])
     expect(query.notTags).toEqual(['Honey', 'Dark'])
+  })
+})
+
+describe('namespaced tags', () => {
+  it('converts roast levels to tags and back, ignoring case', () => {
+    expect(roastTag(3)).toBe('roast:medium')
+    expect(roastTag(null)).toBeNull()
+    expect(roastTag(9)).toBeNull()
+    expect(roastFromTag('Roast:Medium-Dark')).toBe(4)
+    expect(roastFromTag('roast:burnt')).toBeNull()
+    expect(roastFromTag('medium')).toBeNull()
+  })
+
+  it('converts regions to tags and back', () => {
+    expect(originTag('Ethiopia/Guji')).toBe('origin:Ethiopia/Guji')
+    expect(regionFromTag('Origin:Ethiopia/Guji')).toBe('Ethiopia/Guji')
+    expect(regionFromTag('Ethiopia')).toBeNull()
+    expect(regionFromTag('origin:')).toBeNull()
   })
 })

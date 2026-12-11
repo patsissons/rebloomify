@@ -16,6 +16,7 @@ const entry: CatalogEntry = {
   cupType: 'omni',
   kind: 'Single Origin',
   roast: 1,
+  regions: ['Ethiopia'],
   origins: ['Ethiopia'],
   varietals: ['Heirloom'],
   processes: ['Natural'],
@@ -33,8 +34,6 @@ const facets: CatalogFacets = {
   ],
   machines: [{ value: 'studio', count: 2 }],
   cupTypes: [{ value: 'omni', count: 2 }],
-  roasts: [{ value: '1', count: 2 }],
-  processes: [{ value: 'Natural', count: 2 }],
 }
 
 function stubApi(
@@ -99,12 +98,14 @@ describe('App', () => {
     const card = await screen.findByTestId('recipe-card')
     expect(within(card).getByText('Guji Natural')).toBeInTheDocument()
     expect(
-      within(card).getByRole('button', { name: 'Filter by Ethiopia' }),
+      within(card).getByRole('button', { name: 'Filter by origin:Ethiopia' }),
     ).toBeInTheDocument()
     expect(
       within(card).getByRole('button', { name: 'Filter by Blueberry' }),
     ).toBeInTheDocument()
-    expect(within(card).getByText('Light roast')).toBeInTheDocument()
+    expect(
+      within(card).getByRole('button', { name: 'Filter by roast:light' }),
+    ).toHaveTextContent('Light roast')
     expect(
       within(card).getByRole('link', { name: 'Open on xBloom' }),
     ).toHaveAttribute('href', entry.shareUrl)
@@ -133,18 +134,18 @@ describe('App', () => {
   })
 
   it('restores filters from the URL and pages through results', async () => {
-    window.history.replaceState(null, '', '/?roast=1')
+    window.history.replaceState(null, '', '/?machine=studio')
     const requests = stubApi(onePage([entry], 60))
     render(<App />)
 
     expect(await screen.findByText('Page 1 of 3')).toBeInTheDocument()
-    expect(requests).toContain('/api/catalog?roast=1')
+    expect(requests).toContain('/api/catalog?machine=studio')
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
 
     await userEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     await vi.waitFor(() =>
-      expect(requests).toContain('/api/catalog?roast=1&page=2'),
+      expect(requests).toContain('/api/catalog?machine=studio&page=2'),
     )
   })
 
@@ -276,24 +277,24 @@ describe('App', () => {
     const card = await screen.findByTestId('recipe-card')
 
     await userEvent.click(
-      within(card).getByRole('button', { name: 'Filter by Ethiopia' }),
+      within(card).getByRole('button', { name: 'Filter by Natural' }),
     )
     await vi.waitFor(() =>
-      expect(requests).toContain('/api/catalog?tags=Ethiopia'),
+      expect(requests).toContain('/api/catalog?tags=Natural'),
     )
 
     await userEvent.click(
       screen.getByRole('button', {
-        name: 'Including Ethiopia. Switch to exclude.',
+        name: 'Including Natural. Switch to exclude.',
       }),
     )
     await vi.waitFor(() =>
-      expect(requests).toContain('/api/catalog?notTags=Ethiopia'),
+      expect(requests).toContain('/api/catalog?notTags=Natural'),
     )
-    expect(screen.getByTestId('tag-exclude')).toHaveTextContent('Ethiopia')
+    expect(screen.getByTestId('tag-exclude')).toHaveTextContent('Natural')
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Remove Ethiopia filter' }),
+      screen.getByRole('button', { name: 'Remove Natural filter' }),
     )
     await vi.waitFor(() => expect(window.location.search).toBe(''))
     expect(screen.queryByRole('list', { name: 'Tag filters' })).toBeNull()
@@ -327,5 +328,64 @@ describe('App', () => {
     expect(
       screen.getByRole('button', { name: 'Add Kenyan SL28 filter' }),
     ).toBeInTheDocument()
+  })
+
+  it('adds region and roast from a card as namespaced tags', async () => {
+    const requests = stubApi(onePage([entry]))
+    render(<App />)
+    const card = await screen.findByTestId('recipe-card')
+
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Filter by origin:Ethiopia' }),
+    )
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Filter by roast:light' }),
+    )
+
+    await vi.waitFor(() =>
+      expect(requests).toContain(
+        '/api/catalog?tags=origin%3AEthiopia%2Croast%3Alight',
+      ),
+    )
+  })
+
+  it('sets the dropdowns when machine, brewer or published badges are clicked', async () => {
+    const requests = stubApi(onePage([entry]))
+    render(<App />)
+    const card = await screen.findByTestId('recipe-card')
+
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Show only Studio recipes' }),
+    )
+    await userEvent.click(
+      within(card).getByRole('button', {
+        name: 'Show only Omni dripper recipes',
+      }),
+    )
+    await userEvent.click(
+      within(card).getByRole('button', {
+        name: 'Show only official xBloom recipes',
+      }),
+    )
+
+    await vi.waitFor(() =>
+      expect(requests).toContain(
+        '/api/catalog?machine=studio&cupType=omni&author=official',
+      ),
+    )
+    expect(screen.getByLabelText('Machine')).toHaveValue('studio')
+    expect(screen.getByLabelText('Brewer')).toHaveValue('omni')
+    expect(screen.getByLabelText('Published by')).toHaveValue('official')
+  })
+
+  it('marks community recipes with a Community badge', async () => {
+    stubApi(onePage([{ ...entry, official: false }]))
+    render(<App />)
+    const card = await screen.findByTestId('recipe-card')
+
+    expect(
+      within(card).getByRole('button', { name: 'Show only community recipes' }),
+    ).toHaveTextContent('Community')
+    expect(within(card).queryByText('Official')).toBeNull()
   })
 })

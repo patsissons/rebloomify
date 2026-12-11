@@ -4,8 +4,6 @@ export const FILTER_KEYS = [
   'q',
   'machine',
   'cupType',
-  'roast',
-  'process',
   'author',
   'tags',
   'notTags',

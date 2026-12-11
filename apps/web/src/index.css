@@ -122,3 +122,17 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Everything clickable gets a pointer; disabled controls do not. */
+@layer base {
+  a[href],
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  select:not(:disabled),
+  summary,
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  label:has(input[type='checkbox'], input[type='radio']) {
+    cursor: pointer;
+  }
+}

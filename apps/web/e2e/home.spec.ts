@@ -25,7 +25,7 @@ test('catalogue API searches, filters and never returns brew parameters', async 
   expect(page.items[0].title).toBe('Test Roasters Guji Natural')
 
   const washed = await (
-    await request.get('/api/catalog?q=test+roasters&process=washed')
+    await request.get('/api/catalog?q=test+roasters&tags=washed')
   ).json()
   expect(washed.items.map((item: { title: string }) => item.title)).toEqual([
     'Test Roasters Huila Washed',
@@ -51,7 +51,7 @@ test('search and filter the catalogue, then open a recipe at its source', async 
   const card = page.getByTestId('recipe-card')
   await expect(card).toContainText('Test Roasters Huila Washed')
   await expect(
-    card.getByRole('button', { name: 'Filter by Colombia' }),
+    card.getByRole('button', { name: 'Filter by origin:Colombia' }),
   ).toBeVisible()
   await expect(
     card.getByRole('link', { name: 'Open on xBloom' }),
@@ -191,4 +191,87 @@ test('tag search endpoint matches partial text and treats wildcards literally', 
   expect((await search('APPLE')).map((tag) => tag.value)).toContain('Red Apple')
   expect(await search('%')).toEqual([])
   expect(await search('')).toEqual([])
+})
+
+test('roast and growing region filter as tags; badges set the dropdowns', async ({
+  page,
+  request,
+}) => {
+  // API: namespaced tags, several at once, include and exclude.
+  const titles = async (query: string) =>
+    (
+      (
+        await (
+          await request.get(`/api/catalog?q=test+roasters&${query}`)
+        ).json()
+      ).items as { title: string }[]
+    )
+      .map((item) => item.title)
+      .sort()
+  expect(await titles('tags=roast:light')).toEqual([
+    'Test Roasters Guji Natural',
+  ])
+  expect(await titles('notTags=roast:light,roast:dark')).toEqual([
+    'Test Roasters Huila Washed',
+  ])
+  expect(await titles('tags=origin:brazil')).toEqual([
+    'House Espresso Blend as filter',
+  ])
+  expect(await titles('tags=roast:nonsense')).toEqual([])
+
+  // UI: roast and region chips add namespaced tags.
+  await page.goto('/?q=test+roasters')
+  const guji = page
+    .getByTestId('recipe-card')
+    .filter({ hasText: 'Guji Natural' })
+  await guji.getByRole('button', { name: 'Filter by roast:light' }).click()
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+  await expect(page.getByTestId('tag-include')).toHaveText('roast:light')
+  await page
+    .getByRole('button', { name: 'Including roast:light. Switch to exclude.' })
+    .click()
+  await expect(page.getByRole('status')).toHaveText('2 recipes')
+
+  // Tag search finds the namespaced tags too.
+  await page.getByLabel('Tags', { exact: true }).fill('origin:col')
+  await page.getByRole('button', { name: 'Add origin:Colombia filter' }).click()
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+
+  // Badges set their dropdowns.
+  const huila = page.getByTestId('recipe-card').filter({ hasText: 'Huila' })
+  await huila
+    .getByRole('button', { name: 'Show only Original recipes' })
+    .click()
+  await huila.getByRole('button', { name: 'Show only xPod recipes' }).click()
+  await huila
+    .getByRole('button', { name: 'Show only official xBloom recipes' })
+    .click()
+  await expect(page.getByLabel('Machine')).toHaveValue('original')
+  await expect(page.getByLabel('Brewer')).toHaveValue('xpod')
+  await expect(page.getByLabel('Published by')).toHaveValue('official')
+  await expect(page.getByRole('combobox', { name: 'Roast' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Process' })).toHaveCount(0)
+})
+
+test('everything clickable shows a pointer cursor', async ({ page }) => {
+  await page.goto('/?q=test+roasters&tags=Natural')
+  const card = page.getByTestId('recipe-card').first()
+  await expect(card).toBeVisible()
+
+  for (const target of [
+    page.getByRole('button', { name: 'Sign in' }),
+    page.getByRole('button', { name: 'Switch to dark theme' }),
+    page.getByLabel('Machine'),
+    page.getByRole('button', { name: 'Clear filters' }),
+    page.getByRole('button', { name: 'Including Natural. Switch to exclude.' }),
+    page.getByRole('button', { name: 'Remove Natural filter' }),
+    card.getByRole('button', { name: 'Remix' }),
+    card.getByRole('button', { name: 'Add to favourites' }),
+    card.getByRole('button', { name: /^Show only .* recipes$/ }).first(),
+    card.getByRole('button', { name: /^Filter by / }).first(),
+    card.getByRole('link', { name: 'Open on xBloom' }),
+    page.getByRole('link', { name: 'ReBloomify' }),
+  ]) {
+    await expect(target).toHaveCSS('cursor', 'pointer')
+  }
 })

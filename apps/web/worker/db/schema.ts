@@ -44,6 +44,11 @@ export const catalogEntries = sqliteTable(
     kind: text('kind'),
     /** 1 (light) to 5 (dark). */
     roast: integer('roast'),
+    /** Normalised growing regions (see growingRegions in core). */
+    regions: text('regions', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
     origins: text('origins', { mode: 'json' }).$type<string[]>().notNull(),
     varietals: text('varietals', { mode: 'json' }).$type<string[]>().notNull(),
     processes: text('processes', { mode: 'json' }).$type<string[]>().notNull(),

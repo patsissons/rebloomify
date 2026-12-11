@@ -17,6 +17,7 @@ describe('mapHubItem', () => {
       cupType: 'omni',
       kind: 'Single Origin',
       roast: 1,
+      regions: ['Ethiopia'],
       origins: ['Ethiopia'],
       varietals: ['Heirloom'],
       processes: ['Natural'],
@@ -43,6 +44,19 @@ describe('mapHubItem', () => {
 
   it('unwraps tags that the hub double-encodes as JSON', () => {
     expect(mapHubItem(fixtures[1], 'coffee')?.processes).toEqual(['Washed'])
+  })
+
+  it('normalises growing regions from the origin, else from the title', () => {
+    expect(
+      mapHubItem({ ...fixtures[0], origin: ['埃塞 古吉', 'Huila'] }, 'coffee')
+        ?.regions,
+    ).toEqual(['Colombia', 'Colombia/Huila', 'Ethiopia', 'Ethiopia/Guji'])
+    expect(
+      mapHubItem(
+        { ...fixtures[0], origin: [], recipeName: 'Kenya AA washed' },
+        'coffee',
+      )?.regions,
+    ).toEqual(['Kenya'])
   })
 
   it('tolerates missing optional fields', () => {

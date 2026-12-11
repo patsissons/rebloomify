@@ -1,5 +1,9 @@
 import {
   CATALOG_PAGE_SIZE,
+  ORIGIN_TAG_PREFIX,
+  regionFromTag,
+  roastFromTag,
+  ROAST_TAG_PREFIX,
   TAG_SEARCH_LIMIT,
   toFtsQuery,
   type CatalogEntry,
@@ -21,6 +25,7 @@ export interface EntryRow {
   cup_type: CatalogEntry['cupType']
   kind: string | null
   roast: number | null
+  regions: string
   origins: string
   varietals: string
   processes: string
@@ -43,6 +48,7 @@ export function toEntry(row: EntryRow): CatalogEntry {
     cupType: row.cup_type,
     kind: row.kind,
     roast: row.roast,
+    regions: JSON.parse(row.regions) as string[],
     origins: JSON.parse(row.origins) as string[],
     varietals: JSON.parse(row.varietals) as string[],
     processes: JSON.parse(row.processes) as string[],
@@ -55,11 +61,33 @@ export function toEntry(row: EntryRow): CatalogEntry {
 
 const TAG_COLUMNS = ['origins', 'varietals', 'processes', 'flavors'] as const
 
-/** True when the entry carries the tag in any of its tag lists. */
-const HAS_TAG = `(${TAG_COLUMNS.map(
-  (column) =>
-    `EXISTS (SELECT 1 FROM json_each(e.${column}) WHERE value = ? COLLATE NOCASE)`,
-).join(' OR ')})`
+const inList = (column: string) =>
+  `EXISTS (SELECT 1 FROM json_each(e.${column}) WHERE value = ? COLLATE NOCASE)`
+
+/** True when the entry carries a plain tag in any of its tag lists. */
+const HAS_PLAIN_TAG = `(${TAG_COLUMNS.map(inList).join(' OR ')})`
+
+/**
+ * SQL condition and parameters for "the entry has this tag".
+ * - `roast:medium` matches the roast level.
+ * - `origin:Ethiopia/Guji` matches a normalised growing region.
+ * - anything else matches origins, varietals, processes or flavours as
+ *   written.
+ */
+export function tagCondition(tag: string): {
+  sql: string
+  params: (string | number)[]
+} {
+  const lower = tag.toLowerCase()
+  if (lower.startsWith(ROAST_TAG_PREFIX)) {
+    // An unknown roast name matches nothing rather than everything.
+    return { sql: 'e.roast = ?', params: [roastFromTag(tag) ?? -1] }
+  }
+  if (lower.startsWith(ORIGIN_TAG_PREFIX)) {
+    return { sql: inList('regions'), params: [regionFromTag(tag) ?? ''] }
+  }
+  return { sql: HAS_PLAIN_TAG, params: TAG_COLUMNS.map(() => tag) }
+}
 
 export async function searchCatalog(
   db: D1Database,
@@ -83,10 +111,6 @@ export async function searchCatalog(
     where.push('e.cup_type = ?')
     params.push(query.cupType)
   }
-  if (query.roast) {
-    where.push('e.roast = ?')
-    params.push(query.roast)
-  }
   if (query.type) {
     where.push('e.recipe_type = ?')
     params.push(query.type)
@@ -95,19 +119,16 @@ export async function searchCatalog(
     where.push('e.official = ?')
     params.push(query.author === 'official' ? 1 : 0)
   }
-  if (query.process) {
-    where.push(
-      'EXISTS (SELECT 1 FROM json_each(e.processes) WHERE value = ? COLLATE NOCASE)',
-    )
-    params.push(query.process)
-  }
   for (const tag of query.tags) {
-    where.push(HAS_TAG)
-    params.push(...TAG_COLUMNS.map(() => tag))
+    const condition = tagCondition(tag)
+    where.push(condition.sql)
+    params.push(...condition.params)
   }
   for (const tag of query.notTags) {
-    where.push(`NOT ${HAS_TAG}`)
-    params.push(...TAG_COLUMNS.map(() => tag))
+    const condition = tagCondition(tag)
+    // IS NOT TRUE so that entries with no roast are kept when excluding one.
+    where.push(`(${condition.sql}) IS NOT TRUE`)
+    params.push(...condition.params)
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
 
@@ -148,23 +169,18 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
       `SELECT ${column} AS value, count(*) AS count FROM catalog_entries
        WHERE ${column} IS NOT NULL GROUP BY ${column} ORDER BY count DESC`,
     )
-  const [total, authors, machines, cupTypes, roasts, processes] =
-    await db.batch<FacetRow | { total: number }>([
-      db.prepare('SELECT count(*) AS total FROM catalog_entries'),
-      db.prepare(
-        `SELECT CASE official WHEN 1 THEN 'official' ELSE 'community' END AS value,
+  const [total, authors, machines, cupTypes] = await db.batch<
+    FacetRow | { total: number }
+  >([
+    db.prepare('SELECT count(*) AS total FROM catalog_entries'),
+    db.prepare(
+      `SELECT CASE official WHEN 1 THEN 'official' ELSE 'community' END AS value,
          count(*) AS count
        FROM catalog_entries GROUP BY official ORDER BY official DESC`,
-      ),
-      group('machine'),
-      group('cup_type'),
-      group('roast'),
-      db.prepare(
-        `SELECT j.value AS value, count(*) AS count
-       FROM catalog_entries e, json_each(e.processes) j
-       GROUP BY j.value COLLATE NOCASE ORDER BY count DESC LIMIT 30`,
-      ),
-    ])
+    ),
+    group('machine'),
+    group('cup_type'),
+  ])
   const facet = (result: D1Result<FacetRow | { total: number }> | undefined) =>
     ((result?.results ?? []) as FacetRow[]).map((row) => ({
       value: String(row.value),
@@ -176,14 +192,13 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
     authors: facet(authors),
     machines: facet(machines),
     cupTypes: facet(cupTypes),
-    roasts: facet(roasts).sort((a, b) => a.value.localeCompare(b.value)),
-    processes: facet(processes),
   }
 }
 
 /**
- * Rebuild the tag index from the catalogue. Run after anything changes
- * catalogue entries (the sync, or seeding).
+ * Rebuild the tag index from the catalogue: plain tags, plus `roast:` and
+ * `origin:` tags. Run after anything changes catalogue entries (the sync,
+ * or seeding).
  */
 export async function rebuildCatalogTags(db: D1Database): Promise<void> {
   await db.batch([
@@ -197,6 +212,20 @@ export async function rebuildCatalogTags(db: D1Database): Promise<void> {
          ).join(' UNION ALL ')}
        )
        GROUP BY value COLLATE NOCASE`,
+    ),
+    db.prepare(
+      `INSERT OR REPLACE INTO catalog_tags (tag, count)
+       SELECT '${ORIGIN_TAG_PREFIX}' || j.value, count(*)
+       FROM catalog_entries e, json_each(e.regions) j
+       GROUP BY j.value`,
+    ),
+    db.prepare(
+      `INSERT OR REPLACE INTO catalog_tags (tag, count)
+       SELECT '${ROAST_TAG_PREFIX}' || CASE roast
+           WHEN 1 THEN 'light' WHEN 2 THEN 'medium-light' WHEN 3 THEN 'medium'
+           WHEN 4 THEN 'medium-dark' ELSE 'dark' END,
+         count(*)
+       FROM catalog_entries WHERE roast BETWEEN 1 AND 5 GROUP BY roast`,
     ),
   ])
 }

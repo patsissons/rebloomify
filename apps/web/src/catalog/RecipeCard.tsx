@@ -4,6 +4,9 @@ import { useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
   INGEST_FAILURE_MESSAGES,
+  originTag,
+  regionLabel,
+  roastTag,
   MACHINE_LABELS,
   ROAST_LABELS,
   type CatalogEntry,
@@ -21,31 +24,37 @@ import {
 import { startRemix } from '@/lib/api'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
+interface Chip {
+  /** The tag added to the filters when the chip is clicked. */
+  tag: string
+  label: string
+}
+
 function TagChips({
   tags,
   muted,
   onTag,
 }: {
-  tags: string[]
+  tags: Chip[]
   muted?: boolean
   onTag?: (tag: string) => void
 }) {
   return (
     <ul className="flex flex-wrap gap-1.5">
-      {tags.map((tag) => (
+      {tags.map(({ tag, label }) => (
         <li key={tag}>
           <button
             type="button"
             disabled={!onTag}
             title={onTag ? `Show only recipes tagged ${tag}` : undefined}
-            aria-label={onTag ? `Filter by ${tag}` : tag}
+            aria-label={onTag ? `Filter by ${tag}` : label}
             className={
               'hover:bg-accent rounded-md border px-1.5 py-0.5 text-xs ' +
               (muted ? 'text-muted-foreground border-dashed' : '')
             }
             onClick={() => onTag?.(tag)}
           >
-            {tag}
+            {label}
           </button>
         </li>
       ))}
@@ -53,13 +62,44 @@ function TagChips({
   )
 }
 
+/** A badge that sets the matching filter dropdown when clicked. */
+function FilterBadge({
+  label,
+  describe,
+  variant = 'outline',
+  onClick,
+}: {
+  label: string
+  describe: string
+  variant?: 'outline' | 'secondary'
+  onClick?: (() => void) | undefined
+}) {
+  if (!onClick) return <Badge variant={variant}>{label}</Badge>
+  return (
+    <Badge asChild variant={variant}>
+      <button
+        type="button"
+        title={describe}
+        aria-label={describe}
+        className="hover:bg-accent cursor-pointer"
+        onClick={onClick}
+      >
+        {label}
+      </button>
+    </Badge>
+  )
+}
+
 export function RecipeCard({
   entry,
   onTag,
+  onFilter,
 }: {
   entry: CatalogEntry
   /** Called when a tag on the card is clicked, to filter by it. */
   onTag?: (tag: string) => void
+  /** Called when a machine, brewer or published badge is clicked. */
+  onFilter?: (key: 'machine' | 'cupType' | 'author', value: string) => void
 }) {
   const { user, favourites, toggleFavourite } = useSession()
   const navigate = useNavigate()
@@ -105,36 +145,71 @@ export function RecipeCard({
     )
   }
 
-  const coffee = [...entry.origins, ...entry.processes, ...entry.varietals]
+  // Normalised regions and the roast are namespaced tags; everything else
+  // filters as written. Raw origin text is kept unless a region already
+  // says the same thing.
+  const regionNames = new Set(
+    entry.regions.map((region) => regionLabel(region).toLowerCase()),
+  )
+  const roast = roastTag(entry.roast)
+  const plain = (tag: string): Chip => ({ tag, label: tag })
+  const coffee: Chip[] = [
+    ...entry.regions.map((region) => ({
+      tag: originTag(region),
+      label: regionLabel(region),
+    })),
+    ...entry.origins
+      .filter((origin) => !regionNames.has(origin.toLowerCase()))
+      .map(plain),
+    ...entry.processes.map(plain),
+    ...entry.varietals.map(plain),
+    ...(roast && entry.roast !== null
+      ? [{ tag: roast, label: `${ROAST_LABELS[entry.roast]} roast` }]
+      : []),
+  ]
 
   return (
     <Card data-testid="recipe-card" className="flex flex-col">
       <CardHeader>
         <CardTitle className="text-base leading-snug">{entry.title}</CardTitle>
-        <CardDescription>
-          by {entry.author}
-          {entry.official && (
-            <Badge variant="secondary" className="ml-2">
-              Official
-            </Badge>
-          )}
+        <CardDescription className="flex flex-wrap items-center gap-2">
+          <span>by {entry.author}</span>
+          <FilterBadge
+            variant="secondary"
+            label={entry.official ? 'Official' : 'Community'}
+            describe={`Show only ${entry.official ? 'official xBloom' : 'community'} recipes`}
+            onClick={
+              onFilter &&
+              (() =>
+                onFilter('author', entry.official ? 'official' : 'community'))
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 text-sm">
         <div className="flex flex-wrap gap-1.5">
           {entry.machine && (
-            <Badge variant="outline">{MACHINE_LABELS[entry.machine]}</Badge>
+            <FilterBadge
+              label={MACHINE_LABELS[entry.machine]}
+              describe={`Show only ${MACHINE_LABELS[entry.machine]} recipes`}
+              onClick={onFilter && (() => onFilter('machine', entry.machine!))}
+            />
           )}
           {entry.cupType && (
-            <Badge variant="outline">{CUP_TYPE_LABELS[entry.cupType]}</Badge>
-          )}
-          {entry.roast !== null && ROAST_LABELS[entry.roast] && (
-            <Badge variant="outline">{ROAST_LABELS[entry.roast]} roast</Badge>
+            <FilterBadge
+              label={CUP_TYPE_LABELS[entry.cupType]}
+              describe={`Show only ${CUP_TYPE_LABELS[entry.cupType]} recipes`}
+              onClick={onFilter && (() => onFilter('cupType', entry.cupType!))}
+            />
           )}
         </div>
         {coffee.length > 0 && <TagChips tags={coffee} onTag={onTag} />}
         {entry.flavors.length > 0 && (
-          <TagChips tags={entry.flavors} muted onTag={onTag} />
+          <TagChips
+            tags={entry.flavors.map((tag) => ({ tag, label: tag }))}
+            muted
+            onTag={onTag}
+          />
         )}
       </CardContent>
       <CardFooter className="flex flex-col items-stretch gap-2">

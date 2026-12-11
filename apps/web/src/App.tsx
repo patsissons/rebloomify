@@ -13,11 +13,12 @@ import { SessionProvider } from './session/SessionContext'
  */
 function Wordmark() {
   return (
-    <h1
-      aria-label="ReBloomify"
-      className="flex items-center gap-2.5 text-3xl tracking-tight sm:text-4xl"
-    >
-      <Link to="/" className="flex items-center gap-2.5">
+    <h1 className="text-3xl tracking-tight sm:text-4xl">
+      <Link
+        to="/"
+        aria-label="ReBloomify"
+        className="flex items-center gap-2.5"
+      >
         <img
           src="/favicon.svg"
           alt=""

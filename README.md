@@ -17,9 +17,13 @@ The Worker (`apps/web/worker`) serves `/api/*`; everything else is the single-pa
 
 The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/sync.ts`) reads the xBloom Recipe Hub's public list and stores each recipe's title, author, coffee taxonomy (origin, process, varietal, roast, flavours), machine, brewer and links. It does not store brew parameters: the hub mapper (`worker/catalog/hub.ts`) drops them, and tests assert that. Each card links to the recipe at its source.
 
-- `GET /api/catalog` — search and filter (`q`, `machine`, `cupType`, `roast`, `process`, `type`, `author` = `official`|`community`, `tags` and `notTags` as comma-separated lists, `sort`, `page`). A recipe must carry every tag in `tags` and none in `notTags`; tags match origins, varietals, processes and flavours, ignoring case.
+- `GET /api/catalog` — search and filter (`q`, `machine`, `cupType`, `type`, `author` = `official`|`community`, `tags` and `notTags` as comma-separated lists, `sort`, `page`). A recipe must carry every tag in `tags` and none in `notTags`, ignoring case. Plain tags match origins, varietals, processes and flavours as written. Namespaced tags match one attribute: `roast:light|medium-light|medium|medium-dark|dark`, and `origin:<region>` for a normalised growing region such as `origin:Ethiopia` or `origin:Ethiopia/Guji`.
 - `GET /api/catalog/facets` — filter values with counts.
 - `GET /api/catalog/tags?q=` — live tag search (partial, case-insensitive; up to 12 matches, prefix matches first). It reads the `catalog_tags` index, which is rebuilt at the end of every sync.
+
+### Growing regions
+
+Sources describe origin as free text in many spellings and languages. `growingRegions` in `packages/core/src/regions.ts` normalises it to a country (`Ethiopia`) and, where the text names a well-known area, a country and area (`Ethiopia/Guji`). An area always implies its country, a blend yields several countries, and recipes with no origin fall back to their title. Add spellings or areas to the table in that file; a resync applies them. Roaster location is not captured: the sources' recipe lists do not say who roasted the coffee.
 
 ## Branches and iterations
 
