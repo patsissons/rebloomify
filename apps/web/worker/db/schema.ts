@@ -203,5 +203,21 @@ export const favourites = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.catalogEntryId] })],
 )
 
+/**
+ * A user's session with xBloom's Recipe Hub, obtained by approving a QR
+ * login in the xBloom app (no password is ever involved). The token is
+ * stored encrypted and used only when the user shares a recipe on the hub.
+ */
+export const hubSessions = sqliteTable('hub_sessions', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** AES-GCM ciphertext and its nonce, both base64. */
+  tokenCipher: text('token_cipher').notNull(),
+  tokenNonce: text('token_nonce').notNull(),
+  hubUserName: text('hub_user_name'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+})
+
 export type CatalogEntryRow = typeof catalogEntries.$inferSelect
 export type NewCatalogEntryRow = typeof catalogEntries.$inferInsert

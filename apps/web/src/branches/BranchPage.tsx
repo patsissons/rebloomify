@@ -172,7 +172,11 @@ function BranchView({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {isOwner && selected.branchId === branch.id && (
-                  <PublishPanel iteration={selected} onChanged={onChanged} />
+                  <PublishPanel
+                    iteration={selected}
+                    defaultName={branch.title}
+                    onChanged={onChanged}
+                  />
                 )}
                 <Button asChild size="sm">
                   <Link to={`/remix/${selected.id}`}>Remix this iteration</Link>

@@ -28,6 +28,9 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
   page,
 }) => {
   await page.request.post('/api/dev/login')
+  // Start with no xBloom hub account connected, whatever an earlier run of
+  // this test left behind.
+  await page.request.delete('/api/hub/connect')
   await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
 
@@ -125,6 +128,48 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
   await expect(
     publish.getByRole('link', { name: /Open the hub’s Share Recipe page/ }),
   ).toHaveAttribute('href', 'https://collective.xbloom.com/share')
+  // Step 3 can be done for you: connect an xBloom account by QR code (the
+  // stand-in hub approves it), fill in the bean details and submit.
+  const hub = publish.getByRole('group', {
+    name: 'Share with your xBloom account',
+  })
+  await hub.getByRole('button', { name: 'Connect your xBloom account' }).click()
+  await expect(
+    hub.getByRole('img', { name: 'xBloom app login code' }),
+  ).toBeVisible()
+  await expect(hub.getByText('Connected to xBloom as Hub Tester.')).toBeVisible(
+    {
+      timeout: 15_000,
+    },
+  )
+  const form = hub.getByRole('form', { name: 'Share on the xBloom hub' })
+  const send = form.getByRole('button', { name: 'Share on the xBloom hub' })
+  await expect(form.getByLabel('Recipe name on the hub')).toHaveValue(
+    'Guji, finer and hotter',
+  )
+  await expect(send).toBeDisabled()
+  await form.getByLabel('Coffee type').selectOption({ label: 'Single Origin' })
+  await form
+    .getByLabel('Origin', { exact: true })
+    .selectOption({ label: 'Ethiopia' })
+  await form.getByLabel('Variety').selectOption({ label: 'Heirloom' })
+  await form.getByLabel('Processing method').selectOption({ label: 'Natural' })
+  await form.getByLabel('Roast level').selectOption({ label: 'Light Roast' })
+  await form.getByLabel('Filter flavours').fill('blue')
+  await form.getByRole('button', { name: 'Blueberry' }).click()
+  await send.click()
+  await expect(hub.getByRole('status')).toContainText(
+    'Sent to the xBloom Recipe Hub',
+  )
+  const shares = await (await page.request.get('/api/dev/hub-shares')).json()
+  expect(shares.at(-1)).toMatchObject({
+    shareLink: 'https://share-h5.xbloom.com/?id=TESTPUB1%3D%3D',
+    recipeName: 'Guji, finer and hotter',
+    originIdList: ['5'],
+    flavorIdList: ['70'],
+    roast: 1,
+  })
+
   await page.keyboard.press('Escape')
   await expect(
     page.getByRole('link', { name: /Open in the xBloom app/ }),
@@ -359,6 +404,34 @@ test('only the owner can add iterations, and recipes are validated', async ({
       })
     ).status(),
   ).toBe(403)
+
+  // Hub sharing: needs an account, the owner, a linked recipe and a
+  // connected hub account, in that order.
+  const share = (context: typeof owner, iterationId: string) =>
+    context.request.post(`/api/iterations/${iterationId}/hub-share`, {
+      data: {
+        recipeName: 'x',
+        coffeeTypeId: '95',
+        originIds: ['5'],
+        varietalIds: ['30'],
+        processIds: ['86'],
+        flavorIds: ['70'],
+        roast: 1,
+      },
+    })
+  expect((await share(other, iterations[0].id)).status()).toBe(403)
+  const notLinked = await share(owner, iterations[0].id)
+  expect(notLinked.status()).toBe(409)
+  expect((await notLinked.json()).error).toBe('not-linked')
+  expect(
+    (
+      await owner.request.post(
+        `/api/iterations/${iterations[0].id}/hub-share`,
+        { data: {} },
+      )
+    ).status(),
+  ).toBe(400)
+  expect((await owner.request.get('/api/hub/connection')).ok()).toBe(true)
 
   const invalid = await owner.request.post(
     `/api/branches/${branchId}/iterations`,

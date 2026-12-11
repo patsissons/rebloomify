@@ -5,6 +5,8 @@ import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
 import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
+import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
+import { hubRoutes } from './hub/routes'
 import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
 import {
   catalogFacets,
@@ -43,6 +45,18 @@ app.get('/catalog/tags', async (c) => {
 app.route('/auth', auth)
 // The fixture-backed fetcher is compiled out of production builds.
 app.route('/', branchRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
+
+/**
+ * Development and e2e use a fixed key and a stand-in hub; production needs
+ * the HUB_SESSION_KEY secret, and hub sharing is off without it.
+ */
+const DEV_HUB_SESSION_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+app.route(
+  '/',
+  hubRoutes(import.meta.env.DEV ? devHubFetcher : fetch, (env) =>
+    import.meta.env.DEV ? DEV_HUB_SESSION_KEY : env.HUB_SESSION_KEY,
+  ),
+)
 
 /**
  * Operator-only routes, guarded by the ADMIN_TOKEN secret. Hidden (404)
@@ -91,6 +105,9 @@ if (import.meta.env.DEV) {
     setSessionCookie(c, await createSession(c.env.DB, userId))
     return c.json({ ok: true })
   })
+
+  // E2e only: what has been submitted to the stand-in hub.
+  app.get('/dev/hub-shares', (c) => c.json(devHubShares()))
 
   // Local development only: run the real hub sync on demand.
   app.post('/dev/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))

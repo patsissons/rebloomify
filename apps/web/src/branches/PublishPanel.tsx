@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input'
 import { publishIteration, unpublishIteration } from '@/lib/api'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeView } from '@/recipes/RecipeView'
+import { HubSharePanel } from './HubSharePanel'
 
 const PROBLEMS = {
   'not-a-share-link':
@@ -63,9 +64,12 @@ export function PublishedLinks({ iteration }: { iteration: Iteration }) {
  */
 export function PublishPanel({
   iteration,
+  defaultName,
   onChanged,
 }: {
   iteration: Iteration
+  /** The recipe's name here, offered as its name on the hub. */
+  defaultName: string
   /** Called after linking or unlinking, to reload the branch. */
   onChanged: () => void
 }) {
@@ -221,6 +225,12 @@ export function PublishPanel({
                 </Button>
               )}
             </div>
+            {iteration.published && !iteration.published.hubUrl && (
+              <HubSharePanel
+                iterationId={iteration.id}
+                defaultName={defaultName}
+              />
+            )}
           </li>
         </ol>
       </DialogContent>

@@ -31,6 +31,9 @@ export default defineConfig({
       DB: bindings.d1({ name: 'rebloomify', id: D1_DATABASE_ID }),
       // Bearer token for /api/admin/*. Set with `cf workers secrets update`.
       ADMIN_TOKEN: bindings.secret(),
+      // 32 random bytes, base64. Encrypts stored xBloom hub sessions; hub
+      // sharing is switched off when it is not set.
+      HUB_SESSION_KEY: bindings.secret(),
       // No R2 bucket yet: photos and brew telemetry will need one, and R2
       // has to be enabled on the Cloudflare account first.
     },

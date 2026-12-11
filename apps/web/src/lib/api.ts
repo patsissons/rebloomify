@@ -2,6 +2,9 @@ import { z } from 'zod'
 import {
   branchDetailSchema,
   branchSummarySchema,
+  hubConnectionSchema,
+  hubConnectStatusSchema,
+  hubCriteriaSchema,
   catalogEntrySchema,
   ingestFailureSchema,
   iterationSchema,
@@ -16,6 +19,10 @@ import {
   type CatalogFacets,
   type CreateBranch,
   type CreateIteration,
+  type HubConnection,
+  type HubConnectStatus,
+  type HubCriteria,
+  type HubShare,
   type IngestFailure,
   type Iteration,
   type Recipe,
@@ -243,4 +250,64 @@ export async function addIteration(
     `/api/branches/${encodeURIComponent(branchId)}/iterations`,
     input,
   )
+}
+
+/** Null when hub sharing is not available on this server. */
+export async function fetchHubConnection(
+  signal?: AbortSignal,
+): Promise<HubConnection | null> {
+  const response = await fetch('/api/hub/connection', { signal })
+  if (!response.ok) return null
+  return hubConnectionSchema.parse(await response.json())
+}
+
+export async function fetchHubCriteria(
+  signal?: AbortSignal,
+): Promise<HubCriteria> {
+  return hubCriteriaSchema.parse(await getJson('/api/hub/criteria', signal))
+}
+
+/** Start connecting an xBloom hub account; resolves to the QR code text. */
+export async function startHubConnect(): Promise<string> {
+  const body = await send('POST', '/api/hub/connect')
+  return z.object({ code: z.string() }).parse(body).code
+}
+
+export async function checkHubConnect(code: string): Promise<HubConnectStatus> {
+  return hubConnectStatusSchema.parse(
+    await send('POST', '/api/hub/connect/status', { code }),
+  )
+}
+
+export async function disconnectHub(): Promise<void> {
+  await send('DELETE', '/api/hub/connect')
+}
+
+export type HubShareOutcome =
+  | { ok: true }
+  | {
+      ok: false
+      reason: 'not-connected' | 'not-linked' | 'failed'
+      message?: string
+    }
+
+export async function shareIterationOnHub(
+  iterationId: string,
+  details: HubShare,
+): Promise<HubShareOutcome> {
+  try {
+    await send(
+      'POST',
+      `/api/iterations/${encodeURIComponent(iterationId)}/hub-share`,
+      details,
+    )
+    return { ok: true }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.reason === 'not-connected' || error.reason === 'not-linked') {
+        return { ok: false, reason: error.reason }
+      }
+    }
+    return { ok: false, reason: 'failed' }
+  }
 }

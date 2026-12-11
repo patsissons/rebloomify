@@ -36,7 +36,7 @@ A branch is a line of recipe iterations for one coffee, and an iteration is an i
 - The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's official Studio recipes (list data for all of them, full records for a 600-recipe sample). Temperatures below 40 °C and above 95 °C are xBloom's room-temperature and boiling settings, not errors. Undo (rapid edits count as one step) and Reset sit above Save. Values outside them, or pours that do not add up to dose × ratio exactly, are listed in an "xBloom compatibility" note but can still be saved; what the machine does with them is untested.
 - The branch page shows the history and a diff between any two iterations, including the one the branch was forked from.
 
-API: `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`. Writes need a session; only a branch's owner can add iterations.
+API: `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`, `POST /api/iterations/:id/hub-share`, and `/api/hub/*` (connection, connect, criteria). Writes need a session; only a branch's owner can add iterations.
 
 ### Publishing to xBloom
 
@@ -46,11 +46,12 @@ xBloom's Recipe Hub only accepts recipes that already exist in an xBloom account
 2. They paste the app's share link back. The Worker fetches that recipe and compares it with the iteration (`publishIteration` in `apps/web/worker/branches/store.ts`); differences are listed so they can be fixed, or the user can link anyway.
 3. They share the same link on the hub themselves. Once the daily sync sees the hub listing (matched by xBloom's recipe id), the iteration links to it.
 
-ReBloomify never signs in to xBloom. What an investigation of going further found (nothing built):
+ReBloomify never signs in to xBloom. Step 3 can also be done for the user (`apps/web/worker/hub`). They connect their xBloom hub account once by scanning a QR code in the xBloom app (the hub's own "log in with the app" flow, so no password is involved), fill in the hub's bean details on ReBloomify, and the Worker submits the hub's share form with the linked share link. The hub reads the brew parameters from that link itself.
 
-- **Sharing on the hub without a password looks feasible.** The hub has a "log in with the xBloom app" flow: `POST /auth/qrLogin/create` returns a token shown as a QR code, the user approves it in the xBloom app, and `POST /auth/qrLogin/status` then returns their hub session. With that, the hub's own `share/analysis` and `share/safeShareCommunityRecipe` calls could submit step 3 for the user.
-- **Creating the recipe in the user's xBloom account still needs their app session.** The app's API (`tuRecipeAdd`) takes a member id and token, which community clients only obtain by signing in with email and password. Whether the hub's QR session is accepted there is untested.
-- **Bluetooth is unlikely to help.** Community tools treat sending a recipe to the machine and syncing recipes to the app account as separate things; to be confirmed on hardware.
+- The hub session is stored encrypted (AES-GCM, key in the `HUB_SESSION_KEY` Worker secret: 32 random bytes, base64) and is deleted when the user disconnects or the hub says it has ended. Without the secret the feature is off and only the by-hand route is shown.
+- These are the hub website's own undocumented calls and may change; the by-hand route remains.
+- Not automated: creating the recipe in the user's xBloom account (step 1). The app's API needs an app session, which is only known to come from an email-and-password sign-in; a test of whether the hub's QR session works there was inconclusive.
+- Bluetooth is unlikely to help with step 1: community tools treat sending a recipe to the machine and syncing recipes to the app account as separate things. To be confirmed on hardware.
 
 Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom share links come back without pours; both show a message instead of opening the editor.
 

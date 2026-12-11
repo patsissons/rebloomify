@@ -186,3 +186,47 @@ export const INGEST_FAILURE_MESSAGES: Record<IngestFailure, string> = {
     'xBloom shares this recipe without its pours, so it cannot be loaded.',
   'invalid-recipe': 'This recipe has values ReBloomify cannot represent yet.',
 }
+
+/** One choice in the hub's share form (an origin, a variety, a flavour…). */
+const hubOptionSchema = z.object({ value: z.string(), name: z.string() })
+export type HubOption = z.infer<typeof hubOptionSchema>
+
+/** The choices xBloom's Recipe Hub offers when sharing a recipe. */
+export const hubCriteriaSchema = z.object({
+  coffeeTypes: z.array(hubOptionSchema),
+  origins: z.array(hubOptionSchema),
+  varietals: z.array(hubOptionSchema),
+  processes: z.array(hubOptionSchema),
+  roasts: z.array(hubOptionSchema),
+  flavors: z.array(hubOptionSchema),
+})
+export type HubCriteria = z.infer<typeof hubCriteriaSchema>
+
+/** Whether the signed-in user has connected their xBloom hub account. */
+export const hubConnectionSchema = z.object({
+  connected: z.boolean(),
+  userName: z.string().nullable(),
+})
+export type HubConnection = z.infer<typeof hubConnectionSchema>
+
+/** Progress of a "scan this in the xBloom app" connection. */
+export const hubConnectStatusSchema = z.object({
+  status: z.enum(['waiting', 'scanned', 'approved', 'expired']),
+  userName: z.string().nullable().default(null),
+})
+export type HubConnectStatus = z.infer<typeof hubConnectStatusSchema>
+
+const idList = z.array(z.string().min(1).max(20)).min(1).max(10)
+
+/** Body of `POST /api/iterations/:id/hub-share`: the hub's bean details. */
+export const hubShareSchema = z.object({
+  recipeName: z.string().trim().min(1).max(100),
+  coffeeTypeId: z.string().min(1).max(20),
+  originIds: idList,
+  varietalIds: idList,
+  processIds: idList,
+  flavorIds: z.array(z.string().min(1).max(20)).min(1).max(20),
+  roast: z.number().int().min(1).max(5),
+  description: z.string().trim().max(1000).default(''),
+})
+export type HubShare = z.infer<typeof hubShareSchema>

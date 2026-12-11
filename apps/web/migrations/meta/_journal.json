@@ -50,6 +50,13 @@
       "when": 1797024547892,
       "tag": "0006_publish",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797029081509,
+      "tag": "0007_hub_sessions",
+      "breakpoints": true
     }
   ]
 }
