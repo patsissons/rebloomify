@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { GitBranch, Heart } from 'lucide-react'
+import { ExternalLink, GitBranch, Heart } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
@@ -264,8 +264,14 @@ export function RecipeCard({
             </Button>
           )}
           <Button asChild size="sm" className="ml-auto">
-            <a href={entry.shareUrl} target="_blank" rel="noopener noreferrer">
-              Open on xBloom
+            <a
+              href={entry.shareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open on xBloom"
+              title="Open on xBloom (new window)"
+            >
+              xBloom <ExternalLink aria-hidden="true" />
             </a>
           </Button>
         </div>
