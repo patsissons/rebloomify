@@ -6,12 +6,19 @@ Domains: rebloomify.com and rebloomify.app. rebloomify is not affiliated with xB
 
 ## Layout
 
-| Path            | What it is                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------- |
-| `packages/core` | Pure TypeScript shared logic: canonical recipe schema (zod) and recipe diff. No DOM or Node APIs.       |
-| `apps/web`      | React + Vite + Tailwind + shadcn/ui front end and a Hono API, deployed together as a Cloudflare Worker. |
+| Path            | What it is                                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| `packages/core` | Pure TypeScript shared logic: recipe schema and diff, catalogue types and search helpers. No DOM or Node APIs. |
+| `apps/web`      | React + Vite + Tailwind + shadcn/ui front end and a Hono API, deployed together as a Cloudflare Worker.        |
 
 The Worker (`apps/web/worker`) serves `/api/*`; everything else is the single-page app. Cloudflare bindings are declared in `apps/web/cloudflare.config.ts`: `DB` (D1) and `MEDIA` (R2).
+
+## The catalogue
+
+The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/sync.ts`) reads the xBloom Recipe Hub's public list and stores each recipe's title, author, coffee taxonomy (origin, process, varietal, roast, flavours), machine, brewer and links. It does not store brew parameters: the hub mapper (`worker/catalog/hub.ts`) drops them, and tests assert that. Each card links to the recipe at its source.
+
+- `GET /api/catalog` — search and filter (`q`, `machine`, `cupType`, `roast`, `process`, `type`, `sort`, `page`).
+- `GET /api/catalog/facets` — filter values with counts.
 
 ## Setup
 
@@ -22,6 +29,15 @@ pnpm install
 pnpm --filter @rebloomify/web exec playwright install chromium
 pnpm dev
 ```
+
+With the dev server running, in a second terminal, create the local database tables and (optionally) load the real catalogue:
+
+```sh
+pnpm --filter @rebloomify/web db:migrate:local
+curl -X POST http://localhost:5173/api/dev/sync   # ~8 requests to the xBloom hub
+```
+
+`/api/dev/*` routes exist only in the dev server, never in a production build.
 
 The dev server runs at http://localhost:5173 with the Worker, a local D1 database and a local R2 bucket (state lives in `apps/web/.cloudflare`). No Cloudflare account is needed for local development.
 
@@ -51,6 +67,10 @@ Run from the repository root.
 | `pnpm format`              | Format with Prettier.                                                       |
 | `pnpm typecheck`           | Type-check every package (regenerates Worker binding types for `apps/web`). |
 | `pnpm lint`                | Run oxlint.                                                                 |
+
+### Database changes
+
+The schema is defined in `apps/web/worker/db/schema.ts` (Drizzle). After changing it, run `pnpm --filter @rebloomify/web db:generate` to write a new SQL file to `apps/web/migrations`, then `db:migrate:local`. The full-text search table (`catalog_fts`) is hand-written SQL because Drizzle does not model virtual tables; it is derived data and can be rebuilt from `catalog_entries`.
 
 ## Tooling notes
 

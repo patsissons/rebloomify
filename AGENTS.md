@@ -14,3 +14,5 @@ After making changes from a prompt and BEFORE committing:
 - Linting is oxlint (`.oxlintrc.json`), not ESLint.
 - The dev server uses port 5173 (`apps/web/vite.config.ts`); `apps/web/playwright.config.ts` must match.
 - Recipes from xBloom-run sources are link-out only: store title, coffee, roaster, tags and the link. Full recipe parameters may be fetched and stored only when a user favourites, brews or remixes that recipe.
+- Database schema changes go through `apps/web/worker/db/schema.ts` and `pnpm --filter @rebloomify/web db:generate`; never edit an applied migration file.
+- E2e tests seed fixture catalogue entries from `apps/web/e2e/fixtures/hub-items.json` and must not call xBloom or depend on a locally synced catalogue.
