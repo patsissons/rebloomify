@@ -23,8 +23,8 @@ export const pourSchema = z.object({
   volumeMl: z.number().positive(),
   /** Water temperature, °C. */
   temperatureC: z.number().min(0).max(100),
-  /** Flow rate, ml/s. */
-  flowRateMlPerS: z.number().min(3).max(3.5),
+  /** Flow rate, ml/s. (The Studio accepts 3.0–3.5; see STUDIO_LIMITS.) */
+  flowRateMlPerS: z.number().positive(),
   pattern: pourPatternSchema,
   /** Pause after the pour, seconds. */
   pauseS: z.number().int().min(0),
@@ -49,12 +49,27 @@ export const recipeSchema = z.object({
   /** Grinder setting; null means the grinder is off (pre-ground coffee). */
   grindSize: z.number().int().min(1).max(80).nullable(),
   /** Grinder speed; null when the machine or recipe does not set it. */
-  rpm: z.number().int().min(60).max(120).nullable(),
+  rpm: z.number().int().positive().nullable(),
   bypass: bypassSchema.nullable().default(null),
   /** Ordered pours; the first is the bloom. */
   pours: z.array(pourSchema).min(1),
 })
 export type Recipe = z.infer<typeof recipeSchema>
+
+/**
+ * What the Studio accepts, per community protocol documentation. The schema
+ * above is deliberately looser so recipes published elsewhere can be stored
+ * as-is; editors and send-to-machine code enforce these.
+ */
+export const STUDIO_LIMITS = {
+  doseG: { min: 1, max: 20 },
+  ratio: { min: 10, max: 20 },
+  grindSize: { min: 1, max: 80 },
+  rpm: { min: 60, max: 120, step: 10 },
+  pours: { min: 2, max: 7 },
+  temperatureC: { min: 40, max: 95 },
+  flowRateMlPerS: { min: 3, max: 3.5 },
+} as const
 
 /** Total water across all pours, ml (excludes bypass). */
 export function totalPourVolumeMl(recipe: Recipe): number {
