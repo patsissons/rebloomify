@@ -35,19 +35,19 @@ export function ScanBag({ onScan }: { onScan: (scan: LabelScan) => void }) {
 
   if (connection.status !== 'ready' || connection.data === null) return null
 
-  if (!connection.data) {
+  if (!connection.data.connected) {
     return (
       <p className="text-muted-foreground text-sm">
+        {/* A new tab, so the recipe being edited here is not lost. */}
         <a
-          href={`/api/ai/connect?return_to=${encodeURIComponent('/?ai=done')}`}
+          href="/settings#ai"
           target="_blank"
           rel="noopener"
           className="text-foreground underline"
         >
-          Connect OpenRouter
+          Set up an AI connection
         </a>{' '}
-        to fill these in from a photo of the bag. It uses your own OpenRouter
-        credit (a fraction of a cent per photo).
+        to fill these in from a photo of the bag (opens in a new tab).
       </p>
     )
   }

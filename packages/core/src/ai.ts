@@ -23,8 +23,42 @@ export const labelScanSchema = z.object({
 })
 export type LabelScan = z.infer<typeof labelScanSchema>
 
-/** Whether the signed-in user has connected an AI provider account. */
-export const aiConnectionSchema = z.object({ connected: z.boolean() })
+/**
+ * AI connector modules. Each is a provider a user can connect with their
+ * own account; OpenRouter is the first, and more can be added here and in
+ * `apps/web/worker/ai/providers.ts`.
+ */
+export const AI_PROVIDERS = [
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    description:
+      'One account for many AI models. Usage is billed to your own OpenRouter credit.',
+    /** Whether the provider offers a "connect your account" approval flow. */
+    oauth: true,
+    keysUrl: 'https://openrouter.ai/keys',
+    keyPlaceholder: 'sk-or-…',
+  },
+] as const
+export type AiProviderId = (typeof AI_PROVIDERS)[number]['id']
+export const aiProviderIdSchema = z.enum(
+  AI_PROVIDERS.map((provider) => provider.id) as [
+    AiProviderId,
+    ...AiProviderId[],
+  ],
+)
+
+/** Which AI provider, if any, the signed-in user has connected. */
+export const aiConnectionSchema = z.object({
+  connected: z.boolean(),
+  provider: aiProviderIdSchema.nullable().default(null),
+})
+
+/** Body of `PUT /api/ai/key`: connect by pasting an existing API key. */
+export const saveAiKeySchema = z.object({
+  provider: aiProviderIdSchema,
+  key: z.string().trim().min(8).max(500),
+})
 export type AiConnection = z.infer<typeof aiConnectionSchema>
 
 /** Longest edge, in pixels, a bag photo is scaled down to before upload. */

@@ -60,7 +60,8 @@ Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom
 
 The coffee details on a recipe can be filled in from a photo of the bag (`apps/web/worker/ai`, `apps/web/src/branches/ScanBag.tsx`).
 
-- Each user connects their own OpenRouter account once (OAuth PKCE: `GET /api/ai/connect` then `/api/ai/callback`). OpenRouter hands back an API key billed to that user's credits; ReBloomify pays for no AI usage.
+- AI runs on each user's own provider account; ReBloomify pays for no AI usage. Providers are connector modules: described in `AI_PROVIDERS` (`packages/core/src/ai.ts`) and implemented behind the `AiProvider` interface in `apps/web/worker/ai/providers.ts`. OpenRouter is the first. A user has one connected provider at a time.
+- Connecting happens on the **Settings** page (`/settings`, "AI connections"): either approve access at the provider (OAuth PKCE: `GET /api/ai/connect/:provider`, then `/api/ai/callback`) or paste an existing API key (`PUT /api/ai/key`), which is checked with the provider before it is saved.
 - The key is stored encrypted under the same Worker secret as hub sessions (`HUB_SESSION_KEY`) and is deleted on disconnect or when OpenRouter rejects it.
 - `POST /api/ai/scan-label` takes a downscaled photo (data URL), sends it to a small vision model (`LABEL_SCAN_MODEL`) and returns coffee name, roaster, roaster location, growing region, process and variety. Fields the bag does not show come back null and are left as they were. The photo is not stored.
 - Tests use a stand-in for OpenRouter (`worker/ai/devAiFetcher.ts`).

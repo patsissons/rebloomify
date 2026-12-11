@@ -1,6 +1,11 @@
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { scanLabelRequestSchema } from '@rebloomify/core'
+import {
+  aiProviderIdSchema,
+  saveAiKeySchema,
+  scanLabelRequestSchema,
+  type AiProviderId,
+} from '@rebloomify/core'
 import { randomToken, safeReturnTo, sha256Base64Url } from '../auth/oidc'
 import {
   getSessionUser,
@@ -8,15 +13,25 @@ import {
   type SessionUser,
 } from '../auth/sessions'
 import { seal, unseal } from '../hub/crypto'
-import { AiError, connectUrl, exchangeCode, scanLabel } from './openrouter'
+import { AiError } from './openrouter'
+import { PROVIDERS } from './providers'
 
 type Bindings = { Bindings: Env }
 const PENDING_COOKIE = 'rb_ai_connect'
 
+interface Pending {
+  provider: AiProviderId
+  verifier: string
+  returnTo: string
+}
+
 /**
- * AI features with the user's own OpenRouter account. `aiFetcher` is how
- * OpenRouter is reached and `secretKey` encrypts stored keys; without it
- * the feature is switched off (404).
+ * AI features with the user's own provider account ("bring your own key").
+ * `aiFetcher` is how providers are reached and `secretKey` encrypts stored
+ * keys; without it the feature is switched off (404).
+ *
+ * A user has at most one connected provider at a time; connecting another
+ * replaces it.
  */
 export function aiRoutes(
   aiFetcher: typeof fetch,
@@ -28,6 +43,28 @@ export function aiRoutes(
   const isHttps = (c: Context<Bindings>) =>
     new URL(c.req.url).protocol === 'https:'
 
+  const store = async (
+    c: Context<Bindings>,
+    userId: string,
+    provider: AiProviderId,
+    key: string,
+  ) => {
+    const sealed = await seal(secretKey(c.env)!, key)
+    await c.env.DB.prepare(
+      `INSERT INTO ai_keys (user_id, provider, key_cipher, key_nonce, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT (user_id) DO UPDATE SET provider = excluded.provider,
+         key_cipher = excluded.key_cipher, key_nonce = excluded.key_nonce,
+         created_at = excluded.created_at`,
+    )
+      .bind(userId, provider, sealed.cipher, sealed.nonce, Date.now())
+      .run()
+  }
+  const forget = (c: Context<Bindings>, userId: string) =>
+    c.env.DB.prepare('DELETE FROM ai_keys WHERE user_id = ?1')
+      .bind(userId)
+      .run()
+
   routes.use('/ai/*', async (c, next) => {
     if (!secretKey(c.env)) return c.notFound()
     await next()
@@ -36,36 +73,43 @@ export function aiRoutes(
 
   routes.get('/ai/connection', async (c) => {
     const user = await currentUser(c)
-    if (!user) return c.json({ connected: false })
-    const row = await c.env.DB.prepare(
-      'SELECT 1 AS found FROM ai_keys WHERE user_id = ?1',
-    )
-      .bind(user.id)
-      .first<{ found: number }>()
-    return c.json({ connected: !!row })
+    const row = user
+      ? await c.env.DB.prepare(
+          'SELECT provider FROM ai_keys WHERE user_id = ?1',
+        )
+          .bind(user.id)
+          .first<{ provider: string }>()
+      : null
+    const provider = aiProviderIdSchema.safeParse(row?.provider)
+    return c.json({
+      connected: provider.success,
+      provider: provider.success ? provider.data : null,
+    })
   })
 
-  /** Send the browser to OpenRouter to approve access (OAuth PKCE). */
-  routes.get('/ai/connect', async (c) => {
-    if (!(await currentUser(c))) return c.redirect('/?ai=signin')
-    const verifier = randomToken(48)
-    setCookie(
-      c,
-      PENDING_COOKIE,
-      JSON.stringify({
-        verifier,
-        returnTo: safeReturnTo(c.req.query('return_to')),
-      }),
-      {
-        path: '/api/ai',
-        httpOnly: true,
-        secure: isHttps(c),
-        sameSite: 'Lax',
-        maxAge: 600,
-      },
-    )
+  /** Send the browser to the provider to approve access (OAuth PKCE). */
+  routes.get('/ai/connect/:provider', async (c) => {
+    const provider = aiProviderIdSchema.safeParse(c.req.param('provider'))
+    const oauth = provider.success ? PROVIDERS[provider.data].oauth : undefined
+    if (!provider.success || !oauth) return c.notFound()
+    if (!(await currentUser(c))) return c.redirect('/settings')
+
+    const pending: Pending = {
+      provider: provider.data,
+      verifier: randomToken(48),
+      returnTo: safeReturnTo(c.req.query('return_to') ?? '/settings'),
+    }
+    setCookie(c, PENDING_COOKIE, JSON.stringify(pending), {
+      path: '/api/ai',
+      httpOnly: true,
+      secure: isHttps(c),
+      sameSite: 'Lax',
+      maxAge: 600,
+    })
     const callback = `${new URL(c.req.url).origin}/api/ai/callback`
-    return c.redirect(connectUrl(callback, await sha256Base64Url(verifier)))
+    return c.redirect(
+      oauth.connectUrl(callback, await sha256Base64Url(pending.verifier)),
+    )
   })
 
   routes.get('/ai/callback', async (c) => {
@@ -73,43 +117,49 @@ export function aiRoutes(
     const raw = getCookie(c, PENDING_COOKIE)
     deleteCookie(c, PENDING_COOKIE, { path: '/api/ai' })
     const code = c.req.query('code')
-    interface Pending {
-      verifier: string
-      returnTo: string
-    }
     let pending: Pending | null = null
     try {
       pending = raw ? (JSON.parse(raw) as Pending) : null
     } catch {
       pending = null
     }
-    if (!user || !pending || !code) return c.redirect('/?ai=failed')
+    const provider = aiProviderIdSchema.safeParse(pending?.provider)
+    const oauth = provider.success ? PROVIDERS[provider.data].oauth : undefined
+    if (!user || !pending || !code || !provider.success || !oauth) {
+      return c.redirect('/settings?ai=failed')
+    }
 
     try {
-      const key = await exchangeCode(aiFetcher, code, pending.verifier)
-      const sealed = await seal(secretKey(c.env)!, key)
-      await c.env.DB.prepare(
-        `INSERT INTO ai_keys (user_id, key_cipher, key_nonce, created_at)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (user_id) DO UPDATE SET key_cipher = excluded.key_cipher,
-           key_nonce = excluded.key_nonce, created_at = excluded.created_at`,
-      )
-        .bind(user.id, sealed.cipher, sealed.nonce, Date.now())
-        .run()
+      const key = await oauth.exchangeCode(aiFetcher, code, pending.verifier)
+      await store(c, user.id, provider.data, key)
     } catch (error) {
       if (!(error instanceof AiError)) throw error
-      return c.redirect('/?ai=failed')
+      return c.redirect('/settings?ai=failed')
     }
     const separator = pending.returnTo.includes('?') ? '&' : '?'
     return c.redirect(`${pending.returnTo}${separator}ai=connected`)
   })
 
+  /** Connect by pasting an existing API key; it is checked before saving. */
+  routes.put('/ai/key', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const body = saveAiKeySchema.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid-key' }, 400)
+    const verdict = await PROVIDERS[body.data.provider].checkKey(
+      aiFetcher,
+      body.data.key,
+    )
+    if (verdict === 'invalid') return c.json({ error: 'invalid-key' }, 400)
+    if (verdict === 'unknown') return c.json({ error: 'unavailable' }, 502)
+    await store(c, user.id, body.data.provider, body.data.key)
+    return c.json({ connected: true, provider: body.data.provider })
+  })
+
   routes.delete('/ai/connect', async (c) => {
     const user = await currentUser(c)
     if (!user) return c.json({ error: 'Sign in required' }, 401)
-    await c.env.DB.prepare('DELETE FROM ai_keys WHERE user_id = ?1')
-      .bind(user.id)
-      .run()
+    await forget(c, user.id)
     return c.json({ connected: false })
   })
 
@@ -126,27 +176,35 @@ export function aiRoutes(
     if (!body.success) return c.json({ error: 'invalid-image' }, 400)
 
     const row = await c.env.DB.prepare(
-      'SELECT key_cipher, key_nonce FROM ai_keys WHERE user_id = ?1',
+      'SELECT provider, key_cipher, key_nonce FROM ai_keys WHERE user_id = ?1',
     )
       .bind(user.id)
-      .first<{ key_cipher: string; key_nonce: string }>()
-    const key = row
-      ? await unseal(secretKey(c.env)!, {
-          cipher: row.key_cipher,
-          nonce: row.key_nonce,
-        })
-      : null
-    if (!key) return c.json({ error: 'not-connected' }, 409)
+      .first<{ provider: string; key_cipher: string; key_nonce: string }>()
+    const provider = aiProviderIdSchema.safeParse(row?.provider)
+    const key =
+      row && provider.success
+        ? await unseal(secretKey(c.env)!, {
+            cipher: row.key_cipher,
+            nonce: row.key_nonce,
+          })
+        : null
+    if (!key || !provider.success) {
+      return c.json({ error: 'not-connected' }, 409)
+    }
 
     try {
-      return c.json(await scanLabel(aiFetcher, key, body.data.image))
+      return c.json(
+        await PROVIDERS[provider.data].scanLabel(
+          aiFetcher,
+          key,
+          body.data.image,
+        ),
+      )
     } catch (error) {
       if (!(error instanceof AiError)) throw error
       if (error.status === 401 || error.status === 403) {
         // The key was revoked or has expired: forget it.
-        await c.env.DB.prepare('DELETE FROM ai_keys WHERE user_id = ?1')
-          .bind(user.id)
-          .run()
+        await forget(c, user.id)
         return c.json({ error: 'not-connected' }, 409)
       }
       if (error.status === 402) return c.json({ error: 'no-credit' }, 402)

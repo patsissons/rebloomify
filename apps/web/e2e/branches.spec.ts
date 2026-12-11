@@ -588,21 +588,29 @@ test('fill in the coffee details from a photo of the bag', async ({ page }) => {
   await page.request.post('/api/dev/login?as=scanner')
   await page.request.delete('/api/ai/connect')
 
-  // Not connected yet: the form offers to connect, and scanning is refused.
+  // Not connected yet: the form points at Settings, and scanning is refused.
   await page.goto('/new')
   await expect(
-    page.getByRole('link', { name: 'Connect OpenRouter' }),
-  ).toHaveAttribute('href', '/api/ai/connect?return_to=%2F%3Fai%3Ddone')
+    page.getByRole('link', { name: 'Set up an AI connection' }),
+  ).toHaveAttribute('href', '/settings#ai')
   const refused = await page.request.post('/api/ai/scan-label', {
     data: { image: 'data:image/jpeg;base64,AAAA' },
   })
   expect(refused.status()).toBe(409)
 
-  // Connect: the start redirects to OpenRouter with a PKCE challenge, and
-  // the callback (answered by the stand-in) stores the key.
-  const start = await page.request.get('/api/ai/connect?return_to=/new', {
-    maxRedirects: 0,
-  })
+  // Connect with OpenRouter from Settings: the start redirects to OpenRouter
+  // with a PKCE challenge, and the callback (answered by the stand-in)
+  // stores the key and returns to Settings.
+  await page.goto('/settings')
+  const card = page.getByRole('listitem', { name: 'OpenRouter' })
+  await expect(card.getByTestId('ai-status')).toHaveText('Not connected')
+  await expect(
+    card.getByRole('link', { name: 'Connect with OpenRouter' }),
+  ).toHaveAttribute('href', '/api/ai/connect/openrouter?return_to=/settings')
+  const start = await page.request.get(
+    '/api/ai/connect/openrouter?return_to=/settings',
+    { maxRedirects: 0 },
+  )
   expect(start.status()).toBe(302)
   const approval = new URL(start.headers()['location']!)
   expect(approval.origin + approval.pathname).toBe('https://openrouter.ai/auth')
@@ -611,9 +619,11 @@ test('fill in the coffee details from a photo of the bag', async ({ page }) => {
     'http://localhost:5173/api/ai/callback',
   )
   await page.goto('/api/ai/callback?code=dev-code')
-  await expect(page).toHaveURL(/\/new\?ai=connected$/)
+  await expect(page).toHaveURL(/\/settings\?ai=connected$/)
+  await expect(card.getByTestId('ai-status')).toHaveText('Connected')
 
   // Scan: only what the label shows is filled in; the rest is left alone.
+  await page.goto('/new')
   await page.getByLabel('Variety').fill('Typed by hand')
   await page
     .getByLabel('Photo of the coffee bag')
@@ -652,6 +662,62 @@ test('fill in the coffee details from a photo of the bag', async ({ page }) => {
   await page.context().clearCookies({ name: 'rb_ai_connect' })
   await page.goto('/api/ai/callback?code=dev-code')
   await expect(page.getByRole('alert')).toContainText(
-    'Connecting OpenRouter did not complete',
+    'Connecting did not complete',
   )
+})
+
+test('settings: connect an AI provider by pasting a key, and disconnect', async ({
+  page,
+}) => {
+  // Signed out, settings ask you to sign in.
+  await page.goto('/settings')
+  await expect(page.getByText('Sign in to manage your settings.')).toBeVisible()
+
+  await page.request.post('/api/dev/login?as=keyholder')
+  await page.request.delete('/api/ai/connect')
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'AI connections' }),
+  ).toBeVisible()
+  const card = page.getByRole('listitem', { name: 'OpenRouter' })
+  const key = card.getByLabel('Or paste an existing API key')
+  const save = card.getByRole('button', { name: 'Save key' })
+
+  // The key field hides what is typed, and a wrong key is refused.
+  await expect(key).toHaveAttribute('type', 'password')
+  await key.fill('sk-or-not-a-real-key')
+  await save.click()
+  await expect(card.getByRole('alert')).toContainText('was not accepted')
+  await expect(card.getByTestId('ai-status')).toHaveText('Not connected')
+
+  // If the provider cannot be asked, the key is not called invalid.
+  await key.fill('outage-key')
+  await save.click()
+  await expect(card.getByRole('alert')).toContainText('could not be checked')
+
+  // A working key connects, and is never shown again.
+  await key.fill('dev-openrouter-key')
+  await save.click()
+  await expect(card.getByTestId('ai-status')).toHaveText('Connected')
+  await expect(key).toHaveCount(0)
+  expect(await (await page.request.get('/api/ai/connection')).json()).toEqual({
+    connected: true,
+    provider: 'openrouter',
+  })
+  await page.reload()
+  await expect(card.getByTestId('ai-status')).toHaveText('Connected')
+
+  await card.getByRole('button', { name: 'Disconnect OpenRouter' }).click()
+  await expect(card.getByTestId('ai-status')).toHaveText('Not connected')
+
+  // Unknown providers and signed-out saves are rejected.
+  expect(
+    (
+      await page.request.put('/api/ai/key', {
+        data: { provider: 'nope', key: 'dev-openrouter-key' },
+      })
+    ).status(),
+  ).toBe(400)
+  expect((await page.request.get('/api/ai/connect/nope')).status()).toBe(404)
 })

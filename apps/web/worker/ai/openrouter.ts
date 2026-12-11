@@ -133,3 +133,24 @@ export async function scanLabel(
   if (!scan.success) throw new AiError(502, 'The model did not return details')
   return scan.data
 }
+
+/**
+ * Whether OpenRouter accepts the key. 'unknown' when OpenRouter could not
+ * be asked, so a key is never called invalid just because of an outage.
+ */
+export async function checkKey(
+  fetcher: typeof fetch,
+  apiKey: string,
+): Promise<'valid' | 'invalid' | 'unknown'> {
+  try {
+    const response = await fetcher(`${OPENROUTER}/api/v1/key`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    })
+    if (response.ok) return 'valid'
+    return response.status === 401 || response.status === 403
+      ? 'invalid'
+      : 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}

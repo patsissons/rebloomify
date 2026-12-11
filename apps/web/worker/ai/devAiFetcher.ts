@@ -12,6 +12,13 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
       ? Response.json({ key: DEV_KEY })
       : Response.json({ error: 'invalid code' }, { status: 400 })
   }
+  if (path === '/api/v1/key') {
+    const key = new Headers(init?.headers).get('Authorization')
+    if (key === `Bearer ${DEV_KEY}`) return Response.json({ data: {} })
+    return key === 'Bearer outage-key'
+      ? Response.json({ error: 'down' }, { status: 503 })
+      : Response.json({ error: 'unauthorized' }, { status: 401 })
+  }
   if (path === '/api/v1/chat/completions') {
     const headers = new Headers(init?.headers)
     if (headers.get('Authorization') !== `Bearer ${DEV_KEY}`) {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { devAiFetcher } from './devAiFetcher'
 import {
   AiError,
+  checkKey,
   connectUrl,
   exchangeCode,
   extractJson,
@@ -48,6 +49,16 @@ describe('OpenRouter client (against the stand-in)', () => {
     await expect(
       exchangeCode(devAiFetcher, 'wrong', 'verifier'),
     ).rejects.toBeInstanceOf(AiError)
+  })
+
+  it('checks a pasted key without calling an outage "invalid"', async () => {
+    expect(await checkKey(devAiFetcher, 'dev-openrouter-key')).toBe('valid')
+    expect(await checkKey(devAiFetcher, 'sk-or-wrong')).toBe('invalid')
+    expect(await checkKey(devAiFetcher, 'outage-key')).toBe('unknown')
+    const offline = (async () => {
+      throw new Error('offline')
+    }) as unknown as typeof fetch
+    expect(await checkKey(offline, 'dev-openrouter-key')).toBe('unknown')
   })
 
   it('reads a bag label, keeping unknown fields as null', async () => {

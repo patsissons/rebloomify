@@ -8,6 +8,7 @@ import { MePage } from './branches/MePage'
 import { NewRecipePage, RemixEntryPage, RemixPage } from './branches/RemixPage'
 import { CataloguePage } from './catalog/CataloguePage'
 import { SessionProvider } from './session/SessionContext'
+import { SettingsPage } from './settings/SettingsPage'
 
 /**
  * The site title: the pour-ring mark and "ReBloomify" with the "Bloom" in a
@@ -41,7 +42,6 @@ function Wordmark() {
 function Shell() {
   const query = new URLSearchParams(window.location.search)
   const signInFailed = query.get('signin') === 'failed'
-  const ai = query.get('ai')
 
   return (
     <div className="mx-auto flex min-h-svh max-w-6xl flex-col gap-6 p-4 sm:gap-8 sm:p-6">
@@ -67,17 +67,6 @@ function Shell() {
           Sign-in did not complete. Please try again.
         </p>
       )}
-      {ai === 'done' && (
-        <p role="status" className="text-sm">
-          OpenRouter is connected. You can close this tab and go back to your
-          recipe.
-        </p>
-      )}
-      {ai === 'failed' && (
-        <p role="alert" className="text-destructive text-sm">
-          Connecting OpenRouter did not complete. Please try again.
-        </p>
-      )}
       <main>
         <Routes>
           <Route path="/" element={<CataloguePage />} />
@@ -86,6 +75,7 @@ function Shell() {
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />
           <Route path="/me" element={<MePage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<p>Page not found.</p>} />
         </Routes>
       </main>

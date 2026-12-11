@@ -1,0 +1,1 @@
+ALTER TABLE `ai_keys` ADD `provider` text DEFAULT 'openrouter' NOT NULL;

@@ -1,3 +1,4 @@
+import { Settings } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -55,6 +56,11 @@ export function AccountMenu() {
       >
         {session.user.name}
       </Link>
+      <Button asChild variant="ghost" size="icon">
+        <Link to="/settings" aria-label="Settings" title="Settings">
+          <Settings aria-hidden="true" />
+        </Link>
+      </Button>
       <Button
         variant="ghost"
         size="sm"

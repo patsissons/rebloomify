@@ -16,6 +16,8 @@ import {
   catalogFacetsSchema,
   catalogPageSchema,
   tagSearchSchema,
+  type AiConnection,
+  type AiProviderId,
   type BranchDetail,
   type BranchSummary,
   type CatalogEntry,
@@ -339,13 +341,34 @@ export async function shareIterationOnHub(
   }
 }
 
-/** Whether an AI account is connected; null when AI is not available here. */
+/** The user's AI connection; null when AI is not available on this server. */
 export async function fetchAiConnection(
   signal?: AbortSignal,
-): Promise<boolean | null> {
+): Promise<AiConnection | null> {
   const response = await fetch('/api/ai/connection', { signal })
   if (!response.ok) return null
-  return aiConnectionSchema.parse(await response.json()).connected
+  return aiConnectionSchema.parse(await response.json())
+}
+
+export type SaveAiKeyOutcome =
+  'saved' | 'invalid-key' | 'unavailable' | 'failed'
+
+/** Connect an AI provider by pasting an existing API key. */
+export async function saveAiKey(
+  provider: AiProviderId,
+  key: string,
+): Promise<SaveAiKeyOutcome> {
+  try {
+    await send('PUT', '/api/ai/key', { provider, key })
+    return 'saved'
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.reason === 'invalid-key' || error.reason === 'unavailable') {
+        return error.reason
+      }
+    }
+    return 'failed'
+  }
 }
 
 export async function disconnectAi(): Promise<void> {

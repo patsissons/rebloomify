@@ -250,6 +250,8 @@ export const aiKeys = sqliteTable('ai_keys', {
   userId: text('user_id')
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
+  /** Which connector module the key belongs to (see AI_PROVIDERS). */
+  provider: text('provider').notNull().default('openrouter'),
   /** AES-GCM ciphertext and its nonce, both base64. */
   keyCipher: text('key_cipher').notNull(),
   keyNonce: text('key_nonce').notNull(),
