@@ -35,6 +35,10 @@ const facets: CatalogFacets = {
   cupTypes: [{ value: 'omni', count: 2 }],
   roasts: [{ value: '1', count: 2 }],
   processes: [{ value: 'Natural', count: 2 }],
+  tags: [
+    { value: 'Ethiopia', count: 2 },
+    { value: 'Honey', count: 1 },
+  ],
 }
 
 function stubApi(
@@ -88,7 +92,10 @@ describe('App', () => {
     const card = await screen.findByTestId('recipe-card')
     expect(within(card).getByText('Guji Natural')).toBeInTheDocument()
     expect(
-      within(card).getByText('Ethiopia · Natural · Heirloom'),
+      within(card).getByRole('button', { name: 'Filter by Ethiopia' }),
+    ).toBeInTheDocument()
+    expect(
+      within(card).getByRole('button', { name: 'Filter by Blueberry' }),
     ).toBeInTheDocument()
     expect(within(card).getByText('Light roast')).toBeInTheDocument()
     expect(
@@ -157,7 +164,7 @@ describe('App', () => {
     )
 
     const dialog = await screen.findByRole('dialog', {
-      name: 'Sign in to rebloomify',
+      name: 'Sign in to ReBloomify',
     })
     expect(
       within(dialog).getByRole('link', { name: 'Continue with Google' }),
@@ -251,5 +258,49 @@ describe('App', () => {
     expect(
       screen.getByRole('button', { name: 'Switch to dark theme' }),
     ).toBeInTheDocument()
+  })
+
+  it('includes a tag clicked on a card, then flips it to exclude and removes it', async () => {
+    const requests = stubApi(onePage([entry]))
+    render(<App />)
+    const card = await screen.findByTestId('recipe-card')
+
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Filter by Ethiopia' }),
+    )
+    await vi.waitFor(() =>
+      expect(requests).toContain('/api/catalog?tags=Ethiopia'),
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Including Ethiopia. Switch to exclude.',
+      }),
+    )
+    await vi.waitFor(() =>
+      expect(requests).toContain('/api/catalog?notTags=Ethiopia'),
+    )
+    expect(screen.getByTestId('tag-exclude')).toHaveTextContent('Ethiopia')
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove Ethiopia filter' }),
+    )
+    await vi.waitFor(() => expect(window.location.search).toBe(''))
+    expect(screen.queryByRole('list', { name: 'Tag filters' })).toBeNull()
+  })
+
+  it('adds typed tags as include or exclude filters', async () => {
+    const requests = stubApi(onePage([entry]))
+    render(<App />)
+    await screen.findByTestId('recipe-card')
+
+    await userEvent.type(screen.getByLabelText('Tag'), 'Kenya{Enter}')
+    await userEvent.type(screen.getByLabelText('Tag'), 'Honey')
+    await userEvent.click(screen.getByRole('button', { name: 'Exclude' }))
+
+    await vi.waitFor(() =>
+      expect(requests).toContain('/api/catalog?tags=Kenya&notTags=Honey'),
+    )
+    expect(screen.getByLabelText('Tag')).toHaveValue('')
   })
 })

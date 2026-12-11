@@ -15,12 +15,46 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 
-export function RecipeCard({ entry }: { entry: CatalogEntry }) {
-  const coffee = [
-    entry.origins.join(', '),
-    entry.processes.join(', '),
-    entry.varietals.join(', '),
-  ].filter(Boolean)
+function TagChips({
+  tags,
+  muted,
+  onTag,
+}: {
+  tags: string[]
+  muted?: boolean
+  onTag: (tag: string) => void
+}) {
+  return (
+    <ul className="flex flex-wrap gap-1.5">
+      {tags.map((tag) => (
+        <li key={tag}>
+          <button
+            type="button"
+            title={`Show only recipes tagged ${tag}`}
+            aria-label={`Filter by ${tag}`}
+            className={
+              'hover:bg-accent rounded-md border px-1.5 py-0.5 text-xs ' +
+              (muted ? 'text-muted-foreground border-dashed' : '')
+            }
+            onClick={() => onTag(tag)}
+          >
+            {tag}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function RecipeCard({
+  entry,
+  onTag,
+}: {
+  entry: CatalogEntry
+  /** Called when a tag on the card is clicked, to filter by it. */
+  onTag: (tag: string) => void
+}) {
+  const coffee = [...entry.origins, ...entry.processes, ...entry.varietals]
 
   return (
     <Card data-testid="recipe-card" className="flex flex-col">
@@ -47,9 +81,9 @@ export function RecipeCard({ entry }: { entry: CatalogEntry }) {
             <Badge variant="outline">{ROAST_LABELS[entry.roast]} roast</Badge>
           )}
         </div>
-        {coffee.length > 0 && <p>{coffee.join(' · ')}</p>}
+        {coffee.length > 0 && <TagChips tags={coffee} onTag={onTag} />}
         {entry.flavors.length > 0 && (
-          <p className="text-muted-foreground">{entry.flavors.join(', ')}</p>
+          <TagChips tags={entry.flavors} muted onTag={onTag} />
         )}
       </CardContent>
       <CardFooter className="flex items-center justify-between gap-3">

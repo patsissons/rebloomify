@@ -7,6 +7,8 @@ export const FILTER_KEYS = [
   'roast',
   'process',
   'author',
+  'tags',
+  'notTags',
   'sort',
 ] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]

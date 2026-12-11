@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { fetchCatalog, fetchCatalogFacets } from '@/lib/api'
 import { RecipeCard } from './RecipeCard'
+import { TagFilterBar } from './TagFilterBar'
+import { removeTag, setTag, type TagMode } from './tagFilters'
 import { toSearch, useCatalogParams, type FilterKey } from './useCatalogParams'
 
 /** The outcome of the most recently completed request, tagged by its query. */
@@ -103,6 +105,10 @@ export function CataloguePage() {
   const loading = results?.search !== search
   const failed = !loading && results.failed
 
+  const onSetTag = (tag: string, mode: TagMode) =>
+    update(setTag(params, tag, mode))
+  const onRemoveTag = (tag: string) => update(removeTag(params, tag))
+
   const set = (key: FilterKey) => (value: string) => update({ [key]: value })
   const withCount = (
     facet: CatalogFacets[keyof Omit<CatalogFacets, 'total'>] | undefined,
@@ -168,6 +174,13 @@ export function CataloguePage() {
             onChange={set('sort')}
           />
         </div>
+        <TagFilterBar
+          tags={params.tags}
+          notTags={params.notTags}
+          suggestions={facets?.tags}
+          onSet={onSetTag}
+          onRemove={onRemoveTag}
+        />
       </div>
 
       <div className="flex items-center justify-between gap-3">
@@ -191,6 +204,8 @@ export function CataloguePage() {
                 roast: '',
                 process: '',
                 author: '',
+                tags: '',
+                notTags: '',
                 sort: '',
               })
             }}
@@ -203,7 +218,11 @@ export function CataloguePage() {
       {page && page.items.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {page.items.map((entry) => (
-            <RecipeCard key={entry.id} entry={entry} />
+            <RecipeCard
+              key={entry.id}
+              entry={entry}
+              onTag={(tag) => onSetTag(tag, 'include')}
+            />
           ))}
         </div>
       )}

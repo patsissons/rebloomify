@@ -38,7 +38,7 @@ test('search and filter the catalogue, then open a recipe at its source', async 
   page,
 }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'rebloomify' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'ReBloomify' })).toBeVisible()
 
   await page
     .getByRole('searchbox', { name: 'Search recipes' })
@@ -50,7 +50,9 @@ test('search and filter the catalogue, then open a recipe at its source', async 
   await expect(page.getByRole('status')).toHaveText('1 recipe')
   const card = page.getByTestId('recipe-card')
   await expect(card).toContainText('Test Roasters Huila Washed')
-  await expect(card).toContainText('Colombia · Washed · Caturra')
+  await expect(
+    card.getByRole('button', { name: 'Filter by Colombia' }),
+  ).toBeVisible()
   await expect(
     card.getByRole('link', { name: 'Open on xBloom' }),
   ).toHaveAttribute('href', 'https://share-h5.xbloom.com/?id=TESTBBBB%3D%3D')
@@ -85,7 +87,7 @@ test('page has link-preview metadata and its image is served', async ({
 
   const meta = (property: string) =>
     page.locator(`meta[property="${property}"]`).getAttribute('content')
-  expect(await meta('og:title')).toBe('rebloomify')
+  expect(await meta('og:title')).toBe('ReBloomify')
   expect(await meta('og:description')).toContain('xBloom recipes')
   expect(await meta('og:image')).toBe('https://rebloomify.com/og.png')
 
@@ -127,4 +129,42 @@ test.describe('theme', () => {
       page.getByRole('button', { name: 'Switch to dark theme' }),
     ).toBeVisible()
   })
+})
+
+test('include and exclude tags, from a card and by typing', async ({
+  page,
+}) => {
+  await page.goto('/?q=test+roasters')
+  await expect(page.getByRole('status')).toHaveText('3 recipes')
+
+  // Include from a card: only the two natural-process fixtures remain.
+  await page
+    .getByTestId('recipe-card')
+    .filter({ hasText: 'Guji Natural' })
+    .getByRole('button', { name: 'Filter by Natural' })
+    .click()
+  await expect(page.getByRole('status')).toHaveText('2 recipes')
+  await expect(page).toHaveURL(/tags=Natural/)
+
+  // Exclude by typing (any case): drops the Ethiopian one.
+  await page.getByLabel('Tag', { exact: true }).fill('ethiopia')
+  await page.getByRole('button', { name: 'Exclude', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+  await expect(page.getByTestId('recipe-card')).toContainText(
+    'House Espresso Blend',
+  )
+
+  // Flip the include to an exclude: neither natural nor Ethiopian.
+  await page
+    .getByRole('button', { name: 'Including Natural. Switch to exclude.' })
+    .click()
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+  await expect(page.getByTestId('recipe-card')).toContainText('Huila Washed')
+
+  // Filters survive a reload, and removing them restores the full search.
+  await page.reload()
+  await expect(page.getByTestId('tag-exclude')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Remove Natural filter' }).click()
+  await page.getByRole('button', { name: 'Remove ethiopia filter' }).click()
+  await expect(page.getByRole('status')).toHaveText('3 recipes')
 })

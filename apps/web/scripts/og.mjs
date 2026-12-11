@@ -16,8 +16,10 @@ const card = `<!doctype html>
   <img src="${markUrl}" width="260" height="260" style="border-radius:56px;
     box-shadow:0 0 0 2px rgba(232,160,76,.35)" />
   <div>
-    <div style="font-size:104px;font-weight:700;letter-spacing:-3px;line-height:1">
-      rebloomify</div>
+    <div style="font-size:104px;letter-spacing:-3px;line-height:1">
+      <span style="font-weight:300;color:#b9a184">Re</span><span style="font-weight:800;
+        background:linear-gradient(135deg,#f5c06a,#e07a2f);-webkit-background-clip:text;
+        color:transparent">Bloom</span><span style="font-weight:600">ify</span></div>
     <div style="font-size:38px;line-height:1.3;margin-top:28px;color:#d9c3a5;max-width:640px">
       Recipes, iterations and brews for xBloom coffee machines</div>
     <div style="font-size:28px;margin-top:36px;color:#e8a04c">rebloomify.com</div>

@@ -6,7 +6,7 @@ test('signed-out visitors are offered sign-in via the identity broker', async ({
 }) => {
   await page.goto('/?q=test+roasters')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Sign in to rebloomify' })
+  const dialog = page.getByRole('dialog', { name: 'Sign in to ReBloomify' })
   await expect(
     dialog.getByRole('link', { name: 'Continue with Google' }),
   ).toHaveAttribute(

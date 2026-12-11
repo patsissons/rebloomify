@@ -41,7 +41,7 @@ export function AccountMenu() {
         </DialogTrigger>
         <DialogContent className="text-center sm:max-w-sm">
           <DialogHeader className="sm:text-center">
-            <DialogTitle>Sign in to rebloomify</DialogTitle>
+            <DialogTitle>Sign in to ReBloomify</DialogTitle>
             <DialogDescription>
               Save favourites, log brews and keep your own recipe iterations.
             </DialogDescription>

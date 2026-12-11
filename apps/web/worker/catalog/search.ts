@@ -51,6 +51,14 @@ function toEntry(row: EntryRow): CatalogEntry {
   }
 }
 
+const TAG_COLUMNS = ['origins', 'varietals', 'processes', 'flavors'] as const
+
+/** True when the entry carries the tag in any of its tag lists. */
+const HAS_TAG = `(${TAG_COLUMNS.map(
+  (column) =>
+    `EXISTS (SELECT 1 FROM json_each(e.${column}) WHERE value = ? COLLATE NOCASE)`,
+).join(' OR ')})`
+
 export async function searchCatalog(
   db: D1Database,
   query: CatalogQuery,
@@ -91,6 +99,14 @@ export async function searchCatalog(
     )
     params.push(query.process)
   }
+  for (const tag of query.tags) {
+    where.push(HAS_TAG)
+    params.push(...TAG_COLUMNS.map(() => tag))
+  }
+  for (const tag of query.notTags) {
+    where.push(`NOT ${HAS_TAG}`)
+    params.push(...TAG_COLUMNS.map(() => tag))
+  }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
 
   const sort = query.sort ?? (fts ? 'relevance' : 'popular')
@@ -130,7 +146,7 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
       `SELECT ${column} AS value, count(*) AS count FROM catalog_entries
        WHERE ${column} IS NOT NULL GROUP BY ${column} ORDER BY count DESC`,
     )
-  const [total, authors, machines, cupTypes, roasts, processes] =
+  const [total, authors, machines, cupTypes, roasts, processes, tags] =
     await db.batch<FacetRow | { total: number }>([
       db.prepare('SELECT count(*) AS total FROM catalog_entries'),
       db.prepare(
@@ -160,5 +176,6 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
     cupTypes: facet(cupTypes),
     roasts: facet(roasts).sort((a, b) => a.value.localeCompare(b.value)),
     processes: facet(processes),
+    tags: facet(tags),
   }
 }

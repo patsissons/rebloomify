@@ -37,6 +37,27 @@ export type CatalogSort = z.infer<typeof catalogSortSchema>
 export const catalogAuthorSchema = z.enum(['official', 'community'])
 export type CatalogAuthor = z.infer<typeof catalogAuthorSchema>
 
+export const MAX_TAG_FILTERS = 8
+
+/**
+ * A comma-separated list of tags in a query string. Tags never contain
+ * commas (the catalogue splits on them when ingesting).
+ */
+const tagListSchema = z
+  .string()
+  .max(600)
+  .optional()
+  .transform((value) => parseTagList(value))
+
+export function parseTagList(value: string | undefined): string[] {
+  const seen = new Map<string, string>()
+  for (const part of (value ?? '').split(',')) {
+    const tag = part.trim()
+    if (tag && !seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag)
+  }
+  return [...seen.values()].slice(0, MAX_TAG_FILTERS)
+}
+
 export const CATALOG_PAGE_SIZE = 24
 
 /** Query-string parameters accepted by `GET /api/catalog`. */
@@ -48,6 +69,10 @@ export const catalogQuerySchema = z.object({
   process: z.string().trim().min(1).max(60).optional(),
   type: recipeTypeSchema.optional(),
   author: catalogAuthorSchema.optional(),
+  /** Recipes must carry every one of these tags. */
+  tags: tagListSchema,
+  /** Recipes must carry none of these tags. */
+  notTags: tagListSchema,
   sort: catalogSortSchema.optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
 })
@@ -70,6 +95,8 @@ export const catalogFacetsSchema = z.object({
   cupTypes: facetSchema,
   roasts: facetSchema,
   processes: facetSchema,
+  /** Most common tags across origins, varietals, processes and flavours. */
+  tags: facetSchema,
 })
 export type CatalogFacets = z.infer<typeof catalogFacetsSchema>
 
