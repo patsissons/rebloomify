@@ -23,7 +23,9 @@ app.get('/catalog', async (c) => {
   if (!query.success) {
     return c.json({ error: 'Invalid catalogue query' }, 400)
   }
-  c.header('Cache-Control', 'public, max-age=60')
+  // Results carry live counts (favourites, iterations), so they must not
+  // be served stale after someone favourites or remixes a recipe.
+  c.header('Cache-Control', 'no-cache')
   return c.json(await searchCatalog(c.env.DB, query.data))
 })
 
