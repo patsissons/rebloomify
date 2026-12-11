@@ -9,8 +9,39 @@ export const coffeeSchema = z.object({
   varietal: z.string().nullable(),
   roast: z.number().nullable(),
   flavor: z.string().nullable(),
+  /** Who roasted the coffee. Only people know this: sources do not say. */
+  roaster: z.string().nullable().default(null),
+  /** Where the roaster is, as "City, Country". */
+  roasterRegion: z.string().nullable().default(null),
 })
 export type Coffee = z.infer<typeof coffeeSchema>
+
+const detail = z
+  .string()
+  .trim()
+  .max(120)
+  .nullable()
+  .transform((value) => value || null)
+
+/**
+ * The coffee details a branch owner can set on their own recipe: what the
+ * coffee is, who roasted it and where, and where it was grown.
+ */
+export const coffeeDetailsSchema = z.object({
+  name: detail,
+  roaster: detail,
+  roasterRegion: detail,
+  /** Growing region, free text (e.g. "Guji, Ethiopia"). */
+  origin: detail,
+})
+export type CoffeeDetails = z.infer<typeof coffeeDetailsSchema>
+
+/** Body of `PATCH /api/branches/:id`. */
+export const updateBranchSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  coffee: coffeeDetailsSchema.optional(),
+})
+export type UpdateBranch = z.infer<typeof updateBranchSchema>
 
 /** One saved version of a recipe: the equivalent of a commit. */
 export const iterationSchema = z.object({
@@ -79,6 +110,8 @@ export const createBranchSchema = z
     title: z.string().trim().min(1).max(120),
     recipe: recipeSchema,
     message: messageSchema,
+    /** Coffee details to set on the new branch, over those it inherits. */
+    coffee: coffeeDetailsSchema.optional(),
   })
   .refine(
     (body) =>
@@ -103,6 +136,7 @@ export const recipePreviewSchema = z.object({
   title: z.string(),
   authorName: z.string(),
   recipe: recipeSchema,
+  coffee: coffeeSchema,
   /** Set when the recipe is already stored on ReBloomify. */
   existing: z
     .object({ branchId: z.string(), iterationId: z.string() })

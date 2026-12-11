@@ -56,6 +56,11 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
   await expect(changes).toContainText('Pour 2 temperature92 °C → 94 °C')
 
   await page.getByLabel('Name for your version').fill('Guji, finer and hotter')
+  // Say who roasted the coffee and where; the growing region carries over
+  // from the original recipe.
+  await page.getByLabel('Roaster', { exact: true }).fill('Test Roasters')
+  await page.getByLabel('Roaster location').fill('Portland, USA')
+  await expect(page.getByLabel('Growing region')).toHaveValue('Ethiopia')
   await page.getByLabel('Notes on this iteration').fill('Tasted thin at 55.')
   await page.getByRole('button', { name: 'Save iteration' }).click()
 
@@ -64,6 +69,21 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
     page.getByRole('heading', { name: 'Guji, finer and hotter' }),
   ).toBeVisible()
   await expect(page.getByText('by Test Brewer').first()).toBeVisible()
+  await expect(page.getByTestId('roaster')).toHaveText(
+    'Roasted by Test Roasters · Portland, USA',
+  )
+  // The owner can correct the details afterwards.
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  const details = page.getByRole('dialog', { name: 'Recipe details' })
+  await details.getByLabel('Roaster location').fill('Seattle, USA')
+  await details.getByLabel('Growing region').fill('Guji, Ethiopia')
+  await details.getByRole('button', { name: 'Save details' }).click()
+  await expect(page.getByTestId('roaster')).toHaveText(
+    'Roasted by Test Roasters · Seattle, USA',
+  )
+  await expect(
+    page.getByText('Guji, Ethiopia · Natural · Heirloom'),
+  ).toBeVisible()
   await expect(page.getByRole('link', { name: GUJI })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Iterations' })).toContainText(
     'Tasted thin at 55.',
@@ -309,6 +329,22 @@ test('only the owner can add iterations, and recipes are validated', async ({
         `/api/branches/${iteration.branchId}/iterations`,
         body,
       )
+    ).status(),
+  ).toBe(403)
+
+  // Nor can anyone else change its details.
+  expect(
+    (
+      await other.request.patch(`/api/branches/${branchId}`, {
+        data: { title: 'Hijacked' },
+      })
+    ).status(),
+  ).toBe(403)
+  expect(
+    (
+      await owner.request.patch(`/api/branches/${upstream.branchId}`, {
+        data: { title: 'Rewritten original' },
+      })
     ).status(),
   ).toBe(403)
 

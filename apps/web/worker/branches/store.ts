@@ -1,4 +1,5 @@
 import {
+  coffeeSchema,
   comparableRecipe,
   diffRecipes,
   isEmptyDiff,
@@ -6,7 +7,8 @@ import {
   parseShareLink,
   type BranchDetail,
   type BranchSummary,
-  type Coffee,
+  type CoffeeDetails,
+  type UpdateBranch,
   type CreateBranch,
   type CreateIteration,
   type IngestFailure,
@@ -78,7 +80,7 @@ const toSummary = (row: BranchRow): BranchSummary => ({
   ownerName: row.owner_name,
   catalogEntryId: row.catalog_entry_id,
   sourceUrl: row.source_url,
-  coffee: JSON.parse(row.coffee) as Coffee,
+  coffee: coffeeSchema.parse(JSON.parse(row.coffee)),
   iterationCount: row.iteration_count,
   updatedAt: row.updated_at,
 })
@@ -311,6 +313,16 @@ export async function previewEntryRecipe(
         title: entry.title,
         authorName: stored.authorName,
         recipe: stored.recipe,
+        coffee:
+          (await getBranchSummary(db, existing.branchId))?.coffee ??
+          coffeeSchema.parse({
+            name: null,
+            origin: null,
+            process: null,
+            varietal: null,
+            roast: null,
+            flavor: null,
+          }),
         existing,
       },
     }
@@ -329,6 +341,7 @@ export async function previewEntryRecipe(
       title: entry.title,
       authorName: mapped.shared.author ?? entry.author,
       recipe: mapped.shared.recipe,
+      coffee: coffeeSchema.parse(mapped.shared.coffee),
       existing: null,
     },
   }
@@ -437,6 +450,7 @@ export async function createBranch(
     .bind(input.fromIterationId)
     .first<{ coffee: string }>()
   if (!origin) return null
+  const coffee = mergeCoffee(origin.coffee, input.coffee)
 
   const now = Date.now()
   const branchId = ulid(now)
@@ -448,14 +462,7 @@ export async function createBranch(
            coffee, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)`,
       )
-      .bind(
-        branchId,
-        user.id,
-        input.fromIterationId,
-        input.title,
-        origin.coffee,
-        now,
-      ),
+      .bind(branchId, user.id, input.fromIterationId, input.title, coffee, now),
     db
       .prepare(
         `INSERT INTO iterations (id, branch_id, parent_id, author_id,
@@ -474,6 +481,42 @@ export async function createBranch(
       ),
   ])
   return { branchId, iterationId }
+}
+
+/** A branch's stored coffee JSON with the owner's details applied on top. */
+function mergeCoffee(
+  stored: string,
+  details: CoffeeDetails | undefined,
+): string {
+  const coffee = coffeeSchema.parse(JSON.parse(stored))
+  return JSON.stringify(details ? { ...coffee, ...details } : coffee)
+}
+
+/** Change a branch's title or coffee details. Only its owner may. */
+export async function updateBranch(
+  db: D1Database,
+  user: SessionUser,
+  branchId: string,
+  input: UpdateBranch,
+): Promise<'ok' | 'not-found' | 'forbidden'> {
+  const branch = await db
+    .prepare('SELECT owner_id, title, coffee FROM branches WHERE id = ?1')
+    .bind(branchId)
+    .first<{ owner_id: string | null; title: string; coffee: string }>()
+  if (!branch) return 'not-found'
+  if (branch.owner_id !== user.id) return 'forbidden'
+  await db
+    .prepare(
+      'UPDATE branches SET title = ?2, coffee = ?3, updated_at = ?4 WHERE id = ?1',
+    )
+    .bind(
+      branchId,
+      input.title ?? branch.title,
+      mergeCoffee(branch.coffee, input.coffee),
+      Date.now(),
+    )
+    .run()
+  return 'ok'
 }
 
 export type AddIterationResult =

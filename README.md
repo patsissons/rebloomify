@@ -31,6 +31,7 @@ A branch is a line of recipe iterations for one coffee, and an iteration is an i
 
 - **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand, when a signed-in user saves a remix of a catalogue recipe or favourites it: the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it. Opening a recipe in the remix editor only fetches it for viewing (`GET /api/catalog/:id/recipe`); nothing is stored unless the remix is saved.
 - **User branches** are forked from an iteration on another branch. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
+- **Coffee details** on a user branch are the owner's to fill in: coffee name, roaster, roaster location ("City, Country") and growing region. They are set when saving a remix and can be changed later (`PATCH /api/branches/:id`). Roaster details exist only on user branches, because the sources do not say who roasted a coffee.
 - **Community recipes** that name the official xBloom recipe they relate to become a fork of that recipe's upstream branch. Ones that name nothing are roots of their own.
 - The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's official Studio recipes (list data for all of them, full records for a 600-recipe sample). Temperatures below 40 °C and above 95 °C are xBloom's room-temperature and boiling settings, not errors. Undo (rapid edits count as one step) and Reset sit above Save. Values outside them, or pours that do not add up to dose × ratio exactly, are listed in an "xBloom compatibility" note but can still be saved; what the machine does with them is untested.
 - The branch page shows the history and a diff between any two iterations, including the one the branch was forked from.
@@ -45,7 +46,11 @@ xBloom's Recipe Hub only accepts recipes that already exist in an xBloom account
 2. They paste the app's share link back. The Worker fetches that recipe and compares it with the iteration (`publishIteration` in `apps/web/worker/branches/store.ts`); differences are listed so they can be fixed, or the user can link anyway.
 3. They share the same link on the hub themselves. Once the daily sync sees the hub listing (matched by xBloom's recipe id), the iteration links to it.
 
-ReBloomify never signs in to xBloom. Two possible upgrades are not built: creating the recipe in the user's xBloom account with a session token (no password), and checking whether a recipe sent to the machine over Bluetooth appears in the app. If either stops working, this hand-off remains the fallback.
+ReBloomify never signs in to xBloom. What an investigation of going further found (nothing built):
+
+- **Sharing on the hub without a password looks feasible.** The hub has a "log in with the xBloom app" flow: `POST /auth/qrLogin/create` returns a token shown as a QR code, the user approves it in the xBloom app, and `POST /auth/qrLogin/status` then returns their hub session. With that, the hub's own `share/analysis` and `share/safeShareCommunityRecipe` calls could submit step 3 for the user.
+- **Creating the recipe in the user's xBloom account still needs their app session.** The app's API (`tuRecipeAdd`) takes a member id and token, which community clients only obtain by signing in with email and password. Whether the hub's QR session is accepted there is untested.
+- **Bluetooth is unlikely to help.** Community tools treat sending a recipe to the machine and syncing recipes to the app account as separate things; to be confirmed on hardware.
 
 Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom share links come back without pours; both show a message instead of opening the editor.
 

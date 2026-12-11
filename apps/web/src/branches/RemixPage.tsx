@@ -6,6 +6,8 @@ import {
   isWaterBalanced,
   recipeSchema,
   studioRangeIssues,
+  type Coffee,
+  type CoffeeDetails,
   type Recipe,
 } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
@@ -23,12 +25,15 @@ import { describeRangeIssue } from '@/recipes/describe'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeEditor } from '@/recipes/RecipeEditor'
 import { signInUrl, useSession } from '@/session/SessionContext'
+import { CoffeeDetailsFields } from './CoffeeDetailsFields'
 
 /** What the editor starts from, whichever way it was opened. */
 interface RemixBase {
   recipe: Recipe
   authorName: string
   title: string
+  /** Coffee details the new branch starts with. */
+  coffee: Coffee
   /** Where saving forks from. */
   from: { iterationId: string } | { entryId: number }
   /** The branch the recipe is on, when it is already stored. */
@@ -54,6 +59,7 @@ export function RemixPage() {
         recipe: iteration.recipe,
         authorName: iteration.authorName,
         title: branch.title,
+        coffee: branch.coffee,
         from: { iterationId: iteration.id },
         branch: { id: branch.id, ownerId: branch.ownerId },
       }}
@@ -106,6 +112,7 @@ export function RemixEntryPage() {
         recipe: preview.recipe,
         authorName: preview.authorName,
         title: preview.title,
+        coffee: preview.coffee,
         // Fork from the stored copy when there is one; otherwise saving
         // stores the recipe first.
         from: preview.existing
@@ -130,6 +137,12 @@ function RemixEditor({ base }: { base: RemixBase }) {
   } = useUndoable<Recipe>(base.recipe)
   const [message, setMessage] = useState('')
   const [title, setTitle] = useState(`${base.title} (remix)`)
+  const [coffee, setCoffee] = useState<CoffeeDetails>({
+    name: base.coffee.name,
+    roaster: base.coffee.roaster,
+    roasterRegion: base.coffee.roasterRegion,
+    origin: base.coffee.origin,
+  })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -159,6 +172,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
           title,
           recipe: valid.data,
           message,
+          coffee,
         })
       }
       await navigate(`/branches/${branchId}`)
@@ -215,6 +229,9 @@ function RemixEditor({ base }: { base: RemixBase }) {
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
+          )}
+          {!ownBranch && (
+            <CoffeeDetailsFields value={coffee} onChange={setCoffee} />
           )}
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">

@@ -4,6 +4,7 @@ import {
   createBranchSchema,
   createIterationSchema,
   publishIterationSchema,
+  updateBranchSchema,
 } from '@rebloomify/core'
 import {
   getSessionUser,
@@ -24,6 +25,7 @@ import {
   publishIteration,
   setFavourite,
   unpublishIteration,
+  updateBranch,
 } from './store'
 
 type Bindings = { Bindings: Env }
@@ -162,6 +164,24 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
       fromIterationId: origin,
     })
     return created ? c.json(created, 201) : c.json({ error: 'not-found' }, 404)
+  })
+
+  /** Change a branch's title or coffee details (roaster, regions). */
+  routes.patch('/branches/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = updateBranchSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid details' }, 400)
+    const result = await updateBranch(
+      c.env.DB,
+      user,
+      c.req.param('id'),
+      body.data,
+    )
+    if (result === 'ok') return c.json({ ok: true })
+    return c.json({ error: result }, result === 'forbidden' ? 403 : 404)
   })
 
   routes.post('/branches/:id/iterations', async (c) => {

@@ -20,6 +20,7 @@ import {
   type Iteration,
   type Recipe,
   type RecipePreview,
+  type UpdateBranch,
   type CatalogPage,
   type TagSearch,
 } from '@rebloomify/core'
@@ -176,6 +177,13 @@ export async function fetchMyBranches(
   const body = await getJson('/api/me/branches', signal)
   return z.object({ branches: z.array(branchSummarySchema) }).parse(body)
     .branches
+}
+
+export async function updateBranch(
+  branchId: string,
+  input: UpdateBranch,
+): Promise<void> {
+  await send('PATCH', `/api/branches/${encodeURIComponent(branchId)}`, input)
 }
 
 export async function createBranch(input: CreateBranch): Promise<string> {

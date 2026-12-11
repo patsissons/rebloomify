@@ -1,13 +1,23 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import type { BranchDetail, Iteration } from '@rebloomify/core'
+import type { BranchDetail, CoffeeDetails, Iteration } from '@rebloomify/core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { fetchBranch } from '@/lib/api'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { fetchBranch, updateBranch } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeView } from '@/recipes/RecipeView'
 import { useSession } from '@/session/SessionContext'
+import { CoffeeDetailsFields } from './CoffeeDetailsFields'
 import { PublishedLinks, PublishPanel } from './PublishPanel'
 
 const formatDate = (ms: number) =>
@@ -71,11 +81,8 @@ function BranchView({
     const number = branch.iterations.findIndex((i) => i.id === item.id) + 1
     return `Iteration ${number}`
   }
-  const coffee = [
-    branch.coffee.origin,
-    branch.coffee.process,
-    branch.coffee.varietal,
-  ]
+  const { coffee } = branch
+  const about = [coffee.origin, coffee.process, coffee.varietal]
     .filter(Boolean)
     .join(' · ')
 
@@ -91,7 +98,7 @@ function BranchView({
           ) : (
             <Badge variant="secondary">As published on xBloom</Badge>
           )}
-          {coffee && <span>{coffee}</span>}
+          {about && <span>{about}</span>}
           {branch.sourceUrl && (
             <a
               href={branch.sourceUrl}
@@ -103,6 +110,13 @@ function BranchView({
             </a>
           )}
         </p>
+        {(coffee.roaster || coffee.roasterRegion) && (
+          <p data-testid="roaster" className="text-sm">
+            Roasted by {coffee.roaster ?? 'an unnamed roaster'}
+            {coffee.roasterRegion ? ` · ${coffee.roasterRegion}` : ''}
+          </p>
+        )}
+        {isOwner && <EditDetails branch={branch} onChanged={onChanged} />}
         {branch.forkedFrom && (
           <p className="text-sm">
             Forked from{' '}
@@ -219,5 +233,79 @@ function BranchView({
         </div>
       )}
     </section>
+  )
+}
+
+/** Lets the owner rename the branch and fill in the coffee details. */
+function EditDetails({
+  branch,
+  onChanged,
+}: {
+  branch: BranchDetail
+  onChanged: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState(branch.title)
+  const [coffee, setCoffee] = useState<CoffeeDetails>({
+    name: branch.coffee.name,
+    roaster: branch.coffee.roaster,
+    roasterRegion: branch.coffee.roasterRegion,
+    origin: branch.coffee.origin,
+  })
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" className="self-start">
+          Edit details
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Recipe details</DialogTitle>
+          <DialogDescription>
+            Name your recipe and say what the coffee is, who roasted it and
+            where it was grown.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={async (event) => {
+            event.preventDefault()
+            setBusy(true)
+            setFailed(false)
+            try {
+              await updateBranch(branch.id, { title, coffee })
+              setOpen(false)
+              onChanged()
+            } catch {
+              setFailed(true)
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Recipe name</span>
+            <Input
+              value={title}
+              maxLength={120}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </label>
+          <CoffeeDetailsFields value={coffee} onChange={setCoffee} />
+          {failed && (
+            <p role="alert" className="text-destructive text-sm">
+              Saving failed. Please try again.
+            </p>
+          )}
+          <Button type="submit" disabled={busy || !title.trim()}>
+            {busy ? 'Saving…' : 'Save details'}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
