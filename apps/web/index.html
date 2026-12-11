@@ -5,7 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#1c1410" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Apply the theme before first paint: the saved choice, else the
+      // system setting. Kept in sync with src/theme/theme.ts.
+      ;(function () {
+        var saved = null
+        try {
+          saved = localStorage.getItem('rb-theme')
+        } catch (e) {}
+        var dark =
+          saved === 'dark' ||
+          (saved !== 'light' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.toggle('dark', dark)
+        document
+          .querySelector('meta[name="theme-color"]')
+          .setAttribute('content', dark ? '#0a0a0a' : '#ffffff')
+      })()
+    </script>
     <title>rebloomify — recipes for xBloom coffee machines</title>
     <meta
       name="description"

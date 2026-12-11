@@ -1,4 +1,5 @@
 import { AccountMenu } from './account/AccountMenu'
+import { ThemeToggle } from './theme/ThemeToggle'
 import { CataloguePage } from './catalog/CataloguePage'
 
 export function App() {
@@ -15,7 +16,10 @@ export function App() {
             original source.
           </p>
         </div>
-        <AccountMenu />
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <AccountMenu />
+        </div>
       </header>
       {signInFailed && (
         <p role="alert" className="text-destructive text-sm">

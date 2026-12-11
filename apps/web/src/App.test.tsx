@@ -27,6 +27,10 @@ const entry: CatalogEntry = {
 
 const facets: CatalogFacets = {
   total: 2,
+  authors: [
+    { value: 'official', count: 1 },
+    { value: 'community', count: 1 },
+  ],
   machines: [{ value: 'studio', count: 2 }],
   cupTypes: [{ value: 'omni', count: 2 }],
   roasts: [{ value: '1', count: 2 }],
@@ -67,6 +71,8 @@ const onePage = (items: CatalogEntry[], total = items.length): CatalogPage => ({
 })
 
 beforeEach(() => {
+  window.localStorage.clear()
+  document.documentElement.classList.remove('dark')
   window.history.replaceState(null, '', '/')
 })
 
@@ -196,5 +202,54 @@ describe('App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Sign-in did not complete',
     )
+  })
+
+  it('filters to community recipes', async () => {
+    const requests = stubApi(onePage([entry]))
+    render(<App />)
+    await screen.findByTestId('recipe-card')
+
+    await userEvent.selectOptions(
+      screen.getByLabelText('Published by'),
+      'Community (1)',
+    )
+
+    await vi.waitFor(() =>
+      expect(requests).toContain('/api/catalog?author=community'),
+    )
+  })
+
+  it('starts in the system theme, then toggles and remembers the choice', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-color-scheme: dark)',
+    }))
+    stubApi(onePage([entry]))
+    render(<App />)
+
+    // System is dark and nothing is saved, so the offer is to go light.
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Switch to light theme' }),
+    )
+
+    expect(document.documentElement).not.toHaveClass('dark')
+    expect(window.localStorage.getItem('rb-theme')).toBe('light')
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Switch to dark theme' }),
+    )
+
+    expect(document.documentElement).toHaveClass('dark')
+    expect(window.localStorage.getItem('rb-theme')).toBe('dark')
+  })
+
+  it('prefers the saved theme over the system setting', () => {
+    window.localStorage.setItem('rb-theme', 'light')
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    stubApi(onePage([entry]))
+    render(<App />)
+
+    expect(
+      screen.getByRole('button', { name: 'Switch to dark theme' }),
+    ).toBeInTheDocument()
   })
 })

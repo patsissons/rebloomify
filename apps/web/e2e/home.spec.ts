@@ -94,3 +94,37 @@ test('page has link-preview metadata and its image is served', async ({
   expect(image.headers()['content-type']).toBe('image/png')
   expect((await request.get('/favicon.svg')).ok()).toBe(true)
 })
+
+test('community filter narrows to user-submitted recipes', async ({ page }) => {
+  await page.goto('/?q=kenya+AA')
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+
+  await page.getByLabel('Published by').selectOption('official')
+  await expect(page.getByRole('status')).toHaveText('0 recipes')
+
+  await page.getByLabel('Published by').selectOption('community')
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+  await expect(page.getByTestId('recipe-card')).toContainText('by Sam')
+  await expect(page).toHaveURL(/author=community/)
+})
+
+test.describe('theme', () => {
+  test.use({ colorScheme: 'dark' })
+
+  test('follows the system, and a manual choice survives a reload', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    const html = page.locator('html')
+    await expect(html).toHaveClass(/dark/)
+
+    await page.getByRole('button', { name: 'Switch to light theme' }).click()
+    await expect(html).not.toHaveClass(/dark/)
+
+    await page.reload()
+    await expect(html).not.toHaveClass(/dark/)
+    await expect(
+      page.getByRole('button', { name: 'Switch to dark theme' }),
+    ).toBeVisible()
+  })
+})

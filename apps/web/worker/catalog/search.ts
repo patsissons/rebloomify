@@ -81,6 +81,10 @@ export async function searchCatalog(
     where.push('e.recipe_type = ?')
     params.push(query.type)
   }
+  if (query.author) {
+    where.push('e.official = ?')
+    params.push(query.author === 'official' ? 1 : 0)
+  }
   if (query.process) {
     where.push(
       'EXISTS (SELECT 1 FROM json_each(e.processes) WHERE value = ? COLLATE NOCASE)',
@@ -126,19 +130,23 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
       `SELECT ${column} AS value, count(*) AS count FROM catalog_entries
        WHERE ${column} IS NOT NULL GROUP BY ${column} ORDER BY count DESC`,
     )
-  const [total, machines, cupTypes, roasts, processes] = await db.batch<
-    FacetRow | { total: number }
-  >([
-    db.prepare('SELECT count(*) AS total FROM catalog_entries'),
-    group('machine'),
-    group('cup_type'),
-    group('roast'),
-    db.prepare(
-      `SELECT j.value AS value, count(*) AS count
+  const [total, authors, machines, cupTypes, roasts, processes] =
+    await db.batch<FacetRow | { total: number }>([
+      db.prepare('SELECT count(*) AS total FROM catalog_entries'),
+      db.prepare(
+        `SELECT CASE official WHEN 1 THEN 'official' ELSE 'community' END AS value,
+         count(*) AS count
+       FROM catalog_entries GROUP BY official ORDER BY official DESC`,
+      ),
+      group('machine'),
+      group('cup_type'),
+      group('roast'),
+      db.prepare(
+        `SELECT j.value AS value, count(*) AS count
        FROM catalog_entries e, json_each(e.processes) j
        GROUP BY j.value COLLATE NOCASE ORDER BY count DESC LIMIT 30`,
-    ),
-  ])
+      ),
+    ])
   const facet = (result: D1Result<FacetRow | { total: number }> | undefined) =>
     ((result?.results ?? []) as FacetRow[]).map((row) => ({
       value: String(row.value),
@@ -147,6 +155,7 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
 
   return {
     total: (total?.results[0] as { total: number } | undefined)?.total ?? 0,
+    authors: facet(authors),
     machines: facet(machines),
     cupTypes: facet(cupTypes),
     roasts: facet(roasts).sort((a, b) => a.value.localeCompare(b.value)),

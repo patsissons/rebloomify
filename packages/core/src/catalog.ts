@@ -33,6 +33,10 @@ export type CatalogEntry = z.infer<typeof catalogEntrySchema>
 export const catalogSortSchema = z.enum(['relevance', 'popular', 'title'])
 export type CatalogSort = z.infer<typeof catalogSortSchema>
 
+/** Who published a recipe: xBloom itself, or a community member. */
+export const catalogAuthorSchema = z.enum(['official', 'community'])
+export type CatalogAuthor = z.infer<typeof catalogAuthorSchema>
+
 export const CATALOG_PAGE_SIZE = 24
 
 /** Query-string parameters accepted by `GET /api/catalog`. */
@@ -43,6 +47,7 @@ export const catalogQuerySchema = z.object({
   roast: z.coerce.number().int().min(1).max(5).optional(),
   process: z.string().trim().min(1).max(60).optional(),
   type: recipeTypeSchema.optional(),
+  author: catalogAuthorSchema.optional(),
   sort: catalogSortSchema.optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
 })
@@ -60,6 +65,7 @@ const facetSchema = z.array(z.object({ value: z.string(), count: z.number() }))
 
 export const catalogFacetsSchema = z.object({
   total: z.number().int(),
+  authors: facetSchema,
   machines: facetSchema,
   cupTypes: facetSchema,
   roasts: facetSchema,
@@ -74,6 +80,11 @@ export const ROAST_LABELS: Record<number, string> = {
   4: 'Medium-dark',
   5: 'Dark',
 }
+
+export const AUTHOR_LABELS = {
+  official: 'xBloom official',
+  community: 'Community',
+} as const
 
 export const MACHINE_LABELS = {
   studio: 'Studio',

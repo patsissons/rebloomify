@@ -29,6 +29,13 @@ describe('catalogQuerySchema', () => {
     })
   })
 
+  it('accepts the author filter', () => {
+    expect(catalogQuerySchema.parse({ author: 'community' }).author).toBe(
+      'community',
+    )
+    expect(catalogQuerySchema.safeParse({ author: 'me' }).success).toBe(false)
+  })
+
   it('rejects unknown machines and out-of-range roasts', () => {
     expect(catalogQuerySchema.safeParse({ machine: 'j99' }).success).toBe(false)
     expect(catalogQuerySchema.safeParse({ roast: '9' }).success).toBe(false)

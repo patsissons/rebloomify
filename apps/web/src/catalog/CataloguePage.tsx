@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import {
+  AUTHOR_LABELS,
   CUP_TYPE_LABELS,
   MACHINE_LABELS,
   ROAST_LABELS,
@@ -37,18 +39,26 @@ function FilterSelect({
   return (
     <label className="flex flex-col gap-1 text-sm">
       <span className="text-muted-foreground">{name}</span>
-      <select
-        className="border-input bg-background h-9 rounded-md border px-2"
-        value={value ?? ''}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">Any</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      {/* The native arrow sits flush against the border, so it is replaced
+          with an inset icon. */}
+      <span className="relative">
+        <select
+          className="border-input bg-background h-9 w-full appearance-none rounded-md border pr-8 pl-3"
+          value={value ?? ''}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">Any</option>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          aria-hidden="true"
+          className="text-muted-foreground pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2"
+        />
+      </span>
     </label>
   )
 }
@@ -117,7 +127,7 @@ export function CataloguePage() {
           value={searchText}
           onChange={(event) => setSearchText(event.target.value)}
         />
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
           <FilterSelect
             name="Machine"
             value={params.machine}
@@ -141,6 +151,12 @@ export function CataloguePage() {
             value={params.process}
             options={withCount(facets?.processes, {})}
             onChange={set('process')}
+          />
+          <FilterSelect
+            name="Published by"
+            value={params.author}
+            options={withCount(facets?.authors, AUTHOR_LABELS)}
+            onChange={set('author')}
           />
           <FilterSelect
             name="Sort"
@@ -174,6 +190,7 @@ export function CataloguePage() {
                 cupType: '',
                 roast: '',
                 process: '',
+                author: '',
                 sort: '',
               })
             }}
