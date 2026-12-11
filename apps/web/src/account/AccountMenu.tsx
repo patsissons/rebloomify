@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { fetchSession, signOut, type SessionUser } from '@/lib/api'
+import { SignIn } from './SignIn'
 
 type Session =
   { status: 'loading' } | { status: 'ready'; user: SessionUser | null }
@@ -24,11 +33,22 @@ export function AccountMenu() {
   if (!session.user) {
     const returnTo = window.location.pathname + window.location.search
     return (
-      <Button asChild variant="outline" size="sm">
-        <a href={`/api/auth/login?return_to=${encodeURIComponent(returnTo)}`}>
-          Sign in
-        </a>
-      </Button>
+      <Dialog>
+        <DialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            Sign in
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="text-center sm:max-w-sm">
+          <DialogHeader className="sm:text-center">
+            <DialogTitle>Sign in to rebloomify</DialogTitle>
+            <DialogDescription>
+              Save favourites, log brews and keep your own recipe iterations.
+            </DialogDescription>
+          </DialogHeader>
+          <SignIn next={returnTo} />
+        </DialogContent>
+      </Dialog>
     )
   }
 

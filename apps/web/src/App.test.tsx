@@ -146,9 +146,25 @@ describe('App', () => {
     stubApi(onePage([entry]))
     render(<App />)
 
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Sign in' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Sign in to rebloomify',
+    })
     expect(
-      await screen.findByRole('link', { name: 'Sign in' }),
-    ).toHaveAttribute('href', '/api/auth/login?return_to=%2F%3Fq%3Dguji')
+      within(dialog).getByRole('link', { name: 'Continue with Google' }),
+    ).toHaveAttribute(
+      'href',
+      '/api/auth/login?provider=google&return_to=%2F%3Fq%3Dguji',
+    )
+    expect(
+      within(dialog).getByRole('link', { name: 'Continue with GitHub' }),
+    ).toHaveAttribute(
+      'href',
+      '/api/auth/login?provider=github&return_to=%2F%3Fq%3Dguji',
+    )
   })
 
   it('shows the signed-in user and signs out through the broker', async () => {
@@ -163,7 +179,7 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByText('Test Brewer')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 

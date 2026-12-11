@@ -78,17 +78,18 @@ There is no R2 bucket yet. Photos and brew telemetry will need one, and R2 must 
 
 Run from the repository root.
 
-| Script                     | What it does                                                                |
-| -------------------------- | --------------------------------------------------------------------------- |
-| `pnpm dev`                 | Start the web app and Worker for local development.                         |
-| `pnpm test`                | Run unit tests (Vitest) in every package.                                   |
-| `pnpm test:e2e`            | Run Playwright end-to-end tests against the dev server.                     |
-| `pnpm validate:quick`      | Format check, type check, lint and unit tests.                              |
-| `pnpm validate`            | `validate:quick`, then the e2e tests. Used in CI.                           |
-| `pnpm format-and-validate` | Format with Prettier, then `validate`. Run before every commit.             |
-| `pnpm format`              | Format with Prettier.                                                       |
-| `pnpm typecheck`           | Type-check every package (regenerates Worker binding types for `apps/web`). |
-| `pnpm lint`                | Run oxlint.                                                                 |
+| Script                             | What it does                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------------- |
+| `pnpm dev`                         | Start the web app and Worker for local development.                                          |
+| `pnpm test`                        | Run unit tests (Vitest) in every package.                                                    |
+| `pnpm test:e2e`                    | Run Playwright end-to-end tests against the dev server.                                      |
+| `pnpm validate:quick`              | Format check, type check, lint and unit tests.                                               |
+| `pnpm validate`                    | `validate:quick`, then the e2e tests. Used in CI.                                            |
+| `pnpm format-and-validate`         | Format with Prettier, then `validate`. Run before every commit.                              |
+| `pnpm format`                      | Format with Prettier.                                                                        |
+| `pnpm typecheck`                   | Type-check every package (regenerates Worker binding types for `apps/web`).                  |
+| `pnpm --filter @rebloomify/web og` | Regenerate the link-preview image and touch icon in `apps/web/public` from the favicon mark. |
+| `pnpm lint`                        | Run oxlint.                                                                                  |
 
 ### Database changes
 

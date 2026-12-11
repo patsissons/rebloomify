@@ -76,3 +76,21 @@ test('shows a helpful message when nothing matches', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('0 recipes')
   await expect(page.getByText('No recipes match.')).toBeVisible()
 })
+
+test('page has link-preview metadata and its image is served', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/')
+
+  const meta = (property: string) =>
+    page.locator(`meta[property="${property}"]`).getAttribute('content')
+  expect(await meta('og:title')).toBe('rebloomify')
+  expect(await meta('og:description')).toContain('xBloom recipes')
+  expect(await meta('og:image')).toBe('https://rebloomify.com/og.png')
+
+  const image = await request.get('/og.png')
+  expect(image.ok()).toBe(true)
+  expect(image.headers()['content-type']).toBe('image/png')
+  expect((await request.get('/favicon.svg')).ok()).toBe(true)
+})

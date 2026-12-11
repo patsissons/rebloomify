@@ -5,18 +5,32 @@ test('signed-out visitors are offered sign-in via the identity broker', async ({
   request,
 }) => {
   await page.goto('/?q=test+roasters')
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Sign in to rebloomify' })
+  await expect(
+    dialog.getByRole('link', { name: 'Continue with Google' }),
+  ).toHaveAttribute(
+    'href',
+    '/api/auth/login?provider=google&return_to=%2F%3Fq%3Dtest%2Broasters',
+  )
+  await expect(
+    dialog.getByRole('link', { name: 'Continue with GitHub' }),
+  ).toBeVisible()
 
   // Follow the login redirect without leaving the test server.
-  const response = await request.get('/api/auth/login?return_to=/x', {
-    maxRedirects: 0,
-  })
+  const response = await request.get(
+    '/api/auth/login?provider=github&return_to=/x',
+    {
+      maxRedirects: 0,
+    },
+  )
   expect(response.status()).toBe(302)
   const target = new URL(response.headers()['location']!)
   expect(target.origin + target.pathname).toBe(
     'https://auth.lgtm.page/authorize',
   )
   expect(target.searchParams.get('client_id')).toBe('rebloomify')
+  expect(target.searchParams.get('provider')).toBe('github')
   expect(target.searchParams.get('redirect_uri')).toBe(
     'http://localhost:5173/api/auth/callback',
   )
@@ -32,7 +46,7 @@ test('a callback without a matching sign-in attempt is refused', async ({
   await expect(page.getByRole('alert')).toContainText(
     'Sign-in did not complete',
   )
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
 })
 
 test('a signed-in user sees their name and can sign out', async ({ page }) => {
@@ -54,7 +68,7 @@ test('a signed-in user sees their name and can sign out', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Sign out' }).click()
 
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   expect(await (await page.request.get('/api/auth/me')).json()).toEqual({
     user: null,
   })

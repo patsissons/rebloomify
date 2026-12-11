@@ -10,6 +10,7 @@
     "deploy": "vite build && cf deploy",
     "typecheck": "cf workers types && tsc -b --noEmit",
     "test": "vitest run",
+    "og": "node scripts/og.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "node scripts/migrate.mjs --local",
     "db:migrate:remote": "node scripts/migrate.mjs",
