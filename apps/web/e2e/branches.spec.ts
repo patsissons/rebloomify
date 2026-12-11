@@ -711,6 +711,22 @@ test('settings: connect an AI provider by pasting a key, and disconnect', async 
   await card.getByRole('button', { name: 'Disconnect OpenRouter' }).click()
   await expect(card.getByTestId('ai-status')).toHaveText('Not connected')
 
+  // The xBloom hub account can be connected here ahead of time, with the
+  // same QR code as in the publish dialog (approved by the stand-in hub).
+  await page.request.delete('/api/hub/connect')
+  await page.reload()
+  const hub = page.getByRole('region', { name: 'xBloom account' })
+  await expect(hub.getByTestId('hub-status')).toHaveText('Not connected.')
+  await hub.getByRole('button', { name: 'Connect your xBloom account' }).click()
+  await expect(
+    hub.getByRole('img', { name: 'xBloom app login code' }),
+  ).toBeVisible()
+  await expect(hub.getByText('Connected as Hub Tester.')).toBeVisible({
+    timeout: 15_000,
+  })
+  await hub.getByRole('button', { name: 'Disconnect xBloom' }).click()
+  await expect(hub.getByTestId('hub-status')).toHaveText('Not connected.')
+
   // Unknown providers and signed-out saves are rejected.
   expect(
     (

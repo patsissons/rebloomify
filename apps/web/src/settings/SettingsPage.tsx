@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { AI_PROVIDERS, type AiConnection } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
+import { HubConnect } from '@/branches/HubSharePanel'
 import { Input } from '@/components/ui/input'
 import {
   disconnectAi,
@@ -204,9 +205,9 @@ function HubSection() {
     <section aria-label="xBloom account" className="flex flex-col gap-3">
       <h3 className="text-xl font-semibold tracking-tight">xBloom account</h3>
       <p className="text-muted-foreground max-w-prose text-sm">
-        Used only to share your recipes on xBloom’s Recipe Hub when you ask. You
-        connect it from a recipe’s Publish to xBloom dialog, by scanning a code
-        in the xBloom app.
+        Used only to share your recipes on xBloom’s Recipe Hub when you ask.
+        Connect it here ahead of time, or from a recipe’s Publish to xBloom
+        dialog, by scanning a code in the xBloom app. No password is needed.
       </p>
       {connection.data.connected ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -226,7 +227,12 @@ function HubSection() {
           </Button>
         </div>
       ) : (
-        <p className="text-sm">Not connected.</p>
+        <div className="flex flex-col gap-2 text-sm">
+          <p data-testid="hub-status">Not connected.</p>
+          <HubConnect
+            onConnected={() => setVersion((current) => current + 1)}
+          />
+        </div>
       )}
     </section>
   )

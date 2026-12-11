@@ -57,7 +57,7 @@ function Choice({
  * Connect an xBloom hub account by scanning a QR code in the xBloom app.
  * No password is involved: the app approves the login.
  */
-function Connect({ onConnected }: { onConnected: () => void }) {
+export function HubConnect({ onConnected }: { onConnected: () => void }) {
   const [code, setCode] = useState<string | null>(null)
   const [state, setState] = useState<
     'idle' | 'waiting' | 'scanned' | 'expired' | 'failed'
@@ -388,7 +388,7 @@ export function HubSharePanel({
             Or let ReBloomify submit it for you. Connect your xBloom account by
             scanning a code in the xBloom app; no password is needed.
           </p>
-          <Connect onConnected={reload} />
+          <HubConnect onConnected={reload} />
         </>
       )}
     </div>
