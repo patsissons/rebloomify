@@ -1,0 +1,225 @@
+import { useEffect, useState } from 'react'
+import {
+  CUP_TYPE_LABELS,
+  MACHINE_LABELS,
+  ROAST_LABELS,
+  type CatalogFacets,
+  type CatalogPage,
+} from '@rebloomify/core'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { fetchCatalog, fetchCatalogFacets } from '@/lib/api'
+import { RecipeCard } from './RecipeCard'
+import { toSearch, useCatalogParams, type FilterKey } from './useCatalogParams'
+
+/** The outcome of the most recently completed request, tagged by its query. */
+interface Results {
+  search: string
+  page?: CatalogPage
+  failed: boolean
+}
+
+function label(labels: Record<string, string>, value: string): string {
+  return labels[value] ?? value
+}
+
+function FilterSelect({
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  name: string
+  value: string | undefined
+  options: { value: string; label: string }[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="text-muted-foreground">{name}</span>
+      <select
+        className="border-input bg-background h-9 rounded-md border px-2"
+        value={value ?? ''}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Any</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function CataloguePage() {
+  const [params, update] = useCatalogParams()
+  const [searchText, setSearchText] = useState(params.q ?? '')
+  const [facets, setFacets] = useState<CatalogFacets | null>(null)
+  const [results, setResults] = useState<Results | null>(null)
+  const search = toSearch(params)
+
+  // Debounce typing before it becomes a query.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (searchText.trim() !== (params.q ?? '')) update({ q: searchText })
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchText, params.q, update])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchCatalogFacets(controller.signal)
+      .then(setFacets)
+      .catch(() => {
+        // Filters are optional; the catalogue still works without counts.
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchCatalog(search, controller.signal)
+      .then((page) => setResults({ search, page, failed: false }))
+      .catch(() => {
+        if (!controller.signal.aborted) setResults({ search, failed: true })
+      })
+    return () => controller.abort()
+  }, [search])
+
+  // Loading is derived: the last completed request is for an older query.
+  // The previous page stays on screen until the new one arrives.
+  const loading = results?.search !== search
+  const failed = !loading && results.failed
+
+  const set = (key: FilterKey) => (value: string) => update({ [key]: value })
+  const withCount = (
+    facet: CatalogFacets[keyof Omit<CatalogFacets, 'total'>] | undefined,
+    labels: Record<string, string>,
+  ) =>
+    (facet ?? []).map((item) => ({
+      value: item.value,
+      label: `${label(labels, item.value)} (${item.count})`,
+    }))
+
+  const page = results?.page
+  const pageCount = page ? Math.ceil(page.total / page.pageSize) : 0
+  const hasFilters = search !== '' && search !== `page=${params.page}`
+
+  return (
+    <section aria-label="Recipe catalogue" className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <Input
+          type="search"
+          aria-label="Search recipes"
+          placeholder="Search coffees, origins, flavours, authors…"
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+        />
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <FilterSelect
+            name="Machine"
+            value={params.machine}
+            options={withCount(facets?.machines, MACHINE_LABELS)}
+            onChange={set('machine')}
+          />
+          <FilterSelect
+            name="Brewer"
+            value={params.cupType}
+            options={withCount(facets?.cupTypes, CUP_TYPE_LABELS)}
+            onChange={set('cupType')}
+          />
+          <FilterSelect
+            name="Roast"
+            value={params.roast}
+            options={withCount(facets?.roasts, ROAST_LABELS)}
+            onChange={set('roast')}
+          />
+          <FilterSelect
+            name="Process"
+            value={params.process}
+            options={withCount(facets?.processes, {})}
+            onChange={set('process')}
+          />
+          <FilterSelect
+            name="Sort"
+            value={params.sort}
+            options={[
+              { value: 'popular', label: 'Most liked' },
+              { value: 'title', label: 'Title A–Z' },
+            ]}
+            onChange={set('sort')}
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <p role="status" className="text-muted-foreground text-sm">
+          {failed
+            ? 'The catalogue could not be loaded. Try again shortly.'
+            : page
+              ? `${page.total.toLocaleString()} ${page.total === 1 ? 'recipe' : 'recipes'}`
+              : 'Loading recipes…'}
+        </p>
+        {hasFilters && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSearchText('')
+              update({
+                q: '',
+                machine: '',
+                cupType: '',
+                roast: '',
+                process: '',
+                sort: '',
+              })
+            }}
+          >
+            Clear filters
+          </Button>
+        )}
+      </div>
+
+      {page && page.items.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {page.items.map((entry) => (
+            <RecipeCard key={entry.id} entry={entry} />
+          ))}
+        </div>
+      )}
+      {!loading && page?.items.length === 0 && (
+        <p>No recipes match. Try fewer filters or a different search.</p>
+      )}
+
+      {pageCount > 1 && (
+        <nav
+          aria-label="Pagination"
+          className="flex items-center justify-center gap-4"
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={params.page <= 1}
+            onClick={() => update({ page: params.page - 1 })}
+          >
+            Previous
+          </Button>
+          <span className="text-sm">
+            Page {params.page} of {pageCount}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={params.page >= pageCount}
+            onClick={() => update({ page: params.page + 1 })}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
+    </section>
+  )
+}

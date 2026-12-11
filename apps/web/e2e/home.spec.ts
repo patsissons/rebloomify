@@ -1,19 +1,78 @@
 import { expect, test } from '@playwright/test'
 
-test('home page loads and reaches the Worker API', async ({ page }) => {
-  await page.goto('/')
-
-  await expect(page.getByRole('heading', { name: 'rebloomify' })).toBeVisible()
-  await expect(page.getByRole('status')).toHaveText('API status: unknown')
-
-  await page.getByRole('button', { name: 'Check API' }).click()
-
-  await expect(page.getByRole('status')).toHaveText('API status: ok')
-})
+// Fixture entries (e2e/fixtures/hub-items.json) all mention "Test Roasters"
+// or "Kenya AA"; searches are scoped to them so a locally synced catalogue
+// does not affect the assertions.
 
 test('API health endpoint responds', async ({ request }) => {
   const response = await request.get('/api/health')
 
   expect(response.ok()).toBe(true)
   expect(await response.json()).toEqual({ ok: true, service: 'rebloomify' })
+})
+
+test('catalogue API searches, filters and never returns brew parameters', async ({
+  request,
+}) => {
+  const response = await request.get('/api/catalog?q=test+roasters')
+  const page = await response.json()
+
+  expect(page.total).toBe(3)
+  expect(Object.keys(page.items[0])).not.toEqual(
+    expect.arrayContaining(['dose', 'grinderSize', 'rpm', 'grandWater']),
+  )
+  // Default order for a search is relevance, ties broken by likes.
+  expect(page.items[0].title).toBe('Test Roasters Guji Natural')
+
+  const washed = await (
+    await request.get('/api/catalog?q=test+roasters&process=washed')
+  ).json()
+  expect(washed.items.map((item: { title: string }) => item.title)).toEqual([
+    'Test Roasters Huila Washed',
+  ])
+
+  expect((await request.get('/api/catalog?machine=nope')).status()).toBe(400)
+})
+
+test('search and filter the catalogue, then open a recipe at its source', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'rebloomify' })).toBeVisible()
+
+  await page
+    .getByRole('searchbox', { name: 'Search recipes' })
+    .fill('test roasters')
+  await expect(page.getByRole('status')).toHaveText('3 recipes')
+  await expect(page.getByTestId('recipe-card')).toHaveCount(3)
+
+  await page.getByLabel('Machine').selectOption('original')
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+  const card = page.getByTestId('recipe-card')
+  await expect(card).toContainText('Test Roasters Huila Washed')
+  await expect(card).toContainText('Colombia · Washed · Caturra')
+  await expect(
+    card.getByRole('link', { name: 'Open on xBloom' }),
+  ).toHaveAttribute('href', 'https://share-h5.xbloom.com/?id=TESTBBBB%3D%3D')
+  await expect(
+    card.getByRole('link', { name: 'via xBloom Recipe Hub' }),
+  ).toHaveAttribute('href', 'https://collective.xbloom.com/recipe/900002')
+
+  // Filters live in the URL, so a reload keeps them.
+  await expect(page).toHaveURL(/q=test\+roasters&machine=original/)
+  await page.reload()
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(
+    page.getByRole('searchbox', { name: 'Search recipes' }),
+  ).toHaveValue('')
+  await expect(page).toHaveURL(/\/$/)
+})
+
+test('shows a helpful message when nothing matches', async ({ page }) => {
+  await page.goto('/?q=zzzznotacoffee')
+
+  await expect(page.getByRole('status')).toHaveText('0 recipes')
+  await expect(page.getByText('No recipes match.')).toBeVisible()
 })

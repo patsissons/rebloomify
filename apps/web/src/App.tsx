@@ -1,30 +1,22 @@
-import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-
-type Health = 'unknown' | 'ok' | 'error'
+import { CataloguePage } from './catalog/CataloguePage'
 
 export function App() {
-  const [health, setHealth] = useState<Health>('unknown')
-
-  async function checkHealth() {
-    try {
-      const response = await fetch('/api/health')
-      setHealth(response.ok ? 'ok' : 'error')
-    } catch {
-      setHealth('error')
-    }
-  }
-
   return (
-    <main className="mx-auto flex min-h-svh max-w-2xl flex-col items-start justify-center gap-4 p-6">
-      <h1 className="text-4xl font-semibold tracking-tight">rebloomify</h1>
-      <p className="text-muted-foreground">
-        Recipes, iterations and brews for xBloom coffee machines.
-      </p>
-      <div className="flex items-center gap-3">
-        <Button onClick={checkHealth}>Check API</Button>
-        <span role="status">API status: {health}</span>
-      </div>
-    </main>
+    <div className="mx-auto flex min-h-svh max-w-6xl flex-col gap-8 p-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-3xl font-semibold tracking-tight">rebloomify</h1>
+        <p className="text-muted-foreground">
+          Find recipes for xBloom coffee machines. Recipes open at their
+          original source.
+        </p>
+      </header>
+      <main>
+        <CataloguePage />
+      </main>
+      <footer className="text-muted-foreground mt-auto text-xs">
+        rebloomify is an independent project and is not affiliated with xBloom.
+        Recipes belong to their authors and are linked, not copied.
+      </footer>
+    </div>
   )
 }
