@@ -365,6 +365,22 @@ test('opening a recipe in the editor stores nothing until it is saved', async ({
   await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
     'Grind55 → 40',
   )
+  // Undo takes the edit back; Reset returns to the original, and can itself
+  // be undone.
+  const undo = page.getByRole('button', { name: 'Undo' })
+  const reset = page.getByRole('button', { name: 'Reset' })
+  const grind = page.getByLabel('Grind', { exact: true })
+  await undo.click()
+  await expect(grind).toHaveValue('55')
+  await expect(undo).toBeDisabled()
+  await expect(reset).toBeDisabled()
+  await grind.fill('40')
+  await page.getByRole('button', { name: 'Increase dose' }).click()
+  await reset.click()
+  await expect(page.getByText('No differences.')).toBeVisible()
+  await undo.click()
+  await expect(grind).toHaveValue('40')
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15.5')
   await page.goto('/')
 
   // No branch and no iterations were created for the recipe.

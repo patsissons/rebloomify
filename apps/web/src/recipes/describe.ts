@@ -1,6 +1,7 @@
 import {
   CUP_TYPE_LABELS,
   MACHINE_LABELS,
+  temperatureKind,
   type FieldChange,
   type Pour,
   type RangeIssue,
@@ -45,6 +46,14 @@ const UNITS: Record<string, string> = {
   pauseS: ' s',
 }
 
+/** A temperature as xBloom shows it: degrees, or one of its two specials. */
+export function formatTemperature(temperatureC: number): string {
+  const kind = temperatureKind(temperatureC)
+  if (kind === 'room') return 'room temperature'
+  if (kind === 'boiling') return 'boiling'
+  return `${temperatureC} °C`
+}
+
 function formatValue(field: string, value: unknown): string {
   if (value === null || value === undefined) {
     return field === 'grindSize' ? 'off (pre-ground)' : 'none'
@@ -54,9 +63,15 @@ function formatValue(field: string, value: unknown): string {
   if (field === 'machine') return MACHINE_LABELS[value as Recipe['machine']]
   if (field === 'cupType') return CUP_TYPE_LABELS[value as Recipe['cupType']]
   if (field === 'pattern') return PATTERN_LABELS[value as Pour['pattern']]
+  if (
+    (field === 'temperatureC' || field === 'bypass.temperatureC') &&
+    typeof value === 'number'
+  ) {
+    return formatTemperature(value)
+  }
   if (field === 'bypass') {
     const bypass = value as NonNullable<Recipe['bypass']>
-    return `${bypass.volumeMl} ml at ${bypass.temperatureC} °C`
+    return `${bypass.volumeMl} ml at ${formatTemperature(bypass.temperatureC)}`
   }
   return `${String(value)}${UNITS[field] ?? ''}`
 }
@@ -91,7 +106,7 @@ export function describePour(pour: Pour): string {
     pour.agitateAfter && 'agitate after',
   ].filter(Boolean)
   return [
-    `${pour.volumeMl} ml at ${pour.temperatureC} °C`,
+    `${pour.volumeMl} ml at ${formatTemperature(pour.temperatureC)}`,
     PATTERN_LABELS[pour.pattern].toLowerCase(),
     `${pour.flowRateMlPerS} ml/s`,
     `pause ${pour.pauseS} s`,
@@ -118,6 +133,9 @@ export function describeDiff(diff: RecipeDiff): DiffLine[] {
 
 /** A range issue as a sentence, e.g. "Pour 2 temperature 99 °C (40–95 °C)". */
 export function describeRangeIssue(issue: RangeIssue): string {
+  if (issue.path === 'pours') {
+    return `${issue.value} pours (official recipes use at most ${issue.max})`
+  }
   const pour = /^pours\.(\d+)\.(.+)$/.exec(issue.path)
   const field = pour ? pour[2]! : issue.path
   const name = FIELD_LABELS[field] ?? field

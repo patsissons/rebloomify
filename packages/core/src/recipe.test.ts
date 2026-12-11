@@ -7,6 +7,7 @@ import {
   scalePoursTo,
   studioRangeIssues,
   targetWaterMl,
+  temperatureKind,
   totalPourVolumeMl,
   type Recipe,
 } from './recipe'
@@ -149,21 +150,34 @@ describe('studioRangeIssues', () => {
     expect(studioRangeIssues(base)).toEqual([])
   })
 
-  it('reports values outside the app’s ranges, by path', () => {
+  it('reports values outside the official ranges, by path', () => {
     const recipe: Recipe = {
       ...base,
       doseG: 26,
       pours: [
-        { ...base.pours[0]!, temperatureC: 99, pauseS: 75 },
+        { ...base.pours[0]!, volumeMl: 250, pauseS: 75 },
         ...base.pours.slice(1),
       ],
     }
 
     expect(studioRangeIssues(recipe)).toEqual([
       { path: 'doseG', value: 26, min: 1, max: 25 },
-      { path: 'pours.0.temperatureC', value: 99, min: 40, max: 95 },
+      { path: 'pours.0.volumeMl', value: 250, min: 1, max: 240 },
       { path: 'pours.0.pauseS', value: 75, min: 0, max: 59 },
     ])
+  })
+
+  it('treats temperatures outside 40–95 °C as the room and boiling settings', () => {
+    const pours = [
+      { ...base.pours[0]!, temperatureC: 20 },
+      { ...base.pours[1]!, temperatureC: 99 },
+    ]
+
+    expect(studioRangeIssues({ ...base, pours })).toEqual([])
+    expect(temperatureKind(20)).toBe('room')
+    expect(temperatureKind(40)).toBe('set')
+    expect(temperatureKind(95)).toBe('set')
+    expect(temperatureKind(99)).toBe('boiling')
   })
 
   it('reports a grinder speed that is not a multiple of 10', () => {
@@ -175,10 +189,13 @@ describe('studioRangeIssues', () => {
     ])
   })
 
-  it('does not limit the number of pours (official recipes use up to 9)', () => {
-    const pours = Array.from({ length: 9 }, () => base.pours[0]!)
+  it('allows up to 9 pours, as official recipes do, and reports more', () => {
+    const nine = Array.from({ length: 9 }, () => base.pours[0]!)
 
-    expect(studioRangeIssues({ ...base, pours })).toEqual([])
+    expect(studioRangeIssues({ ...base, pours: nine })).toEqual([])
+    expect(
+      studioRangeIssues({ ...base, pours: [...nine, base.pours[0]!] }),
+    ).toEqual([{ path: 'pours', value: 10, min: 1, max: 9 }])
   })
 
   it('ignores grinder settings when the grinder is off', () => {

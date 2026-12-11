@@ -4,7 +4,7 @@ import {
   totalPourVolumeMl,
   type Recipe,
 } from '@rebloomify/core'
-import { PATTERN_LABELS, pourName } from './describe'
+import { formatTemperature, PATTERN_LABELS, pourName } from './describe'
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -41,7 +41,7 @@ export function RecipeView({ recipe }: { recipe: Recipe }) {
           label="Bypass"
           value={
             recipe.bypass
-              ? `${recipe.bypass.volumeMl} ml at ${recipe.bypass.temperatureC} °C`
+              ? `${recipe.bypass.volumeMl} ml at ${formatTemperature(recipe.bypass.temperatureC)}`
               : 'None'
           }
         />
@@ -66,7 +66,9 @@ export function RecipeView({ recipe }: { recipe: Recipe }) {
               <tr key={index} className="border-t">
                 <td className="py-1.5 pr-3">{pourName(index)}</td>
                 <td className="py-1.5 pr-3">{pour.volumeMl} ml</td>
-                <td className="py-1.5 pr-3">{pour.temperatureC} °C</td>
+                <td className="py-1.5 pr-3">
+                  {formatTemperature(pour.temperatureC)}
+                </td>
                 <td className="py-1.5 pr-3">{pour.flowRateMlPerS} ml/s</td>
                 <td className="py-1.5 pr-3">{PATTERN_LABELS[pour.pattern]}</td>
                 <td className="py-1.5 pr-3">{pour.pauseS} s</td>

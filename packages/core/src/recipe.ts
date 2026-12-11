@@ -57,32 +57,51 @@ export const recipeSchema = z.object({
 export type Recipe = z.infer<typeof recipeSchema>
 
 /**
- * The ranges the xBloom app offers for the Studio. Sources: community
- * protocol documentation of the app's controls, and the values used across
- * every Studio recipe published on xBloom's hub (December 2026): grinder
- * speed is only ever 60–120 in steps of 10, grind 1–80, dose up to 25 g,
- * ratio 1:5–1:25 in half steps.
+ * The ranges official xBloom recipes use on the Studio, taken from xBloom's
+ * own Recipe Hub in December 2026: the list data of all 1,849 official
+ * Studio recipes (dose, ratio, grind, grinder speed, pour count) and the
+ * full records of a 600-recipe sample (per-pour values). Where community
+ * documentation of the app's controls gives a wider range (dose from 1 g,
+ * pours to 240 ml), the wider one is used.
  *
- * There is deliberately no limit on the number of pours: official recipes
- * use up to 9, and no source establishes a maximum.
+ * Observed: dose 7–25 g; ratio 1:5–1:25; grind 1–80; grinder speed only
+ * 60–120 in steps of 10; 1–9 pours; pour volume 1–200 ml in whole ml;
+ * temperature 40–95 °C or one of two special settings (see
+ * `temperatureKind`); flow 3.0–3.5 ml/s in tenths; pause 0–59 s; and every
+ * recipe's pours add up to dose × ratio exactly.
  *
- * What the machine itself does outside these is not established (the wire
- * format could carry other values), so editors warn rather than assume. The
- * schema above is deliberately looser, so recipes published elsewhere can
- * be stored as they are.
+ * What the machine does outside these is not established, so editors warn
+ * rather than assume. The schema above is deliberately looser, so recipes
+ * published elsewhere can be stored as they are.
  */
 export const STUDIO_LIMITS = {
-  /** The app's dose range also depends on the dripper. */
   doseG: { min: 1, max: 25 },
   ratio: { min: 5, max: 25 },
   grindSize: { min: 1, max: 80 },
   rpm: { min: 60, max: 120, step: 10 },
-  /** Below and above this the app offers "room temperature" and "boiling". */
+  pours: { min: 1, max: 9 },
   temperatureC: { min: 40, max: 95 },
   flowRateMlPerS: { min: 3, max: 3.5 },
   volumeMl: { min: 1, max: 240 },
   pauseS: { min: 0, max: 59 },
 } as const
+
+/**
+ * xBloom has two temperature settings outside the 40–95 °C range: "RT"
+ * (room temperature, unheated water) and "BP" (boiling point). Its own
+ * recipes store them as 20 and 99, and its apps show anything below 40 as
+ * RT and anything above 95 as BP.
+ */
+export const ROOM_TEMPERATURE_C = 20
+export const BOILING_TEMPERATURE_C = 99
+
+export function temperatureKind(
+  temperatureC: number,
+): 'room' | 'set' | 'boiling' {
+  if (temperatureC < STUDIO_LIMITS.temperatureC.min) return 'room'
+  if (temperatureC > STUDIO_LIMITS.temperatureC.max) return 'boiling'
+  return 'set'
+}
 
 /**
  * How many pours the editor lets you add. A usability cap only: it is not a
@@ -101,8 +120,9 @@ export interface RangeIssue {
 }
 
 /**
- * Every value in the recipe that the xBloom app would not let you set for
- * the Studio. An empty list means the recipe can be recreated there as is.
+ * Every value in the recipe that falls outside what official xBloom recipes
+ * use on the Studio. An empty list means it should be possible to recreate
+ * the recipe in the xBloom app as it is.
  */
 export function studioRangeIssues(recipe: Recipe): RangeIssue[] {
   const issues: RangeIssue[] = []
@@ -125,7 +145,8 @@ export function studioRangeIssues(recipe: Recipe): RangeIssue[] {
   if (recipe.grindSize !== null) check('rpm', recipe.rpm, limits.rpm)
   recipe.pours.forEach((pour, index) => {
     check(`pours.${index}.volumeMl`, pour.volumeMl, limits.volumeMl)
-    check(`pours.${index}.temperatureC`, pour.temperatureC, limits.temperatureC)
+    // Temperature has no out-of-range values: below and above the range
+    // are the room-temperature and boiling settings.
     check(
       `pours.${index}.flowRateMlPerS`,
       pour.flowRateMlPerS,
@@ -133,6 +154,14 @@ export function studioRangeIssues(recipe: Recipe): RangeIssue[] {
     )
     check(`pours.${index}.pauseS`, pour.pauseS, limits.pauseS)
   })
+  if (recipe.pours.length > limits.pours.max) {
+    issues.push({
+      path: 'pours',
+      value: recipe.pours.length,
+      min: limits.pours.min,
+      max: limits.pours.max,
+    })
+  }
   return issues
 }
 

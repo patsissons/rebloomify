@@ -87,6 +87,27 @@ describe('describeDiff', () => {
   })
 })
 
+describe('special temperatures', () => {
+  it('shows room temperature and boiling by name in a diff', () => {
+    const cold = { ...base, pours: [{ ...pour(45, 20) }, pour(95, 99)] }
+
+    expect(describeDiff(diffRecipes(base, cold)).slice(0, 2)).toEqual([
+      {
+        kind: 'changed',
+        label: 'Bloom temperature',
+        before: '92 °C',
+        after: 'room temperature',
+      },
+      {
+        kind: 'changed',
+        label: 'Pour 2 temperature',
+        before: '92 °C',
+        after: 'boiling',
+      },
+    ])
+  })
+})
+
 describe('describeRangeIssue', () => {
   it('names the field, its value and the allowed range', () => {
     expect(
@@ -94,12 +115,15 @@ describe('describeRangeIssue', () => {
     ).toBe('Dose 26 g (1–25 g)')
     expect(
       describeRangeIssue({
-        path: 'pours.1.temperatureC',
-        value: 99,
-        min: 40,
-        max: 95,
+        path: 'pours.1.pauseS',
+        value: 75,
+        min: 0,
+        max: 59,
       }),
-    ).toBe('Pour 2 temperature 99 °C (40–95 °C)')
+    ).toBe('Pour 2 pause 75 s (0–59 s)')
+    expect(
+      describeRangeIssue({ path: 'pours', value: 10, min: 1, max: 9 }),
+    ).toBe('10 pours (official recipes use at most 9)')
   })
 
   it('explains values that are off the allowed steps', () => {

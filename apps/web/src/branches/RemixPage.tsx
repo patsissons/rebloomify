@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { RotateCcw, Undo2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   INGEST_FAILURE_MESSAGES,
@@ -17,6 +18,7 @@ import {
   fetchIteration,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
+import { useUndoable } from '@/lib/useUndoable'
 import { describeRangeIssue } from '@/recipes/describe'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeEditor } from '@/recipes/RecipeEditor'
@@ -120,7 +122,12 @@ export function RemixEntryPage() {
 function RemixEditor({ base }: { base: RemixBase }) {
   const { user, ready } = useSession()
   const navigate = useNavigate()
-  const [recipe, setRecipe] = useState<Recipe>(base.recipe)
+  const {
+    value: recipe,
+    set: setRecipe,
+    undo,
+    canUndo,
+  } = useUndoable<Recipe>(base.recipe)
   const [message, setMessage] = useState('')
   const [title, setTitle] = useState(`${base.title} (remix)`)
   const [saving, setSaving] = useState(false)
@@ -185,7 +192,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <RecipeEditor recipe={recipe} onChange={setRecipe} />
+        <RecipeEditor recipe={recipe} onChange={(next) => setRecipe(next)} />
 
         {/* Stays in view on wide screens so changes and Save are always at hand. */}
         <aside
@@ -226,7 +233,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
               className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm"
             >
               <p className="font-medium">
-                The xBloom app would not accept this recipe as it is
+                Outside what official xBloom recipes use
               </p>
               <ul className="mt-1 list-disc pl-5">
                 {!balanced && <li>Pours do not add up to dose × ratio</li>}
@@ -235,8 +242,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
                 ))}
               </ul>
               <p className="text-muted-foreground mt-1">
-                You can still save it here. What the machine does with values
-                outside the app’s ranges has not been tested.
+                You can still save it here. The xBloom app may not accept it,
+                and what the machine does with it has not been tested.
               </p>
             </div>
           )}
@@ -250,6 +257,26 @@ function RemixEditor({ base }: { base: RemixBase }) {
               {error}
             </p>
           )}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!canUndo}
+              onClick={undo}
+            >
+              <Undo2 aria-hidden="true" /> Undo
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={unchanged}
+              title="Back to the recipe you started from"
+              // Its own step, so Undo brings the edits back.
+              onClick={() => setRecipe(base.recipe, { separate: true })}
+            >
+              <RotateCcw aria-hidden="true" /> Reset
+            </Button>
+          </div>
           {ready && !user ? (
             <Button asChild>
               <a href={signInUrl()}>Sign in to save</a>

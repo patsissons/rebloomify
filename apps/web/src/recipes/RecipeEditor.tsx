@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Copy, Minus, Plus, Trash2 } from 'lucide-react'
 import {
+  BOILING_TEMPERATURE_C,
   estimateBrewSeconds,
   isWaterBalanced,
   MAX_EDITOR_POURS,
+  ROOM_TEMPERATURE_C,
   scalePoursTo,
   STUDIO_LIMITS,
   targetWaterMl,
@@ -12,7 +14,7 @@ import {
   type Recipe,
 } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
-import { PATTERN_LABELS, pourName } from './describe'
+import { formatTemperature, PATTERN_LABELS, pourName } from './describe'
 
 const LIMITS = STUDIO_LIMITS
 
@@ -39,6 +41,8 @@ function Dial({
   disabled,
   hint,
   format = String,
+  nudgeBy,
+  presets,
 }: {
   label: string
   unit?: string
@@ -51,14 +55,25 @@ function Dial({
   /** Text for the two ends of the slider, e.g. finer / coarser. */
   hint?: [string, string]
   format?: (value: number) => string
+  /**
+   * How far the minus and plus buttons move, when that should be more than
+   * one step. The value moves by this amount without snapping to a grid.
+   */
+  nudgeBy?: number
+  /** Named values, which may lie outside the range (and are then valid). */
+  presets?: { label: string; value: number }[]
 }) {
   const name = unit ? `${label} (${unit})` : label
   const known = Number.isFinite(value)
-  const outOfRange = known && (value < min || value > max)
-  const nudge = (direction: 1 | -1) =>
-    onChange(
-      clamp(snap((known ? value : min) + direction * step, step), min, max),
-    )
+  const isPreset = presets?.some((preset) => preset.value === value) ?? false
+  const outOfRange = known && !isPreset && (value < min || value > max)
+  const nudge = (direction: 1 | -1) => {
+    const from = known ? clamp(value, min, max) : min
+    const next = nudgeBy
+      ? snap(from + direction * nudgeBy, step)
+      : snap(from + direction * step, step)
+    onChange(clamp(next, min, max))
+  }
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -91,8 +106,10 @@ function Dial({
             (outOfRange ? 'border-destructive text-destructive' : '')
           }
           value={known ? value : ''}
-          min={min}
-          max={max}
+          // A named setting outside the range is valid, so the browser's own
+          // range check must not flag it.
+          min={isPreset ? undefined : min}
+          max={isPreset ? undefined : max}
           step={step}
           disabled={disabled}
           onChange={(event) => onChange(event.target.valueAsNumber)}
@@ -124,6 +141,27 @@ function Dial({
         <div className="text-muted-foreground flex justify-between text-xs">
           <span>{hint[0]}</span>
           <span>{hint[1]}</span>
+        </div>
+      )}
+      {presets && (
+        <div className="flex gap-1">
+          {presets.map((preset) => (
+            <button
+              key={preset.value}
+              type="button"
+              aria-pressed={preset.value === value}
+              disabled={disabled}
+              className={
+                'flex-1 rounded-md border px-2 py-1 text-xs ' +
+                (preset.value === value
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'hover:bg-accent')
+              }
+              onClick={() => onChange(preset.value)}
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -420,7 +458,7 @@ export function RecipeEditor({
                 type="button"
                 role="tab"
                 aria-selected={index === selected}
-                aria-label={`${pourName(index)}: ${item.volumeMl} ml at ${item.temperatureC} °C`}
+                aria-label={`${pourName(index)}: ${item.volumeMl} ml at ${formatTemperature(item.temperatureC)}`}
                 style={{
                   flexGrow: Math.max(item.volumeMl, 1),
                   backgroundColor: temperatureColour(item.temperatureC),
@@ -539,9 +577,9 @@ export function RecipeEditor({
                   label="Volume"
                   unit="ml"
                   value={pour.volumeMl}
-                  min={5}
+                  min={LIMITS.volumeMl.min}
                   max={LIMITS.volumeMl.max}
-                  step={5}
+                  nudgeBy={5}
                   onChange={(volumeMl) => setPour({ volumeMl })}
                 />
                 <Dial
@@ -551,6 +589,10 @@ export function RecipeEditor({
                   min={LIMITS.temperatureC.min}
                   max={LIMITS.temperatureC.max}
                   hint={['cooler', 'hotter']}
+                  presets={[
+                    { label: 'Room temperature', value: ROOM_TEMPERATURE_C },
+                    { label: 'Boiling', value: BOILING_TEMPERATURE_C },
+                  ]}
                   onChange={(temperatureC) => setPour({ temperatureC })}
                 />
                 <Dial

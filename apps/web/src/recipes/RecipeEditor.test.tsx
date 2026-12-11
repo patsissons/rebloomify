@@ -148,8 +148,9 @@ describe('RecipeEditor', () => {
     await userEvent.click(
       screen.getByRole('button', { name: 'Decrease volume' }),
     )
-    expect(screen.getByRole('status')).toHaveTextContent('add up to 252 ml')
-    // 252 ml is not a half-step ratio of 16 g, so only scaling is offered.
+    // The buttons move the volume by 5 ml from wherever it is: 64 → 59.
+    expect(screen.getByRole('status')).toHaveTextContent('add up to 251 ml')
+    // 251 ml is not a half-step ratio of 16 g, so only scaling is offered.
     expect(screen.queryByRole('button', { name: /^Set ratio/ })).toBeNull()
 
     const volume = screen.getByLabelText('Volume (ml)')
@@ -161,6 +162,27 @@ describe('RecipeEditor', () => {
     )
     expect(screen.queryByRole('status')).toBeNull()
     expect(changes()).toHaveTextContent('Ratio1:16 → 1:15.5')
+  })
+
+  it('sets a pour to boiling or room temperature without flagging it', async () => {
+    render(<Harness />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Boiling' }))
+
+    expect(screen.getByLabelText('Temperature (°C)')).not.toBeInvalid()
+    expect(screen.getByRole('button', { name: 'Boiling' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(changes()).toHaveTextContent('Bloom temperature92 °C → boiling')
+    expect(screen.getByRole('tab', { name: /^Bloom:/ })).toHaveAccessibleName(
+      'Bloom: 60 ml at boiling',
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Room temperature' }),
+    )
+    expect(changes()).toHaveTextContent('92 °C → room temperature')
   })
 
   it('turns the grinder off for pre-ground coffee', async () => {
