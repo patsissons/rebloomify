@@ -118,9 +118,6 @@ export function describeDiff(diff: RecipeDiff): DiffLine[] {
 
 /** A range issue as a sentence, e.g. "Pour 2 temperature 99 °C (40–95 °C)". */
 export function describeRangeIssue(issue: RangeIssue): string {
-  if (issue.path === 'pours') {
-    return `${issue.value} pours (at most ${issue.max})`
-  }
   const pour = /^pours\.(\d+)\.(.+)$/.exec(issue.path)
   const field = pour ? pour[2]! : issue.path
   const name = FIELD_LABELS[field] ?? field

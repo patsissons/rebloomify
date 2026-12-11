@@ -63,6 +63,9 @@ export type Recipe = z.infer<typeof recipeSchema>
  * speed is only ever 60–120 in steps of 10, grind 1–80, dose up to 25 g,
  * ratio 1:5–1:25 in half steps.
  *
+ * There is deliberately no limit on the number of pours: official recipes
+ * use up to 9, and no source establishes a maximum.
+ *
  * What the machine itself does outside these is not established (the wire
  * format could carry other values), so editors warn rather than assume. The
  * schema above is deliberately looser, so recipes published elsewhere can
@@ -74,13 +77,18 @@ export const STUDIO_LIMITS = {
   ratio: { min: 5, max: 25 },
   grindSize: { min: 1, max: 80 },
   rpm: { min: 60, max: 120, step: 10 },
-  pours: { min: 1, max: 7 },
   /** Below and above this the app offers "room temperature" and "boiling". */
   temperatureC: { min: 40, max: 95 },
   flowRateMlPerS: { min: 3, max: 3.5 },
   volumeMl: { min: 1, max: 240 },
   pauseS: { min: 0, max: 59 },
 } as const
+
+/**
+ * How many pours the editor lets you add. A usability cap only: it is not a
+ * claim about what the machine or the xBloom app accepts.
+ */
+export const MAX_EDITOR_POURS = 12
 
 export interface RangeIssue {
   /** Dotted path, e.g. `doseG` or `pours.1.temperatureC`. */
@@ -125,14 +133,6 @@ export function studioRangeIssues(recipe: Recipe): RangeIssue[] {
     )
     check(`pours.${index}.pauseS`, pour.pauseS, limits.pauseS)
   })
-  if (recipe.pours.length > limits.pours.max) {
-    issues.push({
-      path: 'pours',
-      value: recipe.pours.length,
-      min: limits.pours.min,
-      max: limits.pours.max,
-    })
-  }
   return issues
 }
 

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Copy, Minus, Plus, Trash2 } from 'lucide-react'
 import {
   estimateBrewSeconds,
   isWaterBalanced,
+  MAX_EDITOR_POURS,
   scalePoursTo,
   STUDIO_LIMITS,
   targetWaterMl,
@@ -285,7 +286,7 @@ export function RecipeEditor({
     Math.abs(ratioFromPours * recipe.doseG - total) < 0.5 &&
     ratioFromPours >= LIMITS.ratio.min &&
     ratioFromPours <= LIMITS.ratio.max
-  const canAdd = recipe.pours.length < LIMITS.pours.max
+  const canAdd = recipe.pours.length < MAX_EDITOR_POURS
 
   return (
     <div className="flex flex-col gap-5">
@@ -442,7 +443,9 @@ export function RecipeEditor({
             <button
               type="button"
               disabled={!canAdd}
-              title={canAdd ? undefined : `At most ${LIMITS.pours.max} pours`}
+              title={
+                canAdd ? undefined : `At most ${MAX_EDITOR_POURS} pours here`
+              }
               className="hover:bg-accent flex w-20 shrink-0 flex-col items-center justify-center rounded-md rounded-r-lg border border-dashed text-xs disabled:opacity-50"
               onClick={() =>
                 setPours(

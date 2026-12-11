@@ -102,7 +102,7 @@ describe('describeRangeIssue', () => {
     ).toBe('Pour 2 temperature 99 °C (40–95 °C)')
   })
 
-  it('explains values that are off the allowed steps, and too many pours', () => {
+  it('explains values that are off the allowed steps', () => {
     expect(
       describeRangeIssue({
         path: 'rpm',
@@ -112,8 +112,5 @@ describe('describeRangeIssue', () => {
         step: 10,
       }),
     ).toBe('Grinder speed 85 RPM (steps of 10)')
-    expect(
-      describeRangeIssue({ path: 'pours', value: 8, min: 1, max: 7 }),
-    ).toBe('8 pours (at most 7)')
   })
 })

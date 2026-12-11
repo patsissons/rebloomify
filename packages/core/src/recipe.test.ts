@@ -175,6 +175,12 @@ describe('studioRangeIssues', () => {
     ])
   })
 
+  it('does not limit the number of pours (official recipes use up to 9)', () => {
+    const pours = Array.from({ length: 9 }, () => base.pours[0]!)
+
+    expect(studioRangeIssues({ ...base, pours })).toEqual([])
+  })
+
   it('ignores grinder settings when the grinder is off', () => {
     expect(studioRangeIssues({ ...base, grindSize: null, rpm: 5 })).toEqual([])
   })
