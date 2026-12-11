@@ -62,7 +62,7 @@ A recipe (branch) can carry one photo, normally of the coffee bag. It is added i
 
 - **Processed in the browser first** (`apps/web/src/lib/image.ts`): scaled so the longest edge is at most 1280 px and re-encoded as JPEG. The original is never uploaded, and re-encoding drops embedded metadata such as location.
 - **Stored in R2** (`MEDIA` bucket, `apps/web/worker/media`): `PUT`/`DELETE /api/branches/:id/photo` (owner only), served from `/api/media/…` with a long cache lifetime. The server accepts only real JPEG, PNG or WebP data up to 2 MB, judged by the bytes rather than the claimed type.
-- **Needs R2 enabled on the Cloudflare account.** Until it is, deploy with `REBLOOMIFY_MEDIA=off` (see Deploying): the binding is left out, `/api/media` reports uploads as unavailable, and the form says the photo will not be kept.
+- **Needs R2.** Without the bucket bound (`REBLOOMIFY_MEDIA=off`, see Deploying), `/api/media` reports uploads as unavailable and the form says the photo will not be kept.
 
 ## Bag scanning (AI, bring your own key)
 
@@ -126,13 +126,11 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://rebloomify.com/api/
 
 `ADMIN_TOKEN` is a Worker secret (`pnpm cf workers secrets update ADMIN_TOKEN --worker rebloomify --type secret_text --text …`). `/api/admin/*` returns 404 when it is not set. For local development, put `ADMIN_TOKEN=…` in `apps/web/.dev.vars` (git-ignored).
 
-Recipe photos need R2. Until R2 is enabled on the Cloudflare account, deploy with the photo bucket left out:
+Recipe photos are stored in the `rebloomify-media` R2 bucket, which exists on the production account. On an account without R2, the bucket binding can be left out so the rest still deploys (photos are then off):
 
 ```sh
 REBLOOMIFY_MEDIA=off pnpm run deploy
 ```
-
-Once R2 is enabled, create the bucket (`pnpm cf r2 buckets create --name rebloomify-media`) and deploy without that variable.
 
 ## Scripts
 
