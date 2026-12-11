@@ -33,6 +33,8 @@ export interface EntryRow {
   likes: number
   last_seen_at: number
   favourite_count: number
+  branch_id: string | null
+  iteration_count: number
   share_url: string
   source_url: string
 }
@@ -58,6 +60,8 @@ export function toEntry(row: EntryRow): CatalogEntry {
     likes: row.likes,
     syncedAt: row.last_seen_at * 1000,
     favourites: row.favourite_count,
+    branchId: row.branch_id,
+    iterations: row.iteration_count,
     shareUrl: row.share_url,
     sourceUrl: row.source_url,
   }
@@ -93,9 +97,21 @@ export function tagCondition(tag: string): {
   return { sql: HAS_PLAIN_TAG, params: TAG_COLUMNS.map(() => tag) }
 }
 
-/** ReBloomify's own favourite count for an entry, as a select column. */
+/**
+ * ReBloomify's own numbers for an entry, as select columns: favourites, the
+ * upstream branch (if the recipe has been ingested), and how many
+ * iterations exist on that branch and the branches remixed from it.
+ */
 const FAVOURITE_COUNT = `(SELECT count(*) FROM favourites fc
-  WHERE fc.catalog_entry_id = e.id) AS favourite_count`
+  WHERE fc.catalog_entry_id = e.id) AS favourite_count,
+  (SELECT ub.id FROM branches ub
+   WHERE ub.catalog_entry_id = e.id AND ub.owner_id IS NULL LIMIT 1) AS branch_id,
+  (SELECT count(*) FROM iterations it JOIN branches ib ON ib.id = it.branch_id
+   WHERE ib.catalog_entry_id = e.id
+      OR ib.forked_from_iteration_id IN (
+        SELECT oi.id FROM iterations oi
+        JOIN branches ob ON ob.id = oi.branch_id
+        WHERE ob.catalog_entry_id = e.id)) AS iteration_count`
 
 export async function searchCatalog(
   db: D1Database,

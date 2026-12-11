@@ -43,6 +43,13 @@
       "when": 1797022881426,
       "tag": "0005_regions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797024547892,
+      "tag": "0006_publish",
+      "breakpoints": true
     }
   ]
 }

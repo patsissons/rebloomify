@@ -35,7 +35,17 @@ A branch is a line of recipe iterations for one coffee, and an iteration is an i
 - The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials bounded by the Studio's limits, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water balance check that can scale the pours to the dose × ratio target or set the ratio from the pours.
 - The branch page shows the history and a diff between any two iterations, including the one the branch was forked from.
 
-API: `POST /api/catalog/:id/remix`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`. Writes need a session; only a branch's owner can add iterations.
+API: `POST /api/catalog/:id/remix`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`. Writes need a session; only a branch's owner can add iterations.
+
+### Publishing to xBloom
+
+xBloom's Recipe Hub only accepts recipes that already exist in an xBloom account (its share form takes a link from the xBloom app and its brew parameters are not editable). So publishing is a guided hand-off, done by the user at every step:
+
+1. The branch owner opens **Publish to xBloom** on an iteration and recreates the recipe in the xBloom app from the values shown.
+2. They paste the app's share link back. The Worker fetches that recipe and compares it with the iteration (`publishIteration` in `apps/web/worker/branches/store.ts`); differences are listed so they can be fixed, or the user can link anyway.
+3. They share the same link on the hub themselves. Once the daily sync sees the hub listing (matched by xBloom's recipe id), the iteration links to it.
+
+ReBloomify never signs in to xBloom. Two possible upgrades are not built: creating the recipe in the user's xBloom account with a session token (no password), and checking whether a recipe sent to the machine over Bluetooth appears in the app. If either stops working, this hand-off remains the fallback.
 
 Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom share links come back without pours; both show a message instead of opening the editor.
 

@@ -1,4 +1,7 @@
 import {
+  comparableRecipe,
+  diffRecipes,
+  isEmptyDiff,
   mapShareRecord,
   parseShareLink,
   type BranchDetail,
@@ -23,6 +26,8 @@ interface IterationRow {
   message: string
   recipe: string
   created_at: number
+  published_share_url: string | null
+  hub_url: string | null
 }
 
 const toIteration = (row: IterationRow): Iteration => ({
@@ -33,7 +38,18 @@ const toIteration = (row: IterationRow): Iteration => ({
   message: row.message,
   recipe: JSON.parse(row.recipe) as Recipe,
   createdAt: row.created_at,
+  published: row.published_share_url
+    ? { shareUrl: row.published_share_url, hubUrl: row.hub_url }
+    : null,
 })
+
+/**
+ * Iteration columns plus `hub_url`: the hub page of the xBloom recipe the
+ * iteration was published as, once the catalogue sync has picked it up.
+ */
+const ITERATION_COLUMNS = `i.*,
+  (SELECT ce.source_url FROM catalog_entries ce
+   WHERE ce.recipe_id = i.published_recipe_id LIMIT 1) AS hub_url`
 
 interface BranchRow {
   id: string
@@ -265,7 +281,7 @@ export async function getIteration(
   id: string,
 ): Promise<Iteration | null> {
   const row = await db
-    .prepare('SELECT * FROM iterations WHERE id = ?1')
+    .prepare(`SELECT ${ITERATION_COLUMNS} FROM iterations i WHERE i.id = ?1`)
     .bind(id)
     .first<IterationRow>()
   return row ? toIteration(row) : null
@@ -292,7 +308,10 @@ export async function getBranchDetail(
     IterationRow | BranchRow | (IterationRow & { branch_title: string })
   >([
     db
-      .prepare('SELECT * FROM iterations WHERE branch_id = ?1 ORDER BY id')
+      .prepare(
+        `SELECT ${ITERATION_COLUMNS} FROM iterations i
+         WHERE i.branch_id = ?1 ORDER BY i.id`,
+      )
       .bind(id),
     db
       .prepare(
@@ -304,7 +323,7 @@ export async function getBranchDetail(
       .bind(id),
     db
       .prepare(
-        `SELECT i.*, ob.title AS branch_title
+        `SELECT ${ITERATION_COLUMNS}, ob.title AS branch_title
          FROM branches b
          JOIN iterations i ON i.id = b.forked_from_iteration_id
          JOIN branches ob ON ob.id = i.branch_id
@@ -479,4 +498,90 @@ export async function listFavouriteIds(
     .bind(userId)
     .all<{ id: number }>()
   return results.map((row) => row.id)
+}
+
+export type PublishResult =
+  | { ok: true }
+  | {
+      ok: false
+      reason:
+        | 'not-found'
+        | 'forbidden'
+        | 'not-a-share-link'
+        | 'source-unavailable'
+        | 'unreadable'
+    }
+  /** The xBloom recipe is not the same as the iteration. */
+  | { ok: false; reason: 'mismatch'; xbloomRecipe: Recipe }
+
+/**
+ * Link an iteration to the xBloom recipe its author recreated from it. The
+ * share link is fetched and compared, so a recipe typed in wrongly is caught
+ * before it is shared further (unless the author insists with `force`).
+ */
+export async function publishIteration(
+  db: D1Database,
+  user: SessionUser,
+  iterationId: string,
+  input: { shareUrl: string; force: boolean },
+  fetcher: typeof fetch = fetch,
+): Promise<PublishResult> {
+  const row = await db
+    .prepare(
+      `SELECT i.recipe, i.author_id, b.owner_id
+       FROM iterations i JOIN branches b ON b.id = i.branch_id
+       WHERE i.id = ?1`,
+    )
+    .bind(iterationId)
+    .first<{
+      recipe: string
+      author_id: string | null
+      owner_id: string | null
+    }>()
+  if (!row) return { ok: false, reason: 'not-found' }
+  if (row.owner_id !== user.id || row.author_id !== user.id) {
+    return { ok: false, reason: 'forbidden' }
+  }
+
+  const shareId = parseShareLink(input.shareUrl)
+  if (!shareId) return { ok: false, reason: 'not-a-share-link' }
+  const raw = await fetchShareRecord(shareId, fetcher)
+  if (raw === null) return { ok: false, reason: 'source-unavailable' }
+  const recipe = JSON.parse(row.recipe) as Recipe
+  const mapped = mapShareRecord(raw, recipe.machine)
+  if (!mapped.ok) return { ok: false, reason: 'unreadable' }
+
+  const same = isEmptyDiff(
+    diffRecipes(
+      comparableRecipe(recipe),
+      comparableRecipe(mapped.shared.recipe),
+    ),
+  )
+  if (!same && !input.force) {
+    return { ok: false, reason: 'mismatch', xbloomRecipe: mapped.shared.recipe }
+  }
+
+  await db
+    .prepare(
+      `UPDATE iterations SET published_share_url = ?2, published_recipe_id = ?3
+       WHERE id = ?1`,
+    )
+    .bind(iterationId, input.shareUrl.trim(), mapped.shared.externalId)
+    .run()
+  return { ok: true }
+}
+
+export async function unpublishIteration(
+  db: D1Database,
+  user: SessionUser,
+  iterationId: string,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE iterations SET published_share_url = NULL, published_recipe_id = NULL
+       WHERE id = ?1 AND author_id = ?2`,
+    )
+    .bind(iterationId, user.id)
+    .run()
+  return result.meta.changes > 0
 }

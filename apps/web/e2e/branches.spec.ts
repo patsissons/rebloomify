@@ -72,6 +72,44 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
     'Grind55 → 52',
   )
 
+  // Every iteration credits its author.
+  await expect(page.getByTestId('iteration-author')).toContainText(
+    'by Test Brewer',
+  )
+
+  // Publish to xBloom: a link to a different recipe is caught…
+  await page.getByRole('button', { name: 'Publish to xBloom' }).click()
+  const publish = page.getByRole('dialog', { name: 'Publish to xBloom' })
+  await publish
+    .getByLabel('xBloom share link')
+    .fill('https://share-h5.xbloom.com/?id=TESTAAAA%3D%3D')
+  await publish.getByRole('button', { name: 'Check and link' }).click()
+  await expect(publish.getByRole('alert')).toContainText(
+    'not the same as this iteration',
+  )
+  await expect(publish.getByRole('alert')).toContainText('Grind52 → 55')
+  // …something that is not a share link is refused…
+  await publish.getByLabel('xBloom share link').fill('https://example.com/x')
+  await publish.getByRole('button', { name: 'Check and link' }).click()
+  await expect(publish.getByRole('alert')).toContainText(
+    'not an xBloom share link',
+  )
+  // …and the matching recipe links.
+  await publish
+    .getByLabel('xBloom share link')
+    .fill('https://share-h5.xbloom.com/?id=TESTPUB1%3D%3D')
+  await publish.getByRole('button', { name: 'Check and link' }).click()
+  await expect(
+    publish.getByText('Linked. The xBloom recipe matches'),
+  ).toBeVisible()
+  await expect(
+    publish.getByRole('link', { name: /Open the hub’s Share Recipe page/ }),
+  ).toHaveAttribute('href', 'https://collective.xbloom.com/share')
+  await page.keyboard.press('Escape')
+  await expect(
+    page.getByRole('link', { name: /Open in the xBloom app/ }),
+  ).toHaveAttribute('href', 'https://share-h5.xbloom.com/?id=TESTPUB1%3D%3D')
+
   // A second iteration on the same branch.
   await page.getByRole('link', { name: 'Remix this iteration' }).click()
   await expect(
@@ -102,11 +140,32 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
     .selectOption({ label: 'Forked from: Test Roasters' })
   await expect(diff).toContainText('Grind55 → 52')
 
-  // It is listed under the user's recipes, and on the original as a remix.
+  // It is listed under the user's recipes.
   await page.goto('/me')
   await expect(
     page.getByRole('link', { name: 'Guji, finer and hotter' }).first(),
   ).toBeVisible()
+
+  // The catalogue card now counts the iterations and links to the history:
+  // the published recipe plus the two just saved (and any from other runs).
+  await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
+  const history = page
+    .getByTestId('recipe-card')
+    .filter({ hasText: GUJI })
+    .getByRole('link', { name: /iterations: view history and remixes/ })
+  expect(Number(await history.textContent())).toBeGreaterThanOrEqual(3)
+  await history.click()
+  await expect(page.getByRole('heading', { name: GUJI })).toBeVisible()
+  await expect(page.getByTestId('iteration-author')).toContainText(
+    'by Test Roasters',
+  )
+  await expect(
+    page.getByRole('link', { name: 'Guji, finer and hotter' }).first(),
+  ).toBeVisible()
+  // Only the owner of a branch is offered publishing.
+  await expect(
+    page.getByRole('button', { name: 'Publish to xBloom' }),
+  ).toHaveCount(0)
 })
 
 test('favourites are remembered and listed', async ({ page }) => {
@@ -220,6 +279,18 @@ test('only the owner can add iterations, and recipes are validated', async ({
         `/api/branches/${iteration.branchId}/iterations`,
         body,
       )
+    ).status(),
+  ).toBe(403)
+
+  // Nor can anyone else link the owner's iteration to an xBloom recipe.
+  const { iterations } = await (
+    await owner.request.get(`/api/branches/${branchId}`)
+  ).json()
+  expect(
+    (
+      await other.request.post(`/api/iterations/${iterations[0].id}/publish`, {
+        data: { shareUrl: 'https://share-h5.xbloom.com/?id=TESTAAAA%3D%3D' },
+      })
     ).status(),
   ).toBe(403)
 

@@ -7,6 +7,8 @@ import { fetchBranch } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeView } from '@/recipes/RecipeView'
+import { useSession } from '@/session/SessionContext'
+import { PublishedLinks, PublishPanel } from './PublishPanel'
 
 const formatDate = (ms: number) =>
   new Date(ms).toLocaleDateString(undefined, {
@@ -17,17 +19,35 @@ const formatDate = (ms: number) =>
 
 export function BranchPage() {
   const { branchId = '' } = useParams()
-  const branch = useLoad(`branch:${branchId}`, (signal) =>
-    fetchBranch(branchId, signal),
+  // Bumped to reload the branch after a change made on this page.
+  const [version, setVersion] = useState(0)
+  const branch = useLoad(
+    `branch:${branchId}`,
+    (signal) => fetchBranch(branchId, signal),
+    version,
   )
   if (branch.status === 'loading') return <p>Loading…</p>
   if (branch.status === 'error') {
     return <p role="alert">That recipe branch could not be found.</p>
   }
-  return <BranchView key={branch.data.id} branch={branch.data} />
+  return (
+    <BranchView
+      key={branch.data.id}
+      branch={branch.data}
+      onChanged={() => setVersion((current) => current + 1)}
+    />
+  )
 }
 
-function BranchView({ branch }: { branch: BranchDetail }) {
+function BranchView({
+  branch,
+  onChanged,
+}: {
+  branch: BranchDetail
+  onChanged: () => void
+}) {
+  const { user } = useSession()
+  const isOwner = user !== null && branch.ownerId === user.id
   // Everything this branch's iterations can be compared against: its own
   // history plus the iteration it was forked from.
   const origin = branch.forkedFrom?.iteration
@@ -127,11 +147,25 @@ function BranchView({ branch }: { branch: BranchDetail }) {
         {selected && (
           <div className="flex min-w-0 flex-col gap-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-lg font-medium">{label(selected)}</h3>
-              <Button asChild size="sm">
-                <Link to={`/remix/${selected.id}`}>Remix this iteration</Link>
-              </Button>
+              <div>
+                <h3 className="text-lg font-medium">{label(selected)}</h3>
+                <p
+                  data-testid="iteration-author"
+                  className="text-muted-foreground text-sm"
+                >
+                  by {selected.authorName} · {formatDate(selected.createdAt)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {isOwner && selected.branchId === branch.id && (
+                  <PublishPanel iteration={selected} onChanged={onChanged} />
+                )}
+                <Button asChild size="sm">
+                  <Link to={`/remix/${selected.id}`}>Remix this iteration</Link>
+                </Button>
+              </div>
             </div>
+            <PublishedLinks iteration={selected} />
             <RecipeView recipe={selected.recipe} />
 
             {history.length > 1 && (
@@ -149,6 +183,9 @@ function BranchView({ branch }: { branch: BranchDetail }) {
                       .map((item) => (
                         <option key={item.id} value={item.id}>
                           {label(item)}
+                          {item.id === origin?.id
+                            ? ''
+                            : ` (${item.authorName})`}
                         </option>
                       ))}
                   </select>

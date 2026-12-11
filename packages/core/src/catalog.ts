@@ -35,6 +35,16 @@ export const catalogEntrySchema = z.object({
   syncedAt: z.number(),
   /** How many ReBloomify users have favourited this recipe. */
   favourites: z.number().int(),
+  /**
+   * The branch holding this recipe on ReBloomify, once someone has
+   * favourited or remixed it; null until then.
+   */
+  branchId: z.string().nullable(),
+  /**
+   * Iterations of this recipe on ReBloomify: the recipe as published plus
+   * every iteration on branches remixed from it.
+   */
+  iterations: z.number().int(),
   shareUrl: z.string(),
   sourceUrl: z.string(),
 })

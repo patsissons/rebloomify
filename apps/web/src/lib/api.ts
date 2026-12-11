@@ -5,6 +5,7 @@ import {
   catalogEntrySchema,
   ingestFailureSchema,
   iterationSchema,
+  recipeSchema,
   catalogFacetsSchema,
   catalogPageSchema,
   tagSearchSchema,
@@ -16,6 +17,7 @@ import {
   type CreateIteration,
   type IngestFailure,
   type Iteration,
+  type Recipe,
   type CatalogPage,
   type TagSearch,
 } from '@rebloomify/core'
@@ -178,6 +180,49 @@ export async function fetchMyBranches(
 export async function createBranch(input: CreateBranch): Promise<string> {
   const body = await send('POST', '/api/branches', input)
   return z.object({ branchId: z.string() }).parse(body).branchId
+}
+
+export type PublishOutcome =
+  | { ok: true }
+  /** The xBloom recipe differs; `xbloomRecipe` is what the link holds. */
+  | { ok: false; reason: 'mismatch'; xbloomRecipe: Recipe }
+  | { ok: false; reason: 'not-a-share-link' | 'source-unavailable' | 'failed' }
+
+/** Link an iteration to the xBloom recipe recreated from it. */
+export async function publishIteration(
+  iterationId: string,
+  shareUrl: string,
+  force = false,
+): Promise<PublishOutcome> {
+  const response = await fetch(
+    `/api/iterations/${encodeURIComponent(iterationId)}/publish`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shareUrl, force }),
+    },
+  )
+  if (response.ok) return { ok: true }
+  const body = z
+    .object({ error: z.string(), xbloomRecipe: recipeSchema.optional() })
+    .safeParse(await response.json().catch(() => null))
+  if (body.success) {
+    const { error, xbloomRecipe } = body.data
+    if (error === 'mismatch' && xbloomRecipe) {
+      return { ok: false, reason: 'mismatch', xbloomRecipe }
+    }
+    if (error === 'not-a-share-link' || error === 'source-unavailable') {
+      return { ok: false, reason: error }
+    }
+  }
+  return { ok: false, reason: 'failed' }
+}
+
+export async function unpublishIteration(iterationId: string): Promise<void> {
+  await send(
+    'DELETE',
+    `/api/iterations/${encodeURIComponent(iterationId)}/publish`,
+  )
 }
 
 export async function addIteration(

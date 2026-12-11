@@ -1,6 +1,10 @@
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { createBranchSchema, createIterationSchema } from '@rebloomify/core'
+import {
+  createBranchSchema,
+  createIterationSchema,
+  publishIterationSchema,
+} from '@rebloomify/core'
 import {
   getSessionUser,
   SESSION_COOKIE,
@@ -16,7 +20,9 @@ import {
   getIteration,
   listBranchesForUser,
   listFavouriteIds,
+  publishIteration,
   setFavourite,
+  unpublishIteration,
 } from './store'
 
 type Bindings = { Bindings: Env }
@@ -153,6 +159,45 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
       )
     }
     return c.json({ iterationId: result.iterationId }, 201)
+  })
+
+  /** Link an iteration to the xBloom recipe its author recreated from it. */
+  routes.post('/iterations/:id/publish', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = publishIterationSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'not-a-share-link' }, 400)
+    const result = await publishIteration(
+      c.env.DB,
+      user,
+      c.req.param('id'),
+      body.data,
+      shareFetcher,
+    )
+    if (result.ok) return c.json({ ok: true })
+    if (result.reason === 'mismatch') {
+      return c.json(
+        { error: 'mismatch', xbloomRecipe: result.xbloomRecipe },
+        409,
+      )
+    }
+    const status = {
+      'not-found': 404,
+      forbidden: 403,
+      'not-a-share-link': 400,
+      'source-unavailable': 502,
+      unreadable: 422,
+    } as const
+    return c.json({ error: result.reason }, status[result.reason])
+  })
+
+  routes.delete('/iterations/:id/publish', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const removed = await unpublishIteration(c.env.DB, user, c.req.param('id'))
+    return removed ? c.json({ ok: true }) : c.json({ error: 'not-found' }, 404)
   })
 
   return routes

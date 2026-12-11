@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { recipeSchema } from './recipe'
+import { recipeSchema, type Recipe } from './recipe'
 
 /** Coffee details carried by a branch (from the recipe's source). */
 export const coffeeSchema = z.object({
@@ -22,6 +22,14 @@ export const iterationSchema = z.object({
   message: z.string(),
   recipe: recipeSchema,
   createdAt: z.number(),
+  /**
+   * Where this iteration lives on xBloom, once its author has recreated it
+   * there and linked it back. `hubUrl` appears after the recipe has also
+   * been shared on xBloom's Recipe Hub and the catalogue has synced.
+   */
+  published: z
+    .object({ shareUrl: z.string(), hubUrl: z.string().nullable() })
+    .nullable(),
 })
 export type Iteration = z.infer<typeof iterationSchema>
 
@@ -73,6 +81,28 @@ export const createIterationSchema = z.object({
   message: messageSchema,
 })
 export type CreateIteration = z.infer<typeof createIterationSchema>
+
+/** Body of `POST /api/iterations/:id/publish`. */
+export const publishIterationSchema = z.object({
+  /** The share link the xBloom app gives for the recreated recipe. */
+  shareUrl: z.string().trim().min(1).max(500),
+  /** Link even though the xBloom recipe differs from the iteration. */
+  force: z.boolean().default(false),
+})
+export type PublishIteration = z.infer<typeof publishIterationSchema>
+
+export const XBLOOM_HUB_SHARE_URL = 'https://collective.xbloom.com/share'
+
+/**
+ * A recipe with the parts that cannot be meaningfully compared across
+ * systems removed (xBloom names pours itself).
+ */
+export function comparableRecipe(recipe: Recipe): Recipe {
+  return {
+    ...recipe,
+    pours: recipe.pours.map(({ name: _name, ...pour }) => pour),
+  }
+}
 
 /** Why a catalogue recipe could not be loaded from its source. */
 export const ingestFailureSchema = z.enum([

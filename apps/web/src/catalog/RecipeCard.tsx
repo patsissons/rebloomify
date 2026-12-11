@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Heart } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { GitBranch, Heart } from 'lucide-react'
+import { Link, useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
   approximateCount,
@@ -248,6 +248,23 @@ export function RecipeCard({
           <Button variant="outline" size="sm" disabled={busy} onClick={onRemix}>
             Remix
           </Button>
+          {entry.branchId && (
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 px-2 tabular-nums"
+            >
+              <Link
+                to={`/branches/${entry.branchId}`}
+                title="See this recipe's iterations and remixes"
+                aria-label={`${entry.iterations} ${entry.iterations === 1 ? 'iteration' : 'iterations'}: view history and remixes`}
+              >
+                <GitBranch aria-hidden="true" />
+                {entry.iterations}
+              </Link>
+            </Button>
+          )}
           <Button asChild size="sm" className="ml-auto">
             <a href={entry.shareUrl} target="_blank" rel="noopener noreferrer">
               Open on xBloom

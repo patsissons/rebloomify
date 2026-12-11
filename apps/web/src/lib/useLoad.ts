@@ -10,9 +10,16 @@ export type Loaded<T> =
 export function useLoad<T>(
   key: string,
   load: (signal: AbortSignal) => Promise<T>,
+  /**
+   * Change this to load the same key again. Unlike a new key, the previous
+   * data stays on screen until the fresh data arrives.
+   */
+  refresh = 0,
 ): Loaded<T> {
   const [result, setResult] = useState<{
     key: string
+    /** Which refresh produced this result (kept for debugging). */
+    refresh: number
     value: Loaded<T>
   } | null>(null)
 
@@ -26,14 +33,16 @@ export function useLoad<T>(
     const controller = new AbortController()
     loadRef
       .current(controller.signal)
-      .then((data) => setResult({ key, value: { status: 'ready', data } }))
+      .then((data) =>
+        setResult({ key, refresh, value: { status: 'ready', data } }),
+      )
       .catch(() => {
         if (!controller.signal.aborted) {
-          setResult({ key, value: { status: 'error' } })
+          setResult({ key, refresh, value: { status: 'error' } })
         }
       })
     return () => controller.abort()
-  }, [key])
+  }, [key, refresh])
 
   return result?.key === key ? result.value : { status: 'loading' }
 }

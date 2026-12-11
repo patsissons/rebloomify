@@ -177,6 +177,13 @@ export const iterations = sqliteTable(
     authorName: text('author_name').notNull(),
     message: text('message').notNull().default(''),
     recipe: text('recipe', { mode: 'json' }).notNull(),
+    /**
+     * Set when the author has recreated this iteration in their xBloom
+     * account and linked its share link back (see publish in the store).
+     */
+    publishedShareUrl: text('published_share_url'),
+    /** xBloom's recipe id behind that share link. */
+    publishedRecipeId: text('published_recipe_id'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (table) => [index('iterations_branch').on(table.branchId, table.id)],

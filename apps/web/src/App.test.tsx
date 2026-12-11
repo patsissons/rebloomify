@@ -24,6 +24,8 @@ const entry: CatalogEntry = {
   likes: 5123,
   syncedAt: Date.UTC(2026, 11, 1),
   favourites: 3,
+  branchId: null,
+  iterations: 0,
   shareUrl: 'https://share-h5.xbloom.com/?id=abc',
   sourceUrl: 'https://collective.xbloom.com/recipe/1',
 }
@@ -394,5 +396,26 @@ describe('App', () => {
       within(card).getByRole('button', { name: 'Show only community recipes' }),
     ).toHaveTextContent('Community')
     expect(within(card).queryByText('Official')).toBeNull()
+  })
+
+  it('links to a recipe’s iterations once it has a branch', async () => {
+    stubApi(
+      onePage([
+        entry,
+        { ...entry, id: 2, title: 'Remixed', branchId: 'B1', iterations: 4 },
+      ]),
+    )
+    render(<App />)
+    const cards = await screen.findAllByTestId('recipe-card')
+
+    // No branch yet: nothing to link to.
+    expect(
+      within(cards[0]!).queryByRole('link', { name: /iteration/ }),
+    ).toBeNull()
+    const link = within(cards[1]!).getByRole('link', {
+      name: '4 iterations: view history and remixes',
+    })
+    expect(link).toHaveAttribute('href', '/branches/B1')
+    expect(link).toHaveTextContent('4')
   })
 })
