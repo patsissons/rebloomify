@@ -15,7 +15,7 @@ The Worker (`apps/web/worker`) serves `/api/*`; everything else is the single-pa
 
 ## The catalogue
 
-The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/sync.ts`) reads the xBloom Recipe Hub's public list and stores each recipe's title, author, coffee taxonomy (origin, process, varietal, roast, flavours), machine, brewer and links. It does not store brew parameters: the hub mapper (`worker/catalog/hub.ts`) drops them, and tests assert that. Each card links to the recipe at its source.
+The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/sync.ts`) reads the xBloom Recipe Hub's public list and stores each recipe's title, author, coffee taxonomy (origin, process, varietal, roast, flavours), machine, brewer and links. It does not store brew parameters: the hub mapper (`worker/catalog/hub.ts`) drops them, and tests assert that. Each card links to the recipe at its source. Cards show the source's like count as of the last sync, marked approximate (`~5,123 likes there`), separately from ReBloomify's own favourite count.
 
 - `GET /api/catalog` — search and filter (`q`, `machine`, `cupType`, `type`, `author` = `official`|`community`, `tags` and `notTags` as comma-separated lists, `sort`, `page`). A recipe must carry every tag in `tags` and none in `notTags`, ignoring case. Plain tags match origins, varietals, processes and flavours as written. Namespaced tags match one attribute: `roast:light|medium-light|medium|medium-dark|dark`, and `origin:<region>` for a normalised growing region such as `origin:Ethiopia` or `origin:Ethiopia/Guji`.
 - `GET /api/catalog/facets` — filter values with counts.
@@ -32,6 +32,7 @@ A branch is a line of recipe iterations for one coffee, and an iteration is an i
 - **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand: the first time a signed-in user favourites or remixes a catalogue recipe, the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it.
 - **User branches** are forked from an iteration on another branch. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
 - **Community recipes** that name the official xBloom recipe they relate to become a fork of that recipe's upstream branch. Ones that name nothing are roots of their own.
+- The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials bounded by the Studio's limits, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water balance check that can scale the pours to the dose × ratio target or set the ratio from the pours.
 - The branch page shows the history and a diff between any two iterations, including the one the branch was forked from.
 
 API: `POST /api/catalog/:id/remix`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`. Writes need a session; only a branch's owner can add iterations.

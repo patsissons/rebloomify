@@ -16,6 +16,7 @@ const pour = (volumeMl: number) => ({
   agitateAfter: false,
 })
 
+// 15 g at 1:16 = 240 ml, matching the pours.
 const base: Recipe = {
   machine: 'studio',
   cupType: 'omni',
@@ -24,66 +25,140 @@ const base: Recipe = {
   grindSize: 55,
   rpm: 100,
   bypass: null,
-  pours: [pour(45), pour(95)],
+  pours: [pour(60), pour(180)],
 }
 
 /** The editor with live diff, as the remix page wires them. */
-function Harness() {
-  const [recipe, setRecipe] = useState(base)
+function Harness({ start = base }: { start?: Recipe }) {
+  const [recipe, setRecipe] = useState(start)
   return (
     <>
       <RecipeEditor recipe={recipe} onChange={setRecipe} />
-      <DiffView before={base} after={recipe} />
+      <DiffView before={start} after={recipe} />
     </>
   )
 }
 
+const changes = () => screen.getByRole('list', { name: 'Changes' })
+const selectPour = (name: RegExp) =>
+  userEvent.click(screen.getByRole('tab', { name }))
+
 describe('RecipeEditor', () => {
-  it('edits brew settings and shows the change', async () => {
+  it('changes a setting by typing, by stepping and by choosing', async () => {
     render(<Harness />)
     expect(screen.getByText('No differences.')).toBeInTheDocument()
 
     const grind = screen.getByLabelText('Grind')
     await userEvent.clear(grind)
     await userEvent.type(grind, '52')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Decrease grind' }),
+    )
+    await userEvent.click(screen.getByRole('radio', { name: '80 RPM' }))
 
-    const changes = screen.getByRole('list', { name: 'Changes' })
-    expect(within(changes).getByText('Grind')).toBeInTheDocument()
-    expect(changes).toHaveTextContent('55 → 52')
+    expect(changes()).toHaveTextContent('Grind55 → 51')
+    expect(changes()).toHaveTextContent('Grinder speed100 RPM → 80 RPM')
+    expect(screen.getByRole('radio', { name: '80 RPM' })).toBeChecked()
   })
 
-  it('edits a single pour without touching the others', async () => {
+  it('keeps stepping within the machine’s range', async () => {
+    render(<Harness start={{ ...base, grindSize: 80 }} />)
+
+    expect(
+      screen.getByRole('button', { name: 'Increase grind' }),
+    ).toBeDisabled()
+    expect(screen.getByLabelText('Grind')).not.toBeInvalid()
+
+    await userEvent.clear(screen.getByLabelText('Grind'))
+    await userEvent.type(screen.getByLabelText('Grind'), '95')
+
+    // Typing is free, but an out-of-range value is flagged.
+    expect(screen.getByLabelText('Grind')).toBeInvalid()
+  })
+
+  it('edits the selected pour without touching the others', async () => {
     render(<Harness />)
 
-    const second = screen.getByRole('group', { name: 'Pour 2' })
-    await userEvent.selectOptions(
-      within(second).getByLabelText('Pattern'),
-      'spiral',
+    await selectPour(/^Pour 2:/)
+    const second = within(screen.getByRole('group', { name: 'Pour 2' }))
+    await userEvent.click(second.getByRole('radio', { name: 'Spiral' }))
+    await userEvent.click(
+      second.getByRole('button', { name: 'Agitate after pour' }),
     )
-    await userEvent.click(within(second).getByLabelText('Agitate after'))
+    await userEvent.click(second.getByRole('radio', { name: '3.4 ml/s' }))
 
-    // Exactly the two edits: a leaked render or a wrong pour would add more.
-    const changes = within(screen.getByRole('list', { name: 'Changes' }))
-    expect(changes.getAllByRole('listitem')).toHaveLength(2)
-    expect(changes.getByText('Pour 2 pattern')).toBeInTheDocument()
-    expect(changes.getByText('Pour 2 agitate after')).toBeInTheDocument()
+    // Exactly these edits: a leaked render or the wrong pour would differ.
+    const list = within(changes())
+    expect(list.getAllByRole('listitem')).toHaveLength(3)
+    expect(list.getByText('Pour 2 pattern')).toBeInTheDocument()
+    expect(list.getByText('Pour 2 agitate after')).toBeInTheDocument()
+    expect(changes()).toHaveTextContent('Pour 2 flow rate3 ml/s → 3.4 ml/s')
   })
 
-  it('adds a pour copied from the last one, and removes pours', async () => {
+  it('adds, duplicates, reorders and removes pours', async () => {
     render(<Harness />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Add pour' }))
-    expect(screen.getByRole('list', { name: 'Changes' })).toHaveTextContent(
-      'Pour 3added: 95 ml at 92 °C',
-    )
+    // The new pour is a copy of the last one and becomes the selection.
+    expect(screen.getByRole('group', { name: 'Pour 3' })).toBeInTheDocument()
+    expect(changes()).toHaveTextContent('Pour 3added: 180 ml at 92 °C')
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove Pour 3' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Pour 2' }))
-    expect(screen.getByRole('list', { name: 'Changes' })).toHaveTextContent(
-      'Pour 2removed',
+    expect(screen.getByText('No differences.')).toBeInTheDocument()
+
+    // Moving the second pour earlier swaps the two volumes.
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Move Pour 2 earlier' }),
     )
+    expect(changes()).toHaveTextContent('Bloom volume60 ml → 180 ml')
+    expect(screen.getByRole('group', { name: 'Bloom' })).toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Duplicate Bloom' }),
+    )
+    expect(screen.getAllByRole('tab')).toHaveLength(3)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Pour 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Bloom' }))
     // The last remaining pour cannot be removed.
     expect(screen.getByRole('button', { name: 'Remove Bloom' })).toBeDisabled()
+  })
+
+  it('warns when pours and ratio disagree, and can fix either side', async () => {
+    render(<Harness />)
+    expect(screen.queryByRole('status')).toBeNull()
+
+    // 16 g at 1:16 wants 256 ml; the pours total 240 ml.
+    await userEvent.click(screen.getByRole('button', { name: 'Increase dose' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Increase dose' }))
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The pours add up to 240 ml, but the dose and ratio call for 256 ml.',
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Scale pours to 256 ml' }),
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByTestId('pour-total')).toHaveTextContent('256 ml')
+    expect(changes()).toHaveTextContent('Bloom volume60 ml → 64 ml')
+
+    // Or keep the pours and let the ratio follow them. A small trim stays
+    // within the same half-step ratio, so it does not warn. (Stepping snaps
+    // to the 5 ml grid: 64 → 60 → 55 → 50 → 45.)
+    await selectPour(/^Bloom:/)
+    const decrease = screen.getByRole('button', { name: 'Decrease volume' })
+    await userEvent.click(decrease)
+    expect(screen.queryByRole('status')).toBeNull()
+    await userEvent.click(decrease)
+    await userEvent.click(decrease)
+    await userEvent.click(decrease)
+    expect(screen.getByRole('status')).toHaveTextContent('add up to 237 ml')
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Set ratio to 1:15' }),
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(changes()).toHaveTextContent('Ratio1:16 → 1:15')
   })
 
   it('turns the grinder off for pre-ground coffee', async () => {
@@ -92,8 +167,7 @@ describe('RecipeEditor', () => {
     await userEvent.click(screen.getByLabelText(/Grinder off/))
 
     expect(screen.getByLabelText('Grind')).toBeDisabled()
-    expect(screen.getByRole('list', { name: 'Changes' })).toHaveTextContent(
-      '55 → off (pre-ground)',
-    )
+    expect(screen.getByRole('radio', { name: '100 RPM' })).toBeDisabled()
+    expect(changes()).toHaveTextContent('55 → off (pre-ground)')
   })
 })

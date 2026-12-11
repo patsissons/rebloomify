@@ -78,61 +78,69 @@ function RemixEditor({
         </p>
       </header>
 
-      <RecipeEditor recipe={recipe} onChange={setRecipe} />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <RecipeEditor recipe={recipe} onChange={setRecipe} />
 
-      <div className="flex flex-col gap-2">
-        <h3 className="font-medium">Your changes</h3>
-        <DiffView before={iteration.recipe} after={recipe} />
-      </div>
-
-      <div className="flex flex-col gap-3 sm:max-w-xl">
-        {!ownBranch && (
+        {/* Stays in view on wide screens so changes and Save are always at hand. */}
+        <aside
+          aria-label="Save"
+          className="bg-card flex flex-col gap-4 rounded-xl border p-4 lg:sticky lg:top-4"
+        >
+          <div className="flex flex-col gap-2">
+            <h3 className="text-lg font-semibold tracking-tight">
+              Your changes
+            </h3>
+            <DiffView before={iteration.recipe} after={recipe} />
+          </div>
+          {!ownBranch && (
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">
+                Name for your version
+              </span>
+              <Input
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </label>
+          )}
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Name for your version</span>
-            <Input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
+            <span className="text-muted-foreground">
+              Notes on this iteration (optional)
+            </span>
+            <Textarea
+              value={message}
+              placeholder="What did you change, and why?"
+              onChange={(event) => setMessage(event.target.value)}
             />
           </label>
-        )}
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">
-            Notes on this iteration (optional)
-          </span>
-          <Textarea
-            value={message}
-            placeholder="What did you change, and why?"
-            onChange={(event) => setMessage(event.target.value)}
-          />
-        </label>
-        {!valid.success && (
-          <p role="alert" className="text-destructive text-sm">
-            Some values are missing or out of range.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-destructive text-sm">
-            {error}
-          </p>
-        )}
-        {ready && !user ? (
-          <Button asChild className="self-start">
-            <a href={signInUrl()}>Sign in to save</a>
-          </Button>
-        ) : (
-          <Button
-            className="self-start"
-            disabled={
-              saving ||
-              !valid.success ||
-              unchanged ||
-              (!ownBranch && !title.trim())
-            }
-            onClick={save}
-          >
-            {saving ? 'Saving…' : 'Save iteration'}
-          </Button>
-        )}
+          {!valid.success && (
+            <p role="alert" className="text-destructive text-sm">
+              Some values are missing or out of range.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-destructive text-sm">
+              {error}
+            </p>
+          )}
+          {ready && !user ? (
+            <Button asChild>
+              <a href={signInUrl()}>Sign in to save</a>
+            </Button>
+          ) : (
+            <Button
+              disabled={
+                saving ||
+                !valid.success ||
+                unchanged ||
+                (!ownBranch && !title.trim())
+              }
+              onClick={save}
+            >
+              {saving ? 'Saving…' : 'Save iteration'}
+            </Button>
+          )}
+        </aside>
       </div>
     </section>
   )

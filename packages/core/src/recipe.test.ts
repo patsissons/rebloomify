@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { diffRecipes, isEmptyDiff } from './diff'
-import { recipeSchema, totalPourVolumeMl, type Recipe } from './recipe'
+import {
+  estimateBrewSeconds,
+  recipeSchema,
+  scalePoursTo,
+  targetWaterMl,
+  totalPourVolumeMl,
+  type Recipe,
+} from './recipe'
 
 // The core package targets plain ES (no DOM or Node types), so clone via JSON.
 const clone = (recipe: Recipe): Recipe =>
@@ -106,5 +113,31 @@ describe('diffRecipes', () => {
     expect(diffRecipes(withBypass, hotter).changes).toEqual([
       { path: 'bypass.temperatureC', before: 80, after: 90 },
     ])
+  })
+})
+
+describe('brew maths', () => {
+  it('computes target water from dose and ratio', () => {
+    expect(targetWaterMl({ doseG: 15, ratio: 16.5 })).toBe(248)
+  })
+
+  it('estimates brew time from flow rates and pauses', () => {
+    // 55/3.5 + 25, 65/3.5 + 11, 90/3 + 6
+    expect(estimateBrewSeconds(base)).toBe(106)
+  })
+
+  it('scales pours to a target, keeping proportions and the exact total', () => {
+    const scaled = scalePoursTo(base.pours, 250)
+
+    expect(scaled.map((pour) => pour.volumeMl)).toEqual([65, 77, 108])
+    expect(scaled.reduce((sum, pour) => sum + pour.volumeMl, 0)).toBe(250)
+    // Nothing but volume changes, and the input is left alone.
+    expect(scaled[0]?.temperatureC).toBe(base.pours[0]?.temperatureC)
+    expect(base.pours[0]?.volumeMl).toBe(55)
+  })
+
+  it('leaves pours alone when there is nothing sensible to scale', () => {
+    expect(scalePoursTo([], 200)).toEqual([])
+    expect(scalePoursTo(base.pours, 0)).toBe(base.pours)
   })
 })

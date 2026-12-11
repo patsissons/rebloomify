@@ -45,6 +45,8 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
   ).toBeDisabled()
 
   await page.getByLabel('Grind', { exact: true }).fill('52')
+  // Pick the second pour on the timeline, then edit it.
+  await page.getByRole('tab', { name: /^Pour 2:/ }).click()
   await page
     .getByRole('group', { name: 'Pour 2' })
     .getByLabel('Temperature (°C)')
@@ -78,6 +80,10 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
     }),
   ).toBeVisible()
   await page.getByLabel('Dose (g)').fill('16')
+  // 16 g at 1:16 wants 256 ml, but the pours still total 240 ml.
+  await expect(page.getByRole('status')).toContainText(
+    'The pours add up to 240 ml',
+  )
   await page.getByRole('button', { name: 'Add pour' }).click()
   await page.getByRole('button', { name: 'Save iteration' }).click()
 

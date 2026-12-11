@@ -13,7 +13,7 @@ import { SessionProvider } from './session/SessionContext'
  */
 function Wordmark() {
   return (
-    <h1 className="text-3xl tracking-tight sm:text-4xl">
+    <h1 className="text-2xl tracking-tight sm:text-4xl">
       <Link
         to="/"
         aria-label="ReBloomify"
@@ -22,7 +22,7 @@ function Wordmark() {
         <img
           src="/favicon.svg"
           alt=""
-          className="size-9 rounded-lg sm:size-10"
+          className="size-8 rounded-lg sm:size-10"
         />
         <span aria-hidden="true">
           <span className="text-muted-foreground font-light">Re</span>
@@ -41,11 +41,11 @@ function Shell() {
     new URLSearchParams(window.location.search).get('signin') === 'failed'
 
   return (
-    <div className="mx-auto flex min-h-svh max-w-6xl flex-col gap-8 p-6">
-      <header className="flex items-start justify-between gap-4">
+    <div className="mx-auto flex min-h-svh max-w-6xl flex-col gap-6 p-4 sm:gap-8 sm:p-6">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-col gap-1">
           <Wordmark />
-          <p className="text-muted-foreground">
+          <p className="text-muted-foreground hidden sm:block">
             Find recipes for xBloom coffee machines.
           </p>
         </div>

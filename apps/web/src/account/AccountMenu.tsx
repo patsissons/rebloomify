@@ -49,7 +49,10 @@ export function AccountMenu() {
           referrerPolicy="no-referrer"
         />
       )}
-      <Link to="/me" className="underline-offset-4 hover:underline">
+      <Link
+        to="/me"
+        className="max-w-28 truncate underline-offset-4 hover:underline sm:max-w-none"
+      >
         {session.user.name}
       </Link>
       <Button

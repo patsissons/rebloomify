@@ -75,3 +75,40 @@ export const STUDIO_LIMITS = {
 export function totalPourVolumeMl(recipe: Recipe): number {
   return recipe.pours.reduce((sum, pour) => sum + pour.volumeMl, 0)
 }
+
+/** Target water for the recipe's dose and ratio, ml. */
+export function targetWaterMl(recipe: Pick<Recipe, 'doseG' | 'ratio'>): number {
+  return Math.round(recipe.doseG * recipe.ratio)
+}
+
+/**
+ * Rough brew time in seconds: pouring time at each pour's flow rate plus
+ * the pauses. Drawdown after the last pour is not included.
+ */
+export function estimateBrewSeconds(recipe: Recipe): number {
+  return Math.round(
+    recipe.pours.reduce(
+      (total, pour) =>
+        total + pour.volumeMl / pour.flowRateMlPerS + pour.pauseS,
+      0,
+    ),
+  )
+}
+
+/**
+ * Scale every pour so they add up to the target water, keeping their
+ * proportions. Volumes are whole millilitres; rounding error goes on the
+ * last pour.
+ */
+export function scalePoursTo(pours: Pour[], targetMl: number): Pour[] {
+  const total = pours.reduce((sum, pour) => sum + pour.volumeMl, 0)
+  if (pours.length === 0 || total <= 0 || targetMl <= 0) return pours
+  const scaled = pours.map((pour) => ({
+    ...pour,
+    volumeMl: Math.max(1, Math.round((pour.volumeMl * targetMl) / total)),
+  }))
+  const last = scaled.at(-1)!
+  const drift = targetMl - scaled.reduce((sum, pour) => sum + pour.volumeMl, 0)
+  last.volumeMl = Math.max(1, last.volumeMl + drift)
+  return scaled
+}
