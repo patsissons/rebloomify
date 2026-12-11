@@ -5,6 +5,7 @@ import {
   INGEST_FAILURE_MESSAGES,
   isWaterBalanced,
   recipeSchema,
+  STARTER_RECIPE,
   studioRangeIssues,
   type Coffee,
   type CoffeeDetails,
@@ -35,7 +36,7 @@ interface RemixBase {
   /** Coffee details the new branch starts with. */
   coffee: Coffee
   /** Where saving forks from. */
-  from: { iterationId: string } | { entryId: number }
+  from: { iterationId: string } | { entryId: number } | 'scratch'
   /** The branch the recipe is on, when it is already stored. */
   branch: { id: string; ownerId: string | null } | null
 }
@@ -126,6 +127,33 @@ export function RemixEntryPage() {
   )
 }
 
+const NO_COFFEE: Coffee = {
+  name: null,
+  origin: null,
+  process: null,
+  varietal: null,
+  roast: null,
+  flavor: null,
+  roaster: null,
+  roasterRegion: null,
+}
+
+/** Write a recipe from scratch, starting from a sensible default. */
+export function NewRecipePage() {
+  return (
+    <RemixEditor
+      base={{
+        recipe: STARTER_RECIPE,
+        authorName: '',
+        title: 'My recipe',
+        coffee: NO_COFFEE,
+        from: 'scratch',
+        branch: null,
+      }}
+    />
+  )
+}
+
 function RemixEditor({ base }: { base: RemixBase }) {
   const { user, ready } = useSession()
   const navigate = useNavigate()
@@ -136,7 +164,9 @@ function RemixEditor({ base }: { base: RemixBase }) {
     canUndo,
   } = useUndoable<Recipe>(base.recipe)
   const [message, setMessage] = useState('')
-  const [title, setTitle] = useState(`${base.title} (remix)`)
+  const [title, setTitle] = useState(
+    base.from === 'scratch' ? base.title : `${base.title} (remix)`,
+  )
   const [coffee, setCoffee] = useState<CoffeeDetails>({
     name: base.coffee.name,
     roaster: base.coffee.roaster,
@@ -153,6 +183,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
   const valid = recipeSchema.safeParse(recipe)
   const rangeIssues = valid.success ? studioRangeIssues(valid.data) : []
   const balanced = !valid.success || isWaterBalanced(valid.data)
+  const scratch = base.from === 'scratch'
   const unchanged = JSON.stringify(recipe) === JSON.stringify(base.recipe)
 
   async function save() {
@@ -166,9 +197,11 @@ function RemixEditor({ base }: { base: RemixBase }) {
         branchId = base.branch.id
       } else {
         branchId = await createBranch({
-          ...('iterationId' in base.from
-            ? { fromIterationId: base.from.iterationId }
-            : { fromEntryId: base.from.entryId }),
+          ...(base.from === 'scratch'
+            ? {}
+            : 'iterationId' in base.from
+              ? { fromIterationId: base.from.iterationId }
+              : { fromEntryId: base.from.entryId }),
           title,
           recipe: valid.data,
           message,
@@ -186,22 +219,33 @@ function RemixEditor({ base }: { base: RemixBase }) {
     <section aria-label="Remix recipe" className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
         <h2 className="text-2xl font-semibold tracking-tight">
-          {ownBranch ? 'New iteration' : 'Remix'}: {base.title}
+          {scratch
+            ? 'New recipe'
+            : `${ownBranch ? 'New iteration' : 'Remix'}: ${base.title}`}
         </h2>
         <p className="text-muted-foreground text-sm">
-          Starting from {base.authorName}’s recipe
-          {base.branch ? (
-            <>
-              {' '}
-              on{' '}
-              <Link to={`/branches/${base.branch.id}`} className="underline">
-                {base.title}
-              </Link>
-            </>
+          {scratch ? (
+            'Start from these defaults and make it yours.'
           ) : (
-            ', as published on xBloom'
+            <>
+              Starting from {base.authorName}’s recipe
+              {base.branch ? (
+                <>
+                  {' '}
+                  on{' '}
+                  <Link
+                    to={`/branches/${base.branch.id}`}
+                    className="underline"
+                  >
+                    {base.title}
+                  </Link>
+                </>
+              ) : (
+                ', as published on xBloom'
+              )}
+              .
+            </>
           )}
-          .
         </p>
       </header>
 
@@ -213,16 +257,18 @@ function RemixEditor({ base }: { base: RemixBase }) {
           aria-label="Save"
           className="bg-card flex flex-col gap-4 rounded-xl border p-4 lg:sticky lg:top-4"
         >
-          <div className="flex flex-col gap-2">
-            <h3 className="text-lg font-semibold tracking-tight">
-              Your changes
-            </h3>
-            <DiffView before={base.recipe} after={recipe} />
-          </div>
+          {!scratch && (
+            <div className="flex flex-col gap-2">
+              <h3 className="text-lg font-semibold tracking-tight">
+                Your changes
+              </h3>
+              <DiffView before={base.recipe} after={recipe} />
+            </div>
+          )}
           {!ownBranch && (
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">
-                Name for your version
+                {scratch ? 'Recipe name' : 'Name for your version'}
               </span>
               <Input
                 value={title}
@@ -303,12 +349,12 @@ function RemixEditor({ base }: { base: RemixBase }) {
               disabled={
                 saving ||
                 !valid.success ||
-                unchanged ||
+                (unchanged && !scratch) ||
                 (!ownBranch && !title.trim())
               }
               onClick={save}
             >
-              {saving ? 'Saving…' : 'Save iteration'}
+              {saving ? 'Saving…' : scratch ? 'Save recipe' : 'Save iteration'}
             </Button>
           )}
         </aside>

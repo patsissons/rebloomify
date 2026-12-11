@@ -57,6 +57,13 @@
       "when": 1797029081509,
       "tag": "0007_hub_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797029656380,
+      "tag": "0008_iteration_favourites",
+      "breakpoints": true
     }
   ]
 }

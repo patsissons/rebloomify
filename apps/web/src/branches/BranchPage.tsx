@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Heart } from 'lucide-react'
+import { Link, useParams, useSearchParams } from 'react-router'
 import type { BranchDetail, CoffeeDetails, Iteration } from '@rebloomify/core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,7 +17,7 @@ import { fetchBranch, updateBranch } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeView } from '@/recipes/RecipeView'
-import { useSession } from '@/session/SessionContext'
+import { signInUrl, useSession } from '@/session/SessionContext'
 import { CoffeeDetailsFields } from './CoffeeDetailsFields'
 import { PublishedLinks, PublishPanel } from './PublishPanel'
 
@@ -66,7 +67,11 @@ function BranchView({
     ...branch.iterations,
   ]
   const latest = branch.iterations.at(-1)
-  const [selectedId, setSelectedId] = useState(latest?.id ?? '')
+  // `?iteration=<id>` opens the page on that exact iteration.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [selectedId, setSelectedId] = useState(
+    searchParams.get('iteration') ?? latest?.id ?? '',
+  )
   const selected = history.find((item) => item.id === selectedId) ?? latest
   const defaultBase = selected
     ? (history.find((item) => item.id === selected.parentId) ?? null)
@@ -144,6 +149,7 @@ function BranchView({
                 onClick={() => {
                   setSelectedId(item.id)
                   setBaseId(null)
+                  setSearchParams({ iteration: item.id }, { replace: true })
                 }}
               >
                 <span className="font-medium">{label(item)}</span>
@@ -171,6 +177,7 @@ function BranchView({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <FavouriteIterationButton iteration={selected} />
                 {isOwner && selected.branchId === branch.id && (
                   <PublishPanel
                     iteration={selected}
@@ -311,5 +318,54 @@ function EditDetails({
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Heart for one exact iteration, with how many people have favourited it. */
+function FavouriteIterationButton({ iteration }: { iteration: Iteration }) {
+  const { user, favouriteIterations, toggleIterationFavourite } = useSession()
+  const [busy, setBusy] = useState(false)
+  // Changes made here since the page loaded, per iteration.
+  const [changes, setChanges] = useState<Record<string, number>>({})
+  const favourite = favouriteIterations.has(iteration.id)
+  const count = Math.max(0, iteration.favourites + (changes[iteration.id] ?? 0))
+
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={busy}
+      aria-pressed={favourite}
+      aria-label={
+        favourite
+          ? 'Remove this iteration from favourites'
+          : 'Add this iteration to favourites'
+      }
+      className="gap-1.5 px-2 tabular-nums"
+      onClick={async () => {
+        if (!user) {
+          window.location.assign(signInUrl())
+          return
+        }
+        setBusy(true)
+        try {
+          await toggleIterationFavourite(iteration.id)
+          setChanges((current) => ({
+            ...current,
+            [iteration.id]: (current[iteration.id] ?? 0) + (favourite ? -1 : 1),
+          }))
+        } catch {
+          // Left as it was; the button state shows nothing changed.
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <Heart
+        aria-hidden="true"
+        className={favourite ? 'fill-rose-500 text-rose-500' : undefined}
+      />
+      <span data-testid="iteration-favourite-count">{count}</span>
+    </Button>
   )
 }

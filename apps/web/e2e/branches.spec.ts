@@ -22,6 +22,7 @@ test('remixing and favouriting need an account', async ({ request }) => {
   expect((await request.get(`/api/catalog/${id}/recipe`)).status()).toBe(401)
   expect((await request.put(`/api/catalog/${id}/favourite`)).status()).toBe(401)
   expect((await request.post('/api/branches', { data: {} })).status()).toBe(401)
+  expect((await request.put('/api/iterations/x/favourite')).status()).toBe(401)
 })
 
 test('remix a catalogue recipe, save iterations and compare them', async ({
@@ -276,8 +277,84 @@ test('favourites are remembered and listed', async ({ page }) => {
 
   await page.goto('/me')
   await expect(
-    page.getByRole('region', { name: 'Favourites' }).getByText(GUJI),
+    page
+      .getByRole('region', { name: 'Favourites', exact: true })
+      .getByText(GUJI),
   ).toBeVisible()
+})
+
+test('write a recipe from scratch, then favourite a specific iteration of it', async ({
+  page,
+}) => {
+  await page.request.post('/api/dev/login?as=author')
+  await page.goto('/')
+  await page.getByRole('link', { name: 'New recipe' }).click()
+
+  // A new recipe starts from sensible defaults and can be saved as it is.
+  await expect(page.getByRole('heading', { name: 'New recipe' })).toBeVisible()
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await expect(page.getByText('Your changes')).toHaveCount(0)
+  await page.getByRole('radio', { name: 'xPod' }).click()
+  const name = `Scratch ${Date.now()}`
+  await page.getByLabel('Recipe name').fill(name)
+  await page.getByLabel('Roaster', { exact: true }).fill('Home Roaster')
+  await page.getByLabel('Growing region').fill('Huila, Colombia')
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+
+  // It is its own root: no "forked from", one iteration by the author.
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.getByText('Forked from')).toHaveCount(0)
+  await expect(page.getByTestId('iteration-author')).toContainText(
+    'by Test author',
+  )
+  await expect(page.getByText('Roasted by Home Roaster')).toBeVisible()
+  await expect(page.getByText('xPod').first()).toBeVisible()
+
+  // Add a second iteration, then favourite the first one specifically.
+  await page.getByRole('link', { name: 'Remix this iteration' }).click()
+  await page.getByLabel('Grind', { exact: true }).fill('50')
+  await page.getByRole('button', { name: 'Save iteration' }).click()
+  await expect(page.getByRole('heading', { name: 'Iteration 2' })).toBeVisible()
+  await page
+    .getByRole('list', { name: 'Iterations' })
+    .getByRole('button', { name: /Iteration 1/ })
+    .click()
+  const heart = page.getByRole('button', {
+    name: 'Add this iteration to favourites',
+  })
+  await expect(page.getByTestId('iteration-favourite-count')).toHaveText('0')
+  await heart.click()
+  await expect(page.getByTestId('iteration-favourite-count')).toHaveText('1')
+  await expect(
+    page.getByRole('button', { name: 'Remove this iteration from favourites' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+
+  // Iteration 2 is not a favourite; the choice is per iteration.
+  await page
+    .getByRole('list', { name: 'Iterations' })
+    .getByRole('button', { name: /Iteration 2/ })
+    .click()
+  await expect(
+    page.getByRole('button', { name: 'Add this iteration to favourites' }),
+  ).toBeVisible()
+  await expect(page.getByTestId('iteration-favourite-count')).toHaveText('0')
+
+  // It is listed on the user's page and links straight to that iteration.
+  await page.goto('/me')
+  await page
+    .getByRole('region', { name: 'Favourite iterations' })
+    .getByRole('link', { name: `${name}: iteration 1` })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Iteration 1' })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Remove this iteration from favourites' }),
+  ).toBeVisible()
+
+  expect(
+    (
+      await page.request.put('/api/iterations/does-not-exist/favourite')
+    ).status(),
+  ).toBe(404)
 })
 
 test('a community recipe that names an official recipe becomes its fork', async ({
@@ -350,11 +427,16 @@ test('only the owner can add iterations, and recipes are validated', async ({
     await (await owner.request.get(`/api/branches/${branchId}`)).json()
   ).forkedFrom as { branchId: string }
   const iteration = { recipe: preview.recipe, branchId: upstream.branchId }
-  // A body naming both origins, or neither, is rejected.
+  // A body naming both origins is rejected.
   expect(
     (
       await owner.request.post('/api/branches', {
-        data: { title: 'x', recipe: preview.recipe },
+        data: {
+          title: 'x',
+          recipe: preview.recipe,
+          fromEntryId: id,
+          fromIterationId: 'anything',
+        },
       })
     ).status(),
   ).toBe(400)

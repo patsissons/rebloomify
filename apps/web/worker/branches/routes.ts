@@ -21,9 +21,11 @@ import {
   getIteration,
   listBranchesForUser,
   listFavouriteIds,
+  listFavouriteIterations,
   previewEntryRecipe,
   publishIteration,
   setFavourite,
+  setIterationFavourite,
   unpublishIteration,
   updateBranch,
 } from './store'
@@ -105,12 +107,27 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
 
   routes.get('/me/favourites', async (c) => {
     const user = await currentUser(c)
-    if (!user) return c.json({ ids: [], items: [] })
-    const [ids, items] = await Promise.all([
+    if (!user) return c.json({ ids: [], items: [], iterations: [] })
+    const [ids, items, iterations] = await Promise.all([
       listFavouriteIds(c.env.DB, user.id),
       c.req.query('items') ? listFavouriteEntries(c.env.DB, user.id) : [],
+      listFavouriteIterations(c.env.DB, user.id),
     ])
-    return c.json({ ids, items })
+    return c.json({ ids, items, iterations })
+  })
+
+  /** Favourite one exact iteration (PUT) or undo it (DELETE). */
+  routes.on(['PUT', 'DELETE'], '/iterations/:id/favourite', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const favourite = c.req.method === 'PUT'
+    const found = await setIterationFavourite(
+      c.env.DB,
+      user.id,
+      c.req.param('id'),
+      favourite,
+    )
+    return found ? c.json({ favourite }) : c.json({ error: 'not-found' }, 404)
   })
 
   routes.get('/me/branches', async (c) => {
@@ -157,11 +174,10 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
       }
       origin = upstream.iterationId
     }
-    if (!origin) return c.json({ error: 'not-found' }, 404)
-
     const created = await createBranch(c.env.DB, user, {
       ...rest,
-      fromIterationId: origin,
+      // No origin at all means a recipe written from scratch.
+      ...(origin ? { fromIterationId: origin } : {}),
     })
     return created ? c.json(created, 201) : c.json({ error: 'not-found' }, 404)
   })

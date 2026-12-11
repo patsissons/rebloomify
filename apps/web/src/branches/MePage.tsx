@@ -1,7 +1,11 @@
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { RecipeCard } from '@/catalog/RecipeCard'
-import { fetchFavouriteEntries, fetchMyBranches } from '@/lib/api'
+import {
+  fetchFavouriteEntries,
+  fetchFavourites,
+  fetchMyBranches,
+} from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
@@ -25,6 +29,7 @@ export function MePage() {
 function MyRecipes() {
   const branches = useLoad('my-branches', fetchMyBranches)
   const favourites = useLoad('my-favourites', fetchFavouriteEntries)
+  const mine = useLoad('my-favourite-iterations', fetchFavourites)
 
   return (
     <div className="flex flex-col gap-8">
@@ -60,8 +65,41 @@ function MyRecipes() {
         )}
       </section>
 
+      <section
+        aria-label="Favourite iterations"
+        className="flex flex-col gap-3"
+      >
+        <h2 className="text-2xl font-semibold tracking-tight">
+          Favourite iterations
+        </h2>
+        {mine.status === 'ready' &&
+          (mine.data.iterations.length === 0 ? (
+            <p className="text-muted-foreground">
+              None yet. Use the heart on any iteration of a recipe.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {mine.data.iterations.map((item) => (
+                <li key={item.iterationId} className="rounded-lg border p-3">
+                  <Link
+                    to={`/branches/${item.branchId}?iteration=${item.iterationId}`}
+                    className="font-medium underline-offset-4 hover:underline"
+                  >
+                    {item.branchTitle}: iteration {item.number}
+                  </Link>
+                  <p className="text-muted-foreground text-sm">
+                    by {item.authorName}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ))}
+      </section>
+
       <section aria-label="Favourites" className="flex flex-col gap-3">
-        <h2 className="text-2xl font-semibold tracking-tight">Favourites</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">
+          Favourite catalogue recipes
+        </h2>
         {favourites.status === 'ready' &&
           (favourites.data.length === 0 ? (
             <p className="text-muted-foreground">

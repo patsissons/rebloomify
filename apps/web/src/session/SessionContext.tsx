@@ -8,7 +8,8 @@ import {
   type ReactNode,
 } from 'react'
 import {
-  fetchFavouriteIds,
+  fetchFavourites,
+  setIterationFavourite,
   fetchSession,
   setFavourite,
   type SessionUser,
@@ -21,6 +22,9 @@ interface SessionValue {
   favourites: ReadonlySet<number>
   /** Add or remove a favourite; resolves once the server has it. */
   toggleFavourite: (entryId: number) => Promise<void>
+  /** Ids of the exact iterations this user has favourited. */
+  favouriteIterations: ReadonlySet<string>
+  toggleIterationFavourite: (iterationId: string) => Promise<void>
 }
 
 const SessionContext = createContext<SessionValue>({
@@ -28,6 +32,8 @@ const SessionContext = createContext<SessionValue>({
   user: null,
   favourites: new Set(),
   toggleFavourite: async () => {},
+  favouriteIterations: new Set(),
+  toggleIterationFavourite: async () => {},
 })
 
 /** Where "sign in, then come back here" should send the browser. */
@@ -42,6 +48,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     user: SessionUser | null
   }>({ ready: false, user: null })
   const [favourites, setFavourites] = useState<ReadonlySet<number>>(new Set())
+  const [favouriteIterations, setFavouriteIterations] = useState<
+    ReadonlySet<string>
+  >(new Set())
 
   useEffect(() => {
     const controller = new AbortController()
@@ -51,8 +60,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!user) return
         // Favourites are a nicety: failing to load them must not look like
         // being signed out.
-        fetchFavouriteIds(controller.signal)
-          .then((ids) => setFavourites(new Set(ids)))
+        fetchFavourites(controller.signal)
+          .then((mine) => {
+            setFavourites(new Set(mine.entryIds))
+            setFavouriteIterations(
+              new Set(mine.iterations.map((item) => item.iterationId)),
+            )
+          })
           .catch(() => {})
       })
       .catch(() => {
@@ -75,9 +89,35 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [favourites],
   )
 
+  const toggleIterationFavourite = useCallback(
+    async (iterationId: string) => {
+      const next = !favouriteIterations.has(iterationId)
+      await setIterationFavourite(iterationId, next)
+      setFavouriteIterations((current) => {
+        const updated = new Set(current)
+        if (next) updated.add(iterationId)
+        else updated.delete(iterationId)
+        return updated
+      })
+    },
+    [favouriteIterations],
+  )
+
   const value = useMemo(
-    () => ({ ...state, favourites, toggleFavourite }),
-    [state, favourites, toggleFavourite],
+    () => ({
+      ...state,
+      favourites,
+      toggleFavourite,
+      favouriteIterations,
+      toggleIterationFavourite,
+    }),
+    [
+      state,
+      favourites,
+      toggleFavourite,
+      favouriteIterations,
+      toggleIterationFavourite,
+    ],
   )
   return <SessionContext value={value}>{children}</SessionContext>
 }

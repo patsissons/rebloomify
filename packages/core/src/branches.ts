@@ -53,6 +53,8 @@ export const iterationSchema = z.object({
   message: z.string(),
   recipe: recipeSchema,
   createdAt: z.number(),
+  /** How many ReBloomify users have favourited this exact iteration. */
+  favourites: z.number().int().default(0),
   /**
    * Where this iteration lives on xBloom, once its author has recreated it
    * there and linked it back. `hubUrl` appears after the recipe has also
@@ -98,8 +100,8 @@ export type BranchDetail = z.infer<typeof branchDetailSchema>
 const messageSchema = z.string().trim().max(500).default('')
 
 /**
- * Body of `POST /api/branches`: start a branch by remixing either an
- * existing iteration or a catalogue recipe. Remixing a catalogue recipe is
+ * Body of `POST /api/branches`: start a branch from scratch (no origin),
+ * or by remixing either an existing iteration or a catalogue recipe. Remixing a catalogue recipe is
  * what stores that recipe on ReBloomify (as the branch's origin); merely
  * opening it in the editor stores nothing.
  */
@@ -115,10 +117,45 @@ export const createBranchSchema = z
   })
   .refine(
     (body) =>
-      (body.fromIterationId === undefined) !== (body.fromEntryId === undefined),
-    { message: 'Give exactly one of fromIterationId and fromEntryId' },
+      body.fromIterationId === undefined || body.fromEntryId === undefined,
+    { message: 'Give at most one of fromIterationId and fromEntryId' },
   )
 export type CreateBranch = z.infer<typeof createBranchSchema>
+
+/** A favourited iteration, as listed on the user's own page. */
+export const favouriteIterationSchema = z.object({
+  iterationId: z.string(),
+  branchId: z.string(),
+  branchTitle: z.string(),
+  /** 1-based position of the iteration on its branch. */
+  number: z.number().int(),
+  authorName: z.string(),
+})
+export type FavouriteIteration = z.infer<typeof favouriteIterationSchema>
+
+/** A sensible starting point for a recipe written from scratch. */
+export const STARTER_RECIPE: Recipe = {
+  machine: 'studio',
+  cupType: 'omni',
+  doseG: 15,
+  ratio: 16,
+  grindSize: 55,
+  rpm: 100,
+  bypass: null,
+  pours: [
+    [45, 30],
+    [95, 10],
+    [100, 5],
+  ].map(([volumeMl, pauseS]) => ({
+    volumeMl: volumeMl!,
+    temperatureC: 92,
+    flowRateMlPerS: 3,
+    pattern: 'circular' as const,
+    pauseS: pauseS!,
+    agitateBefore: false,
+    agitateAfter: false,
+  })),
+}
 
 /** Body of `POST /api/branches/:id/iterations`. */
 export const createIterationSchema = z.object({

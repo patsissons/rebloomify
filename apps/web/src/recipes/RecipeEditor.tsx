@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Copy, Minus, Plus, Trash2 } from 'lucide-react'
 import {
   BOILING_TEMPERATURE_C,
+  CUP_TYPE_LABELS,
   estimateBrewSeconds,
   isWaterBalanced,
   MAX_EDITOR_POURS,
@@ -369,6 +370,16 @@ export function RecipeEditor({
                 name: `${rpm} RPM`,
               }))}
               onChange={(rpm) => set({ rpm })}
+            />
+            <Segmented
+              label="Brewer"
+              value={recipe.cupType}
+              options={(['xpod', 'omni', 'other'] as const).map((cup) => ({
+                value: cup,
+                label: CUP_TYPE_LABELS[cup],
+                name: CUP_TYPE_LABELS[cup],
+              }))}
+              onChange={(cupType) => set({ cupType })}
             />
             <label className="flex items-center gap-2 text-sm">
               <input

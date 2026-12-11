@@ -1,9 +1,11 @@
+import { Plus } from 'lucide-react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
+import { Button } from '@/components/ui/button'
 import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
 import { BranchPage } from './branches/BranchPage'
 import { MePage } from './branches/MePage'
-import { RemixEntryPage, RemixPage } from './branches/RemixPage'
+import { NewRecipePage, RemixEntryPage, RemixPage } from './branches/RemixPage'
 import { CataloguePage } from './catalog/CataloguePage'
 import { SessionProvider } from './session/SessionContext'
 
@@ -50,6 +52,11 @@ function Shell() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/new">
+              <Plus aria-hidden="true" /> New recipe
+            </Link>
+          </Button>
           <ThemeToggle />
           <AccountMenu />
         </div>
@@ -62,6 +69,7 @@ function Shell() {
       <main>
         <Routes>
           <Route path="/" element={<CataloguePage />} />
+          <Route path="/new" element={<NewRecipePage />} />
           <Route path="/remix/entry/:entryId" element={<RemixEntryPage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />

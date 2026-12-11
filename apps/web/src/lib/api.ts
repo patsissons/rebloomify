@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   branchDetailSchema,
   branchSummarySchema,
+  favouriteIterationSchema,
   hubConnectionSchema,
   hubConnectStatusSchema,
   hubCriteriaSchema,
@@ -19,6 +20,7 @@ import {
   type CatalogFacets,
   type CreateBranch,
   type CreateIteration,
+  type FavouriteIteration,
   type HubConnection,
   type HubConnectStatus,
   type HubCriteria,
@@ -117,11 +119,33 @@ async function send(
   return data
 }
 
-export async function fetchFavouriteIds(
+export interface MyFavourites {
+  /** Favourited catalogue entries. */
+  entryIds: number[]
+  /** Favourited iterations. */
+  iterations: FavouriteIteration[]
+}
+
+export async function fetchFavourites(
   signal?: AbortSignal,
-): Promise<number[]> {
-  const body = await getJson('/api/me/favourites', signal)
-  return z.object({ ids: z.array(z.number()) }).parse(body).ids
+): Promise<MyFavourites> {
+  const body = z
+    .object({
+      ids: z.array(z.number()),
+      iterations: z.array(favouriteIterationSchema).default([]),
+    })
+    .parse(await getJson('/api/me/favourites', signal))
+  return { entryIds: body.ids, iterations: body.iterations }
+}
+
+export async function setIterationFavourite(
+  iterationId: string,
+  favourite: boolean,
+): Promise<void> {
+  await send(
+    favourite ? 'PUT' : 'DELETE',
+    `/api/iterations/${encodeURIComponent(iterationId)}/favourite`,
+  )
 }
 
 export async function fetchFavouriteEntries(

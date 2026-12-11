@@ -219,5 +219,26 @@ export const hubSessions = sqliteTable('hub_sessions', {
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 })
 
+/**
+ * A user's favourite of one exact iteration (as opposed to `favourites`,
+ * which bookmarks a catalogue recipe).
+ */
+export const iterationFavourites = sqliteTable(
+  'iteration_favourites',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    iterationId: text('iteration_id')
+      .notNull()
+      .references(() => iterations.id),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.iterationId] }),
+    index('iteration_favourites_iteration').on(table.iterationId),
+  ],
+)
+
 export type CatalogEntryRow = typeof catalogEntries.$inferSelect
 export type NewCatalogEntryRow = typeof catalogEntries.$inferInsert

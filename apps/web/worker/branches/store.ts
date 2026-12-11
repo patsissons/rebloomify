@@ -8,6 +8,7 @@ import {
   type BranchDetail,
   type BranchSummary,
   type CoffeeDetails,
+  type FavouriteIteration,
   type UpdateBranch,
   type CreateBranch,
   type CreateIteration,
@@ -31,6 +32,7 @@ interface IterationRow {
   created_at: number
   published_share_url: string | null
   hub_url: string | null
+  favourite_count: number
 }
 
 const toIteration = (row: IterationRow): Iteration => ({
@@ -41,6 +43,7 @@ const toIteration = (row: IterationRow): Iteration => ({
   message: row.message,
   recipe: JSON.parse(row.recipe) as Recipe,
   createdAt: row.created_at,
+  favourites: row.favourite_count,
   published: row.published_share_url
     ? { shareUrl: row.published_share_url, hubUrl: row.hub_url }
     : null,
@@ -52,7 +55,9 @@ const toIteration = (row: IterationRow): Iteration => ({
  */
 const ITERATION_COLUMNS = `i.*,
   (SELECT ce.source_url FROM catalog_entries ce
-   WHERE ce.recipe_id = i.published_recipe_id LIMIT 1) AS hub_url`
+   WHERE ce.recipe_id = i.published_recipe_id LIMIT 1) AS hub_url,
+  (SELECT count(*) FROM iteration_favourites f
+   WHERE f.iteration_id = i.id) AS favourite_count`
 
 interface BranchRow {
   id: string
@@ -434,23 +439,40 @@ export async function listBranchesForUser(
   return results.map(toSummary)
 }
 
-/** Start a user's branch by remixing an existing iteration. */
+const NO_COFFEE = JSON.stringify({
+  name: null,
+  origin: null,
+  process: null,
+  varietal: null,
+  roast: null,
+  flavor: null,
+})
+
+/**
+ * Start a user's branch: forked from an existing iteration, or from
+ * scratch when `fromIterationId` is not given.
+ */
 export async function createBranch(
   db: D1Database,
   user: SessionUser,
   input: Omit<CreateBranch, 'fromIterationId' | 'fromEntryId'> & {
-    fromIterationId: string
+    fromIterationId?: string
   },
 ): Promise<{ branchId: string; iterationId: string } | null> {
-  const origin = await db
-    .prepare(
-      `SELECT b.coffee FROM iterations i JOIN branches b ON b.id = i.branch_id
-       WHERE i.id = ?1`,
-    )
-    .bind(input.fromIterationId)
-    .first<{ coffee: string }>()
-  if (!origin) return null
-  const coffee = mergeCoffee(origin.coffee, input.coffee)
+  const fromIterationId = input.fromIterationId ?? null
+  let inherited = NO_COFFEE
+  if (fromIterationId) {
+    const origin = await db
+      .prepare(
+        `SELECT b.coffee FROM iterations i JOIN branches b ON b.id = i.branch_id
+         WHERE i.id = ?1`,
+      )
+      .bind(fromIterationId)
+      .first<{ coffee: string }>()
+    if (!origin) return null
+    inherited = origin.coffee
+  }
+  const coffee = mergeCoffee(inherited, input.coffee)
 
   const now = Date.now()
   const branchId = ulid(now)
@@ -462,7 +484,7 @@ export async function createBranch(
            coffee, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)`,
       )
-      .bind(branchId, user.id, input.fromIterationId, input.title, coffee, now),
+      .bind(branchId, user.id, fromIterationId, input.title, coffee, now),
     db
       .prepare(
         `INSERT INTO iterations (id, branch_id, parent_id, author_id,
@@ -472,7 +494,7 @@ export async function createBranch(
       .bind(
         iterationId,
         branchId,
-        input.fromIterationId,
+        fromIterationId,
         user.id,
         user.name,
         input.message,
@@ -687,4 +709,57 @@ export async function unpublishIteration(
     .bind(iterationId, user.id)
     .run()
   return result.meta.changes > 0
+}
+
+/** Favourite (or un-favourite) one exact iteration. False if it is gone. */
+export async function setIterationFavourite(
+  db: D1Database,
+  userId: string,
+  iterationId: string,
+  favourite: boolean,
+): Promise<boolean> {
+  if (!favourite) {
+    await db
+      .prepare(
+        'DELETE FROM iteration_favourites WHERE user_id = ?1 AND iteration_id = ?2',
+      )
+      .bind(userId, iterationId)
+      .run()
+    return true
+  }
+  const result = await db
+    .prepare(
+      `INSERT OR IGNORE INTO iteration_favourites (user_id, iteration_id, created_at)
+       SELECT ?1, id, ?3 FROM iterations WHERE id = ?2`,
+    )
+    .bind(userId, iterationId, Date.now())
+    .run()
+  if (result.meta.changes > 0) return true
+  // Nothing inserted: either already a favourite, or no such iteration.
+  const exists = await db
+    .prepare('SELECT 1 AS found FROM iterations WHERE id = ?1')
+    .bind(iterationId)
+    .first<{ found: number }>()
+  return !!exists
+}
+
+/** The user's favourite iterations, most recently added first. */
+export async function listFavouriteIterations(
+  db: D1Database,
+  userId: string,
+): Promise<FavouriteIteration[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT i.id AS iterationId, b.id AS branchId, b.title AS branchTitle,
+         i.author_name AS authorName,
+         (SELECT count(*) FROM iterations o
+          WHERE o.branch_id = i.branch_id AND o.id <= i.id) AS number
+       FROM iteration_favourites f
+       JOIN iterations i ON i.id = f.iteration_id
+       JOIN branches b ON b.id = i.branch_id
+       WHERE f.user_id = ?1 ORDER BY f.created_at DESC LIMIT 200`,
+    )
+    .bind(userId)
+    .all<FavouriteIteration>()
+  return results
 }
