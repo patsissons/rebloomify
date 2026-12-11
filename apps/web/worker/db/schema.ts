@@ -66,5 +66,44 @@ export const catalogEntries = sqliteTable(
   ],
 )
 
+/** A signed-in person. `sub` is the identity broker's subject claim. */
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  /** `github:<id>` or `google:<sub>`; the two are different users. */
+  sub: text('sub').notNull().unique(),
+  provider: text('provider').notNull(),
+  email: text('email'),
+  emailVerified: integer('email_verified', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  name: text('name').notNull(),
+  picture: text('picture'),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  lastSignInAt: integer('last_sign_in_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+})
+
+/** Browser sessions. `id` is the SHA-256 of the cookie token, never the token. */
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => [
+    index('sessions_user').on(table.userId),
+    index('sessions_expires').on(table.expiresAt),
+  ],
+)
+
 export type CatalogEntryRow = typeof catalogEntries.$inferSelect
 export type NewCatalogEntryRow = typeof catalogEntries.$inferInsert

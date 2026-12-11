@@ -16,3 +16,4 @@ After making changes from a prompt and BEFORE committing:
 - Recipes from xBloom-run sources are link-out only: store title, coffee, roaster, tags and the link. Full recipe parameters may be fetched and stored only when a user favourites, brews or remixes that recipe.
 - Database schema changes go through `apps/web/worker/db/schema.ts` and `pnpm --filter @rebloomify/web db:generate`; never edit an applied migration file.
 - E2e tests seed fixture catalogue entries from `apps/web/e2e/fixtures/hub-items.json` and must not call xBloom or depend on a locally synced catalogue.
+- Sign-in goes through the lgtm.page identity broker (`apps/web/worker/auth/oidc.ts`). Tests never contact it: unit tests inject keys and a token endpoint, e2e uses the dev-only `POST /api/dev/login`.

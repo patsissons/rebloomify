@@ -20,6 +20,16 @@ The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/
 - `GET /api/catalog` — search and filter (`q`, `machine`, `cupType`, `roast`, `process`, `type`, `sort`, `page`).
 - `GET /api/catalog/facets` — filter values with counts.
 
+## Sign-in
+
+Accounts use the lgtm.page identity broker (`https://auth.lgtm.page`, OpenID Connect with GitHub and Google). rebloomify has no OAuth apps or secrets of its own. The Worker runs the authorization-code + PKCE flow (`apps/web/worker/auth`), verifies the broker's signed identity token, and then keeps its own 30-day session in D1 behind an HttpOnly cookie.
+
+- `GET /api/auth/login?provider=github|google&return_to=/path` starts sign-in; `GET /api/auth/callback` finishes it.
+- `GET /api/auth/me` returns `{ user }` (null when signed out); `POST /api/auth/logout` ends the session and returns the broker logout URL to visit.
+- Users are keyed on the broker's `sub` (`github:<id>` or `google:<sub>`), so the same person signing in through both providers is two accounts.
+
+Sign-in only completes once `rebloomify` is registered in the lgtm.page app registry (`shared/apps.ts` in the lgtm repo) with the site's canonical URL. The broker allows redirects to that one origin plus `http://localhost`, so production sign-in must happen on the canonical domain. Until then, `POST /api/dev/login` (dev server only) signs in a fixture user.
+
 ## Setup
 
 Requires pnpm (the version is pinned in `package.json`) and a Node version supported by Cloudflare's `cf` CLI: 22.23+, 24.22+ or 26.12+.

@@ -15,6 +15,13 @@
       "when": 1797018404064,
       "tag": "0001_catalog_fts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797019329065,
+      "tag": "0002_auth",
+      "breakpoints": true
     }
   ]
 }

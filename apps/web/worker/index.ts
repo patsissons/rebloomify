@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
 import { catalogQuerySchema } from '@rebloomify/core'
+import { auth, setSessionCookie } from './auth/routes'
+import { createSession, upsertUser } from './auth/sessions'
 import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
 import { catalogFacets, searchCatalog } from './catalog/search'
 import { syncHubCatalog, upsertCatalogEntries } from './catalog/sync'
@@ -22,6 +24,8 @@ app.get('/catalog/facets', async (c) => {
   return c.json(await catalogFacets(c.env.DB))
 })
 
+app.route('/auth', auth)
+
 if (import.meta.env.DEV) {
   // Local development and e2e only: load hub-shaped items without calling
   // xBloom. Goes through the same mapper and upsert as the real sync.
@@ -30,6 +34,21 @@ if (import.meta.env.DEV) {
     const entries = items.flatMap((item) => mapHubItem(item, 'coffee') ?? [])
     await upsertCatalogEntries(c.env.DB, HUB_SOURCE_ID, entries)
     return c.json({ stored: entries.length })
+  })
+
+  // Local development and e2e only: sign in as a fixture user without the
+  // identity broker. Uses the same user and session code as a real sign-in.
+  app.post('/dev/login', async (c) => {
+    const userId = await upsertUser(c.env.DB, {
+      sub: 'dev:tester',
+      provider: 'dev',
+      email: 'tester@example.com',
+      emailVerified: true,
+      name: 'Test Brewer',
+      picture: null,
+    })
+    setSessionCookie(c, await createSession(c.env.DB, userId))
+    return c.json({ ok: true })
   })
 
   // Local development only: run the real hub sync on demand.

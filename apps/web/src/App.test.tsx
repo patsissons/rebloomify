@@ -33,13 +33,25 @@ const facets: CatalogFacets = {
   processes: [{ value: 'Natural', count: 2 }],
 }
 
-function stubApi(page: CatalogPage | 'fail') {
+function stubApi(
+  page: CatalogPage | 'fail',
+  user: {
+    id: string
+    name: string
+    picture: null
+    provider: string
+  } | null = null,
+) {
   const requests: string[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string) => {
       requests.push(path)
       if (path === '/api/catalog/facets') return Response.json(facets)
+      if (path === '/api/auth/me') return Response.json({ user })
+      if (path === '/api/auth/logout') {
+        return Response.json({ logoutUrl: 'https://auth.example/logout' })
+      }
       if (page === 'fail') return new Response('down', { status: 500 })
       return Response.json(page)
     }),
@@ -127,5 +139,46 @@ describe('App', () => {
     expect(
       await screen.findByText(/catalogue could not be loaded/),
     ).toBeInTheDocument()
+  })
+
+  it('offers sign-in that returns to the current search', async () => {
+    window.history.replaceState(null, '', '/?q=guji')
+    stubApi(onePage([entry]))
+    render(<App />)
+
+    expect(
+      await screen.findByRole('link', { name: 'Sign in' }),
+    ).toHaveAttribute('href', '/api/auth/login?return_to=%2F%3Fq%3Dguji')
+  })
+
+  it('shows the signed-in user and signs out through the broker', async () => {
+    const assign = vi.fn<(url: string) => void>()
+    vi.stubGlobal('location', { ...window.location, assign })
+    stubApi(onePage([entry]), {
+      id: 'u1',
+      name: 'Test Brewer',
+      picture: null,
+      provider: 'github',
+    })
+    render(<App />)
+
+    expect(await screen.findByText('Test Brewer')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith('https://auth.example/logout'),
+    )
+  })
+
+  it('says so when sign-in failed', async () => {
+    window.history.replaceState(null, '', '/?signin=failed')
+    stubApi(onePage([entry]))
+    render(<App />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sign-in did not complete',
+    )
   })
 })

@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test'
+
+test('signed-out visitors are offered sign-in via the identity broker', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/?q=test+roasters')
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+  // Follow the login redirect without leaving the test server.
+  const response = await request.get('/api/auth/login?return_to=/x', {
+    maxRedirects: 0,
+  })
+  expect(response.status()).toBe(302)
+  const target = new URL(response.headers()['location']!)
+  expect(target.origin + target.pathname).toBe(
+    'https://auth.lgtm.page/authorize',
+  )
+  expect(target.searchParams.get('client_id')).toBe('rebloomify')
+  expect(target.searchParams.get('redirect_uri')).toBe(
+    'http://localhost:5173/api/auth/callback',
+  )
+  expect(target.searchParams.get('code_challenge_method')).toBe('S256')
+})
+
+test('a callback without a matching sign-in attempt is refused', async ({
+  page,
+}) => {
+  await page.goto('/api/auth/callback?code=stolen&state=guess')
+
+  await expect(page).toHaveURL(/\/\?signin=failed$/)
+  await expect(page.getByRole('alert')).toContainText(
+    'Sign-in did not complete',
+  )
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+})
+
+test('a signed-in user sees their name and can sign out', async ({ page }) => {
+  // Dev-only shortcut that creates a real session for a fixture user.
+  expect((await page.request.post('/api/dev/login')).ok()).toBe(true)
+  // Stand in for the broker's logout page, which redirects back to the site.
+  await page.route('https://auth.lgtm.page/logout**', (route) =>
+    route.fulfill({
+      status: 302,
+      headers: { location: 'http://localhost:5173/' },
+    }),
+  )
+
+  await page.goto('/')
+  await expect(page.getByText('Test Brewer')).toBeVisible()
+  expect(await (await page.request.get('/api/auth/me')).json()).toMatchObject({
+    user: { name: 'Test Brewer', provider: 'dev' },
+  })
+
+  await page.getByRole('button', { name: 'Sign out' }).click()
+
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  expect(await (await page.request.get('/api/auth/me')).json()).toEqual({
+    user: null,
+  })
+})
