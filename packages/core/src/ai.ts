@@ -61,8 +61,14 @@ export const saveAiKeySchema = z.object({
 })
 export type AiConnection = z.infer<typeof aiConnectionSchema>
 
-/** Longest edge, in pixels, a bag photo is scaled down to before upload. */
-export const LABEL_PHOTO_MAX_EDGE = 1568
+/**
+ * Longest edge, in pixels, a bag photo is scaled down to before it leaves
+ * the browser. Enough to read a label and to show on a recipe page; phone
+ * originals are several times larger than either needs.
+ */
+export const LABEL_PHOTO_MAX_EDGE = 1280
+/** JPEG quality used for the scaled-down photo. */
+export const LABEL_PHOTO_QUALITY = 0.82
 /** Upper bound on the uploaded photo, as a base64 data URL. */
 export const LABEL_PHOTO_MAX_CHARS = 4_000_000
 
@@ -74,3 +80,7 @@ export const scanLabelRequestSchema = z.object({
     .max(LABEL_PHOTO_MAX_CHARS)
     .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/),
 })
+
+/** Photo uploads: types accepted and the size limit after downscaling. */
+export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
+export const PHOTO_MAX_BYTES = 2_000_000

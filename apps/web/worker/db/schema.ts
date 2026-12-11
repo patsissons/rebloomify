@@ -153,6 +153,8 @@ export const branches = sqliteTable(
     forkedFromIterationId: text('forked_from_iteration_id'),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
+    /** Object key of the recipe's photo in the MEDIA bucket, if any. */
+    photoKey: text('photo_key'),
     coffee: text('coffee', { mode: 'json' }).notNull(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),

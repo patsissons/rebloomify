@@ -1,0 +1,1 @@
+ALTER TABLE `branches` ADD `photo_key` text;

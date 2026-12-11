@@ -1,6 +1,6 @@
 import type { CoffeeDetails } from '@rebloomify/core'
 import { Input } from '@/components/ui/input'
-import { ScanBag } from './ScanBag'
+import { BagPhoto } from './ScanBag'
 
 const FIELDS: {
   key: keyof CoffeeDetails
@@ -27,14 +27,21 @@ const FIELDS: {
 export function CoffeeDetailsFields({
   value,
   onChange,
+  photo,
+  onPhoto,
 }: {
   value: CoffeeDetails
   onChange: (value: CoffeeDetails) => void
+  /** The recipe's photo: a newly chosen data URL, a saved URL, or none. */
+  photo: string | null
+  onPhoto: (photo: string | null) => void
 }) {
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">About the coffee</legend>
-      <ScanBag
+      <BagPhoto
+        photo={photo}
+        onPhoto={onPhoto}
         onScan={(scan) => {
           // Only what the label showed is filled in; the rest is kept.
           const found = Object.fromEntries(

@@ -56,6 +56,14 @@ ReBloomify never signs in to xBloom. Step 3 can also be done for the user (`apps
 
 Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom share links come back without pours; both show a message instead of opening the editor.
 
+## Recipe photos
+
+A recipe (branch) can carry one photo, normally of the coffee bag. It is added in "About the coffee" by clicking to choose a file, dropping an image on the box, or pasting an image, and it is saved with the recipe whether or not AI is used.
+
+- **Processed in the browser first** (`apps/web/src/lib/image.ts`): scaled so the longest edge is at most 1280 px and re-encoded as JPEG. The original is never uploaded, and re-encoding drops embedded metadata such as location.
+- **Stored in R2** (`MEDIA` bucket, `apps/web/worker/media`): `PUT`/`DELETE /api/branches/:id/photo` (owner only), served from `/api/media/…` with a long cache lifetime. The server accepts only real JPEG, PNG or WebP data up to 2 MB, judged by the bytes rather than the claimed type.
+- **Needs R2 enabled on the Cloudflare account.** Until it is, deploy with `REBLOOMIFY_MEDIA=off` (see Deploying): the binding is left out, `/api/media` reports uploads as unavailable, and the form says the photo will not be kept.
+
 ## Bag scanning (AI, bring your own key)
 
 The coffee details on a recipe can be filled in from a photo of the bag (`apps/web/worker/ai`, `apps/web/src/branches/ScanBag.tsx`).
@@ -63,7 +71,7 @@ The coffee details on a recipe can be filled in from a photo of the bag (`apps/w
 - AI runs on each user's own provider account; ReBloomify pays for no AI usage. Providers are connector modules: described in `AI_PROVIDERS` (`packages/core/src/ai.ts`) and implemented behind the `AiProvider` interface in `apps/web/worker/ai/providers.ts`. OpenRouter is the first. A user has one connected provider at a time.
 - Connecting happens on the **Settings** page (`/settings`, "AI connections"): either approve access at the provider (OAuth PKCE: `GET /api/ai/connect/:provider`, then `/api/ai/callback`) or paste an existing API key (`PUT /api/ai/key`), which is checked with the provider before it is saved.
 - The key is stored encrypted under the same Worker secret as hub sessions (`HUB_SESSION_KEY`) and is deleted on disconnect or when OpenRouter rejects it.
-- `POST /api/ai/scan-label` takes a downscaled photo (data URL), sends it to a small vision model (`LABEL_SCAN_MODEL`) and returns coffee name, roaster, roaster location, growing region, process and variety. Fields the bag does not show come back null and are left as they were. The photo is not stored.
+- `POST /api/ai/scan-label` takes a downscaled photo (data URL), sends it to a small vision model (`LABEL_SCAN_MODEL`) and returns coffee name, roaster, roaster location, growing region, process and variety. Fields the bag does not show come back null and are left as they were. Scanning reads the same photo that is saved with the recipe.
 - Tests use a stand-in for OpenRouter (`worker/ai/devAiFetcher.ts`).
 
 ## Sign-in
@@ -118,7 +126,13 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://rebloomify.com/api/
 
 `ADMIN_TOKEN` is a Worker secret (`pnpm cf workers secrets update ADMIN_TOKEN --worker rebloomify --type secret_text --text …`). `/api/admin/*` returns 404 when it is not set. For local development, put `ADMIN_TOKEN=…` in `apps/web/.dev.vars` (git-ignored).
 
-There is no R2 bucket yet. Photos and brew telemetry will need one, and R2 must first be enabled on the Cloudflare account.
+Recipe photos need R2. Until R2 is enabled on the Cloudflare account, deploy with the photo bucket left out:
+
+```sh
+REBLOOMIFY_MEDIA=off pnpm run deploy
+```
+
+Once R2 is enabled, create the bucket (`pnpm cf r2 buckets create --name rebloomify-media`) and deploy without that variable.
 
 ## Scripts
 

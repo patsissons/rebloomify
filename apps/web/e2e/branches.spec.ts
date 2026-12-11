@@ -628,6 +628,10 @@ test('fill in the coffee details from a photo of the bag', async ({ page }) => {
   await page
     .getByLabel('Photo of the coffee bag')
     .setInputFiles('e2e/fixtures/bag.png')
+  await expect(page.getByRole('img', { name: 'The coffee bag' })).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Fill in details from the photo' })
+    .click()
   await expect(page.getByRole('status')).toContainText(
     'Filled in from the photo',
   )
@@ -650,6 +654,53 @@ test('fill in the coffee details from a photo of the bag', async ({ page }) => {
   await expect(page.getByTestId('roaster')).toHaveText(
     'Roasted by Bright Side Roasters · Leeds, United Kingdom',
   )
+
+  // The photo was saved with the recipe and is served as an image.
+  const saved = page.getByTestId('recipe-photo')
+  await expect(saved).toBeVisible()
+  const photoUrl = (await saved.getAttribute('src'))!
+  expect(photoUrl).toMatch(/^\/api\/media\/branches\/.+\.jpg$/)
+  const served = await page.request.get(photoUrl)
+  expect(served.ok()).toBe(true)
+  expect(served.headers()['content-type']).toBe('image/jpeg')
+  expect(served.headers()['cache-control']).toContain('immutable')
+
+  // Only the owner can change it, and only real images are accepted.
+  const branchId = new URL(page.url()).pathname.split('/').pop()!
+  const upload = (context: typeof page, body: Buffer) =>
+    context.request.put(`/api/branches/${branchId}/photo`, {
+      headers: { 'Content-Type': 'image/jpeg' },
+      data: body,
+    })
+  expect((await upload(page, Buffer.from('<svg onload="x"/>'))).status()).toBe(
+    415,
+  )
+  expect((await upload(page, Buffer.alloc(2_100_000, 0xff))).status()).toBe(413)
+  const stranger = await page.context().browser()!.newContext()
+  const strangerPage = await stranger.newPage()
+  await strangerPage.request.post('/api/dev/login?as=stranger')
+  expect(
+    (
+      await upload(strangerPage, Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
+    ).status(),
+  ).toBe(403)
+  expect(
+    (
+      await strangerPage.request.delete(`/api/branches/${branchId}/photo`)
+    ).status(),
+  ).toBe(403)
+  await stranger.close()
+
+  // The owner can remove it from Edit details; the old file is gone too.
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  const details = page.getByRole('dialog', { name: 'Recipe details' })
+  await expect(
+    details.getByRole('img', { name: 'The coffee bag' }),
+  ).toBeVisible()
+  await details.getByRole('button', { name: 'Remove photo' }).click()
+  await details.getByRole('button', { name: 'Save details' }).click()
+  await expect(page.getByTestId('recipe-photo')).toHaveCount(0)
+  expect((await page.request.get(photoUrl)).status()).toBe(404)
 
   // A bad image is rejected, and a callback with no pending connect fails.
   expect(
@@ -736,4 +787,99 @@ test('settings: connect an AI provider by pasting a key, and disconnect', async 
     ).status(),
   ).toBe(400)
   expect((await page.request.get('/api/ai/connect/nope')).status()).toBe(404)
+})
+
+test('add a bag photo by dropping or pasting, scaled down before it is saved', async ({
+  page,
+}) => {
+  await page.request.post('/api/dev/login?as=photographer')
+  await page.goto('/new')
+  const preview = page.getByRole('img', { name: 'The coffee bag' })
+  const size = () =>
+    preview.evaluate((img: HTMLImageElement) => ({
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      jpeg: img.src.startsWith('data:image/jpeg'),
+      // Approximate decoded size of the data URL, in bytes.
+      bytes: Math.round((img.src.length * 3) / 4),
+    }))
+
+  // Deliver a large PNG (3000×2000, as a phone might produce) the way a
+  // drop or a paste would, built in the page so no big fixture is needed.
+  const deliver = (how: 'drop' | 'paste', width: number, height: number) =>
+    page.evaluate(
+      async ([kind, w, h]) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = w as number
+        canvas.height = h as number
+        const context = canvas.getContext('2d')!
+        context.fillStyle = kind === 'drop' ? '#a0522d' : '#2d6aa0'
+        context.fillRect(0, 0, canvas.width, canvas.height)
+        const blob = await new Promise<Blob>((resolve) =>
+          canvas.toBlob((result: Blob | null) => resolve(result!), 'image/png'),
+        )
+        const transfer = new DataTransfer()
+        transfer.items.add(new File([blob], 'bag.png', { type: 'image/png' }))
+        if (kind === 'drop') {
+          document
+            .querySelector('[data-testid="photo-drop"]')!
+            .dispatchEvent(
+              new DragEvent('drop', { dataTransfer: transfer, bubbles: true }),
+            )
+        } else {
+          document.dispatchEvent(
+            new ClipboardEvent('paste', {
+              clipboardData: transfer,
+              bubbles: true,
+              cancelable: true,
+            }),
+          )
+        }
+      },
+      [how, width, height] as const,
+    )
+
+  await deliver('drop', 3000, 2000)
+  await expect(preview).toBeVisible()
+  expect(await size()).toMatchObject({ width: 1280, height: 853, jpeg: true })
+  expect((await size()).bytes).toBeLessThan(400_000)
+
+  // Pasting replaces it; a tall image is limited on its long edge too.
+  await deliver('paste', 1000, 4000)
+  await expect.poll(async () => (await size()).height).toBe(1280)
+  expect(await size()).toMatchObject({ width: 320, jpeg: true })
+
+  // A paste with no image in it (ordinary text) is left for the page.
+  const swallowed = await page.evaluate(() => {
+    const transfer = new DataTransfer()
+    transfer.setData('text/plain', 'Pasted Roasters')
+    const event = new ClipboardEvent('paste', {
+      clipboardData: transfer,
+      bubbles: true,
+      cancelable: true,
+    })
+    document.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  expect(swallowed).toBe(false)
+
+  // Clicking the box opens a file chooser.
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByTestId('photo-drop').click()
+  await (await chooser).setFiles('e2e/fixtures/bag.png')
+  await expect.poll(async () => (await size()).width).toBe(1)
+
+  // The processed photo is what gets saved.
+  await deliver('drop', 3000, 2000)
+  await expect.poll(async () => (await size()).width).toBe(1280)
+  await page.getByLabel('Recipe name').fill(`Photo ${Date.now()}`)
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+  const saved = page.getByTestId('recipe-photo')
+  await expect(saved).toBeVisible()
+  await expect
+    .poll(() => saved.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(1280)
+  const stored = await page.request.get((await saved.getAttribute('src'))!)
+  expect(stored.headers()['content-type']).toBe('image/jpeg')
+  expect((await stored.body()).length).toBeLessThan(400_000)
 })

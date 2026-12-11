@@ -9,6 +9,7 @@ import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
 import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
 import { hubRoutes } from './hub/routes'
+import { mediaRoutes } from './media/routes'
 import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
 import {
   catalogFacets,
@@ -45,6 +46,9 @@ app.get('/catalog/tags', async (c) => {
 })
 
 app.route('/auth', auth)
+// Photos are registered before the route groups below, whose blanket
+// "no-store" header would otherwise make every photo uncacheable.
+app.route('/', mediaRoutes())
 // The fixture-backed fetcher is compiled out of production builds.
 app.route('/', branchRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
 

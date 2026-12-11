@@ -76,6 +76,8 @@ export const branchSummarySchema = z.object({
   title: z.string(),
   /** What the recipe is and how it tastes, in the owner's words. */
   description: z.string().default(''),
+  /** Where the recipe's photo (usually the bag) is served from, if any. */
+  photoUrl: z.string().nullable().default(null),
   /** Null for an upstream branch: a recipe as published at its source. */
   ownerId: z.string().nullable(),
   ownerName: z.string().nullable(),

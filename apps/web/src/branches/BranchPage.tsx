@@ -14,7 +14,12 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { fetchBranch, updateBranch } from '@/lib/api'
+import {
+  fetchBranch,
+  removeBranchPhoto,
+  updateBranch,
+  uploadBranchPhoto,
+} from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeView } from '@/recipes/RecipeView'
@@ -116,6 +121,14 @@ function BranchView({
             </a>
           )}
         </p>
+        {branch.photoUrl && (
+          <img
+            data-testid="recipe-photo"
+            src={branch.photoUrl}
+            alt={`The coffee bag for ${branch.title}`}
+            className="max-h-72 max-w-sm rounded-xl border object-contain"
+          />
+        )}
         {branch.description && (
           <p
             data-testid="description"
@@ -268,6 +281,7 @@ function EditDetails({
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState(branch.title)
   const [description, setDescription] = useState(branch.description)
+  const [photo, setPhoto] = useState<string | null>(branch.photoUrl)
   const [coffee, setCoffee] = useState<CoffeeDetails>({
     name: branch.coffee.name,
     roaster: branch.coffee.roaster,
@@ -302,6 +316,12 @@ function EditDetails({
             setFailed(false)
             try {
               await updateBranch(branch.id, { title, description, coffee })
+              // A data URL is a newly chosen photo; null means it was removed.
+              if (photo?.startsWith('data:')) {
+                await uploadBranchPhoto(branch.id, photo)
+              } else if (photo === null && branch.photoUrl) {
+                await removeBranchPhoto(branch.id)
+              }
               setOpen(false)
               onChanged()
             } catch {
@@ -327,7 +347,12 @@ function EditDetails({
               onChange={(event) => setDescription(event.target.value)}
             />
           </label>
-          <CoffeeDetailsFields value={coffee} onChange={setCoffee} />
+          <CoffeeDetailsFields
+            value={coffee}
+            onChange={setCoffee}
+            photo={photo}
+            onPhoto={setPhoto}
+          />
           {failed && (
             <p role="alert" className="text-destructive text-sm">
               Saving failed. Please try again.

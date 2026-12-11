@@ -393,3 +393,30 @@ export async function scanBagLabel(image: string): Promise<LabelScanOutcome> {
     return { ok: false, reason: 'failed' }
   }
 }
+
+/** Whether recipe photos can be saved on this server. */
+export async function fetchPhotoUploads(
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const response = await fetch('/api/media', { signal })
+  if (!response.ok) return false
+  return z.object({ uploads: z.boolean() }).parse(await response.json()).uploads
+}
+
+/** Save a photo (a data URL) as a branch's photo. */
+export async function uploadBranchPhoto(
+  branchId: string,
+  dataUrl: string,
+): Promise<void> {
+  // Turn the data URL back into the image's bytes.
+  const blob = await (await fetch(dataUrl)).blob()
+  const response = await fetch(
+    `/api/branches/${encodeURIComponent(branchId)}/photo`,
+    { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob },
+  )
+  if (!response.ok) throw new ApiError(response.status, null)
+}
+
+export async function removeBranchPhoto(branchId: string): Promise<void> {
+  await send('DELETE', `/api/branches/${encodeURIComponent(branchId)}/photo`)
+}

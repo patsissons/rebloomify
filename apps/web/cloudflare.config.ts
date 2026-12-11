@@ -2,6 +2,12 @@ import { bindings, defineConfig, triggers } from 'cf/config'
 
 export const D1_DATABASE_ID = '671f31ac-ceef-4136-b1e2-cc6f8b0532d9'
 
+// Read without Node's types: this file is also type-checked as part of the
+// Worker, where `process` is not declared.
+const MEDIA_OFF =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } })
+    .process?.env?.REBLOOMIFY_MEDIA === 'off'
+
 export default defineConfig({
   worker: {
     name: 'rebloomify',
@@ -35,8 +41,13 @@ export default defineConfig({
       // (xBloom hub sessions, AI provider keys); hub sharing and AI features
       // are switched off when it is not set.
       HUB_SESSION_KEY: bindings.secret(),
-      // No R2 bucket yet: photos and brew telemetry will need one, and R2
-      // has to be enabled on the Cloudflare account first.
+      // Recipe photos. R2 has to be enabled on the Cloudflare account and
+      // the bucket created before this can deploy; until then deploy with
+      // REBLOOMIFY_MEDIA=off, which leaves the binding out and switches
+      // photos off (the Worker checks for it).
+      ...(MEDIA_OFF
+        ? {}
+        : { MEDIA: bindings.r2({ name: 'rebloomify-media' }) }),
     },
   },
 })

@@ -63,6 +63,7 @@ interface BranchRow {
   id: string
   title: string
   description: string
+  photo_key: string | null
   owner_id: string | null
   owner_name: string | null
   catalog_entry_id: number | null
@@ -73,7 +74,7 @@ interface BranchRow {
 }
 
 const BRANCH_SUMMARY = `
-  SELECT b.id, b.title, b.description, b.owner_id, u.name AS owner_name,
+  SELECT b.id, b.title, b.description, b.photo_key, b.owner_id, u.name AS owner_name,
     b.catalog_entry_id, b.source_url, b.coffee, b.updated_at,
     (SELECT count(*) FROM iterations i WHERE i.branch_id = b.id)
       AS iteration_count
@@ -83,6 +84,7 @@ const toSummary = (row: BranchRow): BranchSummary => ({
   id: row.id,
   title: row.title,
   description: row.description,
+  photoUrl: row.photo_key ? `/api/media/${row.photo_key}` : null,
   ownerId: row.owner_id,
   ownerName: row.owner_name,
   catalogEntryId: row.catalog_entry_id,

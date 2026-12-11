@@ -19,6 +19,7 @@ import {
   createBranch,
   fetchEntryRecipe,
   fetchIteration,
+  uploadBranchPhoto,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { useUndoable } from '@/lib/useUndoable'
@@ -176,6 +177,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
     varietal: base.coffee.varietal,
   })
   const [description, setDescription] = useState('')
+  const [photo, setPhoto] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -211,6 +213,11 @@ function RemixEditor({ base }: { base: RemixBase }) {
           coffee,
           description,
         })
+      }
+      if (photo && !(ownBranch && base.branch)) {
+        // The recipe is saved either way; a photo that fails to upload can
+        // be added again from the recipe's page.
+        await uploadBranchPhoto(branchId, photo).catch(() => {})
       }
       await navigate(`/branches/${branchId}`)
     } catch {
@@ -294,7 +301,12 @@ function RemixEditor({ base }: { base: RemixBase }) {
             </label>
           )}
           {!ownBranch && (
-            <CoffeeDetailsFields value={coffee} onChange={setCoffee} />
+            <CoffeeDetailsFields
+              value={coffee}
+              onChange={setCoffee}
+              photo={photo}
+              onPhoto={setPhoto}
+            />
           )}
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">
