@@ -1,6 +1,6 @@
 import { bindings, defineConfig, triggers } from 'cf/config'
 
-export const D1_DATABASE_ID = '00000000-0000-4000-8000-000000000001'
+export const D1_DATABASE_ID = '671f31ac-ceef-4136-b1e2-cc6f8b0532d9'
 
 export default defineConfig({
   worker: {
@@ -11,16 +11,28 @@ export default defineConfig({
     observability: { enabled: true },
     assets: {
       notFoundHandling: 'single-page-application',
-      runWorkerFirst: ['/api/*'],
+      // Every request runs the Worker first so it can redirect the other
+      // hostnames to the canonical one before serving assets.
+      runWorkerFirst: true,
     },
+    // rebloomify.com is canonical; the Worker redirects the rest to it.
+    domains: [
+      'rebloomify.com',
+      'www.rebloomify.com',
+      'rebloomify.app',
+      'www.rebloomify.app',
+    ],
     // Daily catalogue metadata sync (see worker/catalog/sync.ts).
     triggers: [triggers.scheduled({ schedule: '17 4 * * *' })],
     env: {
-      // Placeholder id: replace with the real one from `cf d1 create` before
-      // the first deploy. Local development uses this id as-is, and
-      // `cf d1 migrations apply` needs it (see the db:migrate:local script).
+      ASSETS: bindings.assets(),
+      // Local development uses the same id, which `cf d1 migrations apply`
+      // requires (see the db:migrate scripts).
       DB: bindings.d1({ name: 'rebloomify', id: D1_DATABASE_ID }),
-      MEDIA: bindings.r2({ name: 'rebloomify-media' }),
+      // Bearer token for /api/admin/*. Set with `cf workers secrets update`.
+      ADMIN_TOKEN: bindings.secret(),
+      // No R2 bucket yet: photos and brew telemetry will need one, and R2
+      // has to be enabled on the Cloudflare account first.
     },
   },
 })

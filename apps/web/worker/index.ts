@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { catalogQuerySchema } from '@rebloomify/core'
 import { auth, setSessionCookie } from './auth/routes'
+import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
 import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
 import { catalogFacets, searchCatalog } from './catalog/search'
@@ -25,6 +26,26 @@ app.get('/catalog/facets', async (c) => {
 })
 
 app.route('/auth', auth)
+
+/**
+ * Operator-only routes, guarded by the ADMIN_TOKEN secret. Hidden (404)
+ * when the secret is not configured.
+ */
+app.use('/admin/*', async (c, next) => {
+  const expected = c.env.ADMIN_TOKEN
+  if (!expected) return c.notFound()
+  const given = c.req.header('Authorization')?.replace(/^Bearer /, '') ?? ''
+  // Compare digests so the check does not leak how much of the token matched.
+  const [a, b] = await Promise.all([
+    sha256Base64Url(given),
+    sha256Base64Url(expected),
+  ])
+  if (a !== b) return c.json({ error: 'Unauthorized' }, 401)
+  await next()
+})
+
+// Run the catalogue sync now instead of waiting for the daily schedule.
+app.post('/admin/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))
 
 if (import.meta.env.DEV) {
   // Local development and e2e only: load hub-shaped items without calling
@@ -55,8 +76,35 @@ if (import.meta.env.DEV) {
   app.post('/dev/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))
 }
 
+export const CANONICAL_HOST = 'rebloomify.com'
+const REDIRECTED_HOSTS = new Set([
+  'www.rebloomify.com',
+  'rebloomify.app',
+  'www.rebloomify.app',
+])
+
+/** Where a request for a non-canonical hostname should go, if anywhere. */
+export function canonicalRedirect(requestUrl: string): string | null {
+  const url = new URL(requestUrl)
+  if (!REDIRECTED_HOSTS.has(url.hostname)) return null
+  url.protocol = 'https:'
+  url.hostname = CANONICAL_HOST
+  url.port = ''
+  return url.toString()
+}
+
 export default {
-  fetch: app.fetch,
+  async fetch(request, env, ctx) {
+    // Sign-in only works on the canonical origin, so everything else
+    // redirects there first.
+    const redirect = canonicalRedirect(request.url)
+    if (redirect) return Response.redirect(redirect, 301)
+
+    if (new URL(request.url).pathname.startsWith('/api/')) {
+      return app.fetch(request, env, ctx)
+    }
+    return env.ASSETS.fetch(request)
+  },
   async scheduled(_controller, env) {
     const result = await syncHubCatalog(env.DB)
     console.log('catalogue sync', JSON.stringify(result))

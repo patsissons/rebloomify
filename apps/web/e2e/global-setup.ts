@@ -13,7 +13,10 @@ export default async function globalSetup(config: FullConfig) {
 
   execFileSync(
     'node',
-    [fileURLToPath(new URL('../scripts/migrate-local.mjs', import.meta.url))],
+    [
+      fileURLToPath(new URL('../scripts/migrate.mjs', import.meta.url)),
+      '--local',
+    ],
     { stdio: 'inherit' },
   )
 

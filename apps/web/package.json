@@ -11,7 +11,8 @@
     "typecheck": "cf workers types && tsc -b --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "node scripts/migrate-local.mjs",
+    "db:migrate:local": "node scripts/migrate.mjs --local",
+    "db:migrate:remote": "node scripts/migrate.mjs",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

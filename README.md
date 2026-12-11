@@ -11,7 +11,7 @@ Domains: rebloomify.com and rebloomify.app. rebloomify is not affiliated with xB
 | `packages/core` | Pure TypeScript shared logic: recipe schema and diff, catalogue types and search helpers. No DOM or Node APIs. |
 | `apps/web`      | React + Vite + Tailwind + shadcn/ui front end and a Hono API, deployed together as a Cloudflare Worker.        |
 
-The Worker (`apps/web/worker`) serves `/api/*`; everything else is the single-page app. Cloudflare bindings are declared in `apps/web/cloudflare.config.ts`: `DB` (D1) and `MEDIA` (R2).
+The Worker (`apps/web/worker`) serves `/api/*`; everything else is the single-page app. Every request runs the Worker first (for the canonical-host redirect); it serves `/api/*` itself and hands everything else to the static assets. Cloudflare bindings are declared in `apps/web/cloudflare.config.ts`: `DB` (D1), `ASSETS` and the `ADMIN_TOKEN` secret.
 
 ## The catalogue
 
@@ -28,7 +28,7 @@ Accounts use the lgtm.page identity broker (`https://auth.lgtm.page`, OpenID Con
 - `GET /api/auth/me` returns `{ user }` (null when signed out); `POST /api/auth/logout` ends the session and returns the broker logout URL to visit.
 - Users are keyed on the broker's `sub` (`github:<id>` or `google:<sub>`), so the same person signing in through both providers is two accounts.
 
-Sign-in only completes once `rebloomify` is registered in the lgtm.page app registry (`shared/apps.ts` in the lgtm repo) with the site's canonical URL. The broker allows redirects to that one origin plus `http://localhost`, so production sign-in must happen on the canonical domain. Until then, `POST /api/dev/login` (dev server only) signs in a fixture user.
+`rebloomify` is registered in the lgtm.page app registry (`shared/apps.ts` in the lgtm repo) with `https://rebloomify.com/`. The broker allows redirects to that one origin plus `http://localhost`, so production sign-in must happen on the canonical domain; local development can sign in through the real broker too. `POST /api/dev/login` (dev server only) signs in a fixture user without it.
 
 ## Setup
 
@@ -49,18 +49,30 @@ curl -X POST http://localhost:5173/api/dev/sync   # ~8 requests to the xBloom hu
 
 `/api/dev/*` routes exist only in the dev server, never in a production build.
 
-The dev server runs at http://localhost:5173 with the Worker, a local D1 database and a local R2 bucket (state lives in `apps/web/.cloudflare`). No Cloudflare account is needed for local development.
+The dev server runs at http://localhost:5173 with the Worker and a local D1 database (state lives in `apps/web/.cloudflare`). No Cloudflare account is needed for local development.
 
 ### Deploying
 
-Not set up yet. Before the first deploy, create the D1 database and R2 bucket and replace the placeholder D1 `id` in `apps/web/cloudflare.config.ts`:
+Production is https://rebloomify.com (canonical). `www.rebloomify.com`, `rebloomify.app` and `www.rebloomify.app` are attached to the same Worker, which redirects them to the canonical host; sign-in only works there. Custom domains and their DNS records are declared in `apps/web/cloudflare.config.ts` and created by the deploy.
 
 ```sh
 cd apps/web
-pnpm cf d1 create --help   # then create the `rebloomify` database
-pnpm cf r2 --help          # then create the `rebloomify-media` bucket
-pnpm run deploy
+pnpm cf auth login          # once per machine
+pnpm db:migrate:remote      # apply new D1 migrations to production
+pnpm run deploy             # build and deploy the Worker
 ```
+
+Deploys are manual for now; CI only validates.
+
+The catalogue syncs daily at 04:17 UTC. To run it immediately:
+
+```sh
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://rebloomify.com/api/admin/sync
+```
+
+`ADMIN_TOKEN` is a Worker secret (`pnpm cf workers secrets update ADMIN_TOKEN --worker rebloomify --type secret_text --text …`). `/api/admin/*` returns 404 when it is not set. For local development, put `ADMIN_TOKEN=…` in `apps/web/.dev.vars` (git-ignored).
+
+There is no R2 bucket yet. Photos and brew telemetry will need one, and R2 must first be enabled on the Cloudflare account.
 
 ## Scripts
 

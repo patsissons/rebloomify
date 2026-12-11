@@ -1,6 +1,7 @@
-// Apply D1 migrations to the local development database.
-// `cf d1 migrations apply --local` talks to the running dev server, so
-// `pnpm dev` must be running first.
+// Apply D1 migrations: `--local` targets the local development database,
+// no flag targets production.
+// The local form talks to the running dev server, so `pnpm dev` must be
+// running first. The production form needs `cf auth login`.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
