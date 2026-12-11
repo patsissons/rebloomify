@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  approximateCount,
   catalogQuerySchema,
   originTag,
   parseTagList,
@@ -71,6 +72,13 @@ describe('parseTagList', () => {
 
     expect(query.tags).toEqual(['Kenya'])
     expect(query.notTags).toEqual(['Honey', 'Dark'])
+  })
+})
+
+describe('approximateCount', () => {
+  it('marks a count as approximate, with thousands separators', () => {
+    expect(approximateCount(5123)).toBe('~5,123')
+    expect(approximateCount(0)).toBe('~0')
   })
 })
 

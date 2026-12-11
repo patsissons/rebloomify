@@ -110,15 +110,23 @@ test('favourites are remembered and listed', async ({ page }) => {
 
   await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
+  const count = card.getByTestId('favourite-count')
+  const before = Number(await count.textContent())
   await card.getByRole('button', { name: 'Add to favourites' }).click()
   await expect(
     card.getByRole('button', { name: 'Remove from favourites' }),
   ).toHaveAttribute('aria-pressed', 'true')
+  await expect(count).toHaveText(String(before + 1))
+  // The hub's like count is shown separately, as approximate.
+  await expect(card.getByTestId('source-likes')).toHaveText(
+    ' · ~420 likes there',
+  )
 
   await page.reload()
   await expect(
     card.getByRole('button', { name: 'Remove from favourites' }),
   ).toBeVisible()
+  await expect(count).toHaveText(String(before + 1))
 
   await page.goto('/me')
   await expect(

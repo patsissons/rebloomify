@@ -3,6 +3,7 @@ import { Heart } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
+  approximateCount,
   INGEST_FAILURE_MESSAGES,
   originTag,
   regionLabel,
@@ -106,6 +107,13 @@ export function RecipeCard({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const favourite = favourites.has(entry.id)
+  // The count came with the page; adjust it for this visitor's own change
+  // since then (their favourite may or may not already be included).
+  const [initiallyFavourite] = useState(favourite)
+  const favouriteCount = Math.max(
+    0,
+    entry.favourites + Number(favourite) - Number(initiallyFavourite),
+  )
 
   // Both actions need an account: signed-out visitors go to sign-in and
   // come back to the same page.
@@ -221,18 +229,21 @@ export function RecipeCard({
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
-            size="icon"
+            size="sm"
             disabled={busy}
             aria-pressed={favourite}
             aria-label={
               favourite ? 'Remove from favourites' : 'Add to favourites'
             }
+            title={`${favouriteCount} on ReBloomify`}
+            className="gap-1.5 px-2 tabular-nums"
             onClick={onFavourite}
           >
             <Heart
               aria-hidden="true"
               className={favourite ? 'fill-rose-500 text-rose-500' : undefined}
             />
+            <span data-testid="favourite-count">{favouriteCount}</span>
           </Button>
           <Button variant="outline" size="sm" disabled={busy} onClick={onRemix}>
             Remix
@@ -243,14 +254,25 @@ export function RecipeCard({
             </a>
           </Button>
         </div>
-        <a
-          href={entry.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-muted-foreground text-xs underline-offset-4 hover:underline"
-        >
-          via {entry.sourceName}
-        </a>
+        <p className="text-muted-foreground text-xs">
+          <a
+            href={entry.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline-offset-4 hover:underline"
+          >
+            via {entry.sourceName}
+          </a>
+          {entry.likes > 0 && (
+            <span
+              data-testid="source-likes"
+              title={`Likes on ${entry.sourceName} as of ${new Date(entry.syncedAt).toLocaleDateString()}. Not live, and separate from ReBloomify favourites.`}
+            >
+              {' · '}
+              {approximateCount(entry.likes)} likes there
+            </span>
+          )}
+        </p>
       </CardFooter>
     </Card>
   )

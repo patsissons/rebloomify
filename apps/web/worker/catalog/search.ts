@@ -31,6 +31,8 @@ export interface EntryRow {
   processes: string
   flavors: string
   likes: number
+  last_seen_at: number
+  favourite_count: number
   share_url: string
   source_url: string
 }
@@ -54,6 +56,8 @@ export function toEntry(row: EntryRow): CatalogEntry {
     processes: JSON.parse(row.processes) as string[],
     flavors: JSON.parse(row.flavors) as string[],
     likes: row.likes,
+    syncedAt: row.last_seen_at * 1000,
+    favourites: row.favourite_count,
     shareUrl: row.share_url,
     sourceUrl: row.source_url,
   }
@@ -88,6 +92,10 @@ export function tagCondition(tag: string): {
   }
   return { sql: HAS_PLAIN_TAG, params: TAG_COLUMNS.map(() => tag) }
 }
+
+/** ReBloomify's own favourite count for an entry, as a select column. */
+const FAVOURITE_COUNT = `(SELECT count(*) FROM favourites fc
+  WHERE fc.catalog_entry_id = e.id) AS favourite_count`
 
 export async function searchCatalog(
   db: D1Database,
@@ -144,7 +152,8 @@ export async function searchCatalog(
   const [rows, count] = await db.batch<EntryRow | { total: number }>([
     db
       .prepare(
-        `SELECT e.*, s.name AS source_name FROM ${from} ${whereSql}
+        `SELECT e.*, s.name AS source_name, ${FAVOURITE_COUNT}
+         FROM ${from} ${whereSql}
          ${orderSql} LIMIT ? OFFSET ?`,
       )
       .bind(...params, CATALOG_PAGE_SIZE, offset),
@@ -262,7 +271,7 @@ export async function listFavouriteEntries(
 ): Promise<CatalogEntry[]> {
   const { results } = await db
     .prepare(
-      `SELECT e.*, s.name AS source_name
+      `SELECT e.*, s.name AS source_name, ${FAVOURITE_COUNT}
        FROM favourites f
        JOIN catalog_entries e ON e.id = f.catalog_entry_id
        JOIN sources s ON s.id = e.source_id

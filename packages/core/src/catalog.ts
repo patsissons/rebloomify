@@ -26,7 +26,15 @@ export const catalogEntrySchema = z.object({
   varietals: z.array(z.string()),
   processes: z.array(z.string()),
   flavors: z.array(z.string()),
+  /**
+   * Likes on the source site (xBloom's hub) as of the last sync. Shown as
+   * approximate: it is a snapshot of someone else's counter.
+   */
   likes: z.number().int(),
+  /** When `likes` was last refreshed, ms since the epoch. */
+  syncedAt: z.number(),
+  /** How many ReBloomify users have favourited this recipe. */
+  favourites: z.number().int(),
   shareUrl: z.string(),
   sourceUrl: z.string(),
 })
@@ -151,6 +159,11 @@ export function regionFromTag(tag: string): string | null {
   return tag.toLowerCase().startsWith(ORIGIN_TAG_PREFIX)
     ? tag.slice(ORIGIN_TAG_PREFIX.length).trim() || null
     : null
+}
+
+/** `~5,123`: a count that is a snapshot, not live. */
+export function approximateCount(count: number): string {
+  return `~${count.toLocaleString('en-US')}`
 }
 
 export const AUTHOR_LABELS = {

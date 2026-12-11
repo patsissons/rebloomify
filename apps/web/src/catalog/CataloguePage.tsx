@@ -155,7 +155,7 @@ export function CataloguePage() {
             name="Sort"
             value={params.sort}
             options={[
-              { value: 'popular', label: 'Most liked' },
+              { value: 'popular', label: 'Most liked on xBloom' },
               { value: 'title', label: 'Title A–Z' },
             ]}
             onChange={set('sort')}

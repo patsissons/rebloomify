@@ -21,7 +21,9 @@ const entry: CatalogEntry = {
   varietals: ['Heirloom'],
   processes: ['Natural'],
   flavors: ['Blueberry', 'Jasmine'],
-  likes: 42,
+  likes: 5123,
+  syncedAt: Date.UTC(2026, 11, 1),
+  favourites: 3,
   shareUrl: 'https://share-h5.xbloom.com/?id=abc',
   sourceUrl: 'https://collective.xbloom.com/recipe/1',
 }
@@ -113,6 +115,11 @@ describe('App', () => {
       within(card).getByRole('link', { name: 'via xBloom Recipe Hub' }),
     ).toHaveAttribute('href', entry.sourceUrl)
     expect(screen.getByRole('status')).toHaveTextContent('1 recipe')
+    // Source likes are a snapshot (approximate); ReBloomify's count is its own.
+    expect(within(card).getByTestId('source-likes')).toHaveTextContent(
+      '~5,123 likes there',
+    )
+    expect(within(card).getByTestId('favourite-count')).toHaveTextContent('3')
   })
 
   it('sends search text and filters to the API and mirrors them in the URL', async () => {
