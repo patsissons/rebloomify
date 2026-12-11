@@ -1,0 +1,101 @@
+import { z } from 'zod'
+import { cupTypeSchema, machineSchema } from './recipe'
+
+export const recipeTypeSchema = z.enum(['coffee', 'tea'])
+export type RecipeType = z.infer<typeof recipeTypeSchema>
+
+/**
+ * A catalogue entry: link-out metadata for a recipe published elsewhere.
+ * It never carries brew parameters; `shareUrl` opens the recipe at its source.
+ */
+export const catalogEntrySchema = z.object({
+  id: z.number().int(),
+  sourceId: z.string(),
+  sourceName: z.string(),
+  title: z.string(),
+  author: z.string(),
+  official: z.boolean(),
+  recipeType: recipeTypeSchema,
+  machine: machineSchema.nullable(),
+  cupType: cupTypeSchema.nullable(),
+  kind: z.string().nullable(),
+  roast: z.number().int().nullable(),
+  origins: z.array(z.string()),
+  varietals: z.array(z.string()),
+  processes: z.array(z.string()),
+  flavors: z.array(z.string()),
+  likes: z.number().int(),
+  shareUrl: z.string(),
+  sourceUrl: z.string(),
+})
+export type CatalogEntry = z.infer<typeof catalogEntrySchema>
+
+export const catalogSortSchema = z.enum(['relevance', 'popular', 'title'])
+export type CatalogSort = z.infer<typeof catalogSortSchema>
+
+export const CATALOG_PAGE_SIZE = 24
+
+/** Query-string parameters accepted by `GET /api/catalog`. */
+export const catalogQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  machine: machineSchema.optional(),
+  cupType: cupTypeSchema.optional(),
+  roast: z.coerce.number().int().min(1).max(5).optional(),
+  process: z.string().trim().min(1).max(60).optional(),
+  type: recipeTypeSchema.optional(),
+  sort: catalogSortSchema.optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+})
+export type CatalogQuery = z.infer<typeof catalogQuerySchema>
+
+export const catalogPageSchema = z.object({
+  items: z.array(catalogEntrySchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+})
+export type CatalogPage = z.infer<typeof catalogPageSchema>
+
+const facetSchema = z.array(z.object({ value: z.string(), count: z.number() }))
+
+export const catalogFacetsSchema = z.object({
+  total: z.number().int(),
+  machines: facetSchema,
+  cupTypes: facetSchema,
+  roasts: facetSchema,
+  processes: facetSchema,
+})
+export type CatalogFacets = z.infer<typeof catalogFacetsSchema>
+
+export const ROAST_LABELS: Record<number, string> = {
+  1: 'Light',
+  2: 'Medium-light',
+  3: 'Medium',
+  4: 'Medium-dark',
+  5: 'Dark',
+}
+
+export const MACHINE_LABELS = {
+  studio: 'Studio',
+  original: 'Original',
+} as const
+
+export const CUP_TYPE_LABELS = {
+  xpod: 'xPod',
+  omni: 'Omni dripper',
+  other: 'Other dripper',
+  tea: 'Tea brewer',
+} as const
+
+/**
+ * Turn free-text user input into an FTS5 MATCH expression: every word must
+ * match as a prefix. Returns null when there is nothing searchable.
+ */
+export function toFtsQuery(input: string): string | null {
+  const words = input
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 0)
+    .slice(0, 8)
+  if (words.length === 0) return null
+  return words.map((word) => `"${word}"*`).join(' ')
+}
