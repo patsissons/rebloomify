@@ -1,0 +1,155 @@
+import {
+  CATALOG_PAGE_SIZE,
+  toFtsQuery,
+  type CatalogEntry,
+  type CatalogFacets,
+  type CatalogPage,
+  type CatalogQuery,
+} from '@rebloomify/core'
+
+interface EntryRow {
+  id: number
+  source_id: string
+  source_name: string
+  title: string
+  author: string
+  official: number
+  recipe_type: CatalogEntry['recipeType']
+  machine: CatalogEntry['machine']
+  cup_type: CatalogEntry['cupType']
+  kind: string | null
+  roast: number | null
+  origins: string
+  varietals: string
+  processes: string
+  flavors: string
+  likes: number
+  share_url: string
+  source_url: string
+}
+
+function toEntry(row: EntryRow): CatalogEntry {
+  return {
+    id: row.id,
+    sourceId: row.source_id,
+    sourceName: row.source_name,
+    title: row.title,
+    author: row.author,
+    official: row.official === 1,
+    recipeType: row.recipe_type,
+    machine: row.machine,
+    cupType: row.cup_type,
+    kind: row.kind,
+    roast: row.roast,
+    origins: JSON.parse(row.origins) as string[],
+    varietals: JSON.parse(row.varietals) as string[],
+    processes: JSON.parse(row.processes) as string[],
+    flavors: JSON.parse(row.flavors) as string[],
+    likes: row.likes,
+    shareUrl: row.share_url,
+    sourceUrl: row.source_url,
+  }
+}
+
+export async function searchCatalog(
+  db: D1Database,
+  query: CatalogQuery,
+): Promise<CatalogPage> {
+  const where: string[] = []
+  const params: (string | number)[] = []
+  const fts = query.q ? toFtsQuery(query.q) : null
+
+  let from = 'catalog_entries e JOIN sources s ON s.id = e.source_id'
+  if (fts) {
+    from += ' JOIN catalog_fts f ON f.rowid = e.id'
+    where.push('catalog_fts MATCH ?')
+    params.push(fts)
+  }
+  if (query.machine) {
+    where.push('e.machine = ?')
+    params.push(query.machine)
+  }
+  if (query.cupType) {
+    where.push('e.cup_type = ?')
+    params.push(query.cupType)
+  }
+  if (query.roast) {
+    where.push('e.roast = ?')
+    params.push(query.roast)
+  }
+  if (query.type) {
+    where.push('e.recipe_type = ?')
+    params.push(query.type)
+  }
+  if (query.process) {
+    where.push(
+      'EXISTS (SELECT 1 FROM json_each(e.processes) WHERE value = ? COLLATE NOCASE)',
+    )
+    params.push(query.process)
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+
+  const sort = query.sort ?? (fts ? 'relevance' : 'popular')
+  const orderSql =
+    sort === 'relevance' && fts
+      ? 'ORDER BY f.rank, e.likes DESC'
+      : sort === 'title'
+        ? 'ORDER BY e.title COLLATE NOCASE, e.id'
+        : 'ORDER BY e.likes DESC, e.id'
+
+  const offset = (query.page - 1) * CATALOG_PAGE_SIZE
+  const [rows, count] = await db.batch<EntryRow | { total: number }>([
+    db
+      .prepare(
+        `SELECT e.*, s.name AS source_name FROM ${from} ${whereSql}
+         ${orderSql} LIMIT ? OFFSET ?`,
+      )
+      .bind(...params, CATALOG_PAGE_SIZE, offset),
+    db
+      .prepare(`SELECT count(*) AS total FROM ${from} ${whereSql}`)
+      .bind(...params),
+  ])
+
+  return {
+    items: ((rows?.results ?? []) as EntryRow[]).map(toEntry),
+    total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
+    page: query.page,
+    pageSize: CATALOG_PAGE_SIZE,
+  }
+}
+
+type FacetRow = { value: string | number; count: number }
+
+export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
+  const group = (column: string) =>
+    db.prepare(
+      `SELECT ${column} AS value, count(*) AS count FROM catalog_entries
+       WHERE ${column} IS NOT NULL GROUP BY ${column} ORDER BY count DESC`,
+    )
+  const [total, machines, cupTypes, roasts, processes] = await db.batch<
+    FacetRow | { total: number }
+  >([
+    db.prepare('SELECT count(*) AS total FROM catalog_entries'),
+    group('machine'),
+    group('cup_type'),
+    group('roast'),
+    db.prepare(
+      `SELECT j.value AS value, count(*) AS count
+       FROM catalog_entries e, json_each(e.processes) j
+       GROUP BY j.value COLLATE NOCASE ORDER BY count DESC LIMIT 30`,
+    ),
+  ])
+  const facet = (result: D1Result<FacetRow | { total: number }> | undefined) =>
+    ((result?.results ?? []) as FacetRow[]).map((row) => ({
+      value: String(row.value),
+      count: row.count,
+    }))
+
+  return {
+    total: (total?.results[0] as { total: number } | undefined)?.total ?? 0,
+    machines: facet(machines),
+    cupTypes: facet(cupTypes),
+    roasts: facet(roasts).sort((a, b) => a.value.localeCompare(b.value)),
+    processes: facet(processes),
+  }
+}

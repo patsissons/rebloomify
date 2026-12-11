@@ -1,7 +1,47 @@
 import { Hono } from 'hono'
+import { catalogQuerySchema } from '@rebloomify/core'
+import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
+import { catalogFacets, searchCatalog } from './catalog/search'
+import { syncHubCatalog, upsertCatalogEntries } from './catalog/sync'
 
 const app = new Hono<{ Bindings: Env }>().basePath('/api')
 
 app.get('/health', (c) => c.json({ ok: true, service: 'rebloomify' }))
 
-export default app
+app.get('/catalog', async (c) => {
+  const query = catalogQuerySchema.safeParse(c.req.query())
+  if (!query.success) {
+    return c.json({ error: 'Invalid catalogue query' }, 400)
+  }
+  c.header('Cache-Control', 'public, max-age=60')
+  return c.json(await searchCatalog(c.env.DB, query.data))
+})
+
+app.get('/catalog/facets', async (c) => {
+  c.header('Cache-Control', 'public, max-age=300')
+  return c.json(await catalogFacets(c.env.DB))
+})
+
+if (import.meta.env.DEV) {
+  // Local development and e2e only: load hub-shaped items without calling
+  // xBloom. Goes through the same mapper and upsert as the real sync.
+  app.post('/dev/seed', async (c) => {
+    const items = await c.req.json<unknown[]>()
+    const entries = items.flatMap((item) => mapHubItem(item, 'coffee') ?? [])
+    await upsertCatalogEntries(c.env.DB, HUB_SOURCE_ID, entries)
+    return c.json({ stored: entries.length })
+  })
+
+  // Local development only: run the real hub sync on demand.
+  app.post('/dev/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))
+}
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller, env) {
+    const result = await syncHubCatalog(env.DB)
+    console.log('catalogue sync', JSON.stringify(result))
+  },
+} satisfies ExportedHandler<Env>
+
+export { app }
