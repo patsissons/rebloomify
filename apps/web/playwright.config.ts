@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 // Must match server.port in vite.config.ts
-const port = 4317
+const port = 5173
 
 export default defineConfig({
   testDir: './e2e',

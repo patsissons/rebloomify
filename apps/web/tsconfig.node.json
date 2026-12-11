@@ -5,6 +5,7 @@
     "types": ["node"]
   },
   "include": [
+    "cloudflare.config.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",

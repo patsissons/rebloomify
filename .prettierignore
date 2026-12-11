@@ -1,6 +1,6 @@
 pnpm-lock.yaml
 dist
 .wrangler
-worker-configuration.d.ts
+.cloudflare
 playwright-report
 test-results

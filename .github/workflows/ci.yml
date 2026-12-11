@@ -8,8 +8,6 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    env:
-      WRANGLER_HIDE_BANNER: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

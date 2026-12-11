@@ -6,8 +6,8 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), cloudflare()],
-  // Fixed, uncommon port so e2e never attaches to another project's dev server.
-  server: { port: 4317, strictPort: true },
+  // strictPort: fail instead of drifting to another port, so e2e and docs stay accurate.
+  server: { port: 5173, strictPort: true },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
