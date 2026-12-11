@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   branchDetailSchema,
+  aiConnectionSchema,
   branchSummarySchema,
   favouriteIterationSchema,
   hubConnectionSchema,
@@ -9,6 +10,7 @@ import {
   catalogEntrySchema,
   ingestFailureSchema,
   iterationSchema,
+  labelScanSchema,
   recipePreviewSchema,
   recipeSchema,
   catalogFacetsSchema,
@@ -26,6 +28,7 @@ import {
   type HubCriteria,
   type HubShare,
   type IngestFailure,
+  type LabelScan,
   type Iteration,
   type Recipe,
   type RecipePreview,
@@ -329,6 +332,38 @@ export async function shareIterationOnHub(
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.reason === 'not-connected' || error.reason === 'not-linked') {
+        return { ok: false, reason: error.reason }
+      }
+    }
+    return { ok: false, reason: 'failed' }
+  }
+}
+
+/** Whether an AI account is connected; null when AI is not available here. */
+export async function fetchAiConnection(
+  signal?: AbortSignal,
+): Promise<boolean | null> {
+  const response = await fetch('/api/ai/connection', { signal })
+  if (!response.ok) return null
+  return aiConnectionSchema.parse(await response.json()).connected
+}
+
+export async function disconnectAi(): Promise<void> {
+  await send('DELETE', '/api/ai/connect')
+}
+
+export type LabelScanOutcome =
+  | { ok: true; scan: LabelScan }
+  | { ok: false; reason: 'not-connected' | 'no-credit' | 'failed' }
+
+/** Read a coffee bag photo (a data URL) with the user's own AI account. */
+export async function scanBagLabel(image: string): Promise<LabelScanOutcome> {
+  try {
+    const body = await send('POST', '/api/ai/scan-label', { image })
+    return { ok: true, scan: labelScanSchema.parse(body) }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.reason === 'not-connected' || error.reason === 'no-credit') {
         return { ok: false, reason: error.reason }
       }
     }

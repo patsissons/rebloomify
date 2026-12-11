@@ -62,6 +62,7 @@ const ITERATION_COLUMNS = `i.*,
 interface BranchRow {
   id: string
   title: string
+  description: string
   owner_id: string | null
   owner_name: string | null
   catalog_entry_id: number | null
@@ -72,7 +73,7 @@ interface BranchRow {
 }
 
 const BRANCH_SUMMARY = `
-  SELECT b.id, b.title, b.owner_id, u.name AS owner_name,
+  SELECT b.id, b.title, b.description, b.owner_id, u.name AS owner_name,
     b.catalog_entry_id, b.source_url, b.coffee, b.updated_at,
     (SELECT count(*) FROM iterations i WHERE i.branch_id = b.id)
       AS iteration_count
@@ -81,6 +82,7 @@ const BRANCH_SUMMARY = `
 const toSummary = (row: BranchRow): BranchSummary => ({
   id: row.id,
   title: row.title,
+  description: row.description,
   ownerId: row.owner_id,
   ownerName: row.owner_name,
   catalogEntryId: row.catalog_entry_id,
@@ -481,10 +483,18 @@ export async function createBranch(
     db
       .prepare(
         `INSERT INTO branches (id, owner_id, forked_from_iteration_id, title,
-           coffee, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)`,
+           coffee, created_at, updated_at, description)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)`,
       )
-      .bind(branchId, user.id, fromIterationId, input.title, coffee, now),
+      .bind(
+        branchId,
+        user.id,
+        fromIterationId,
+        input.title,
+        coffee,
+        now,
+        input.description ?? '',
+      ),
     db
       .prepare(
         `INSERT INTO iterations (id, branch_id, parent_id, author_id,
@@ -522,20 +532,29 @@ export async function updateBranch(
   input: UpdateBranch,
 ): Promise<'ok' | 'not-found' | 'forbidden'> {
   const branch = await db
-    .prepare('SELECT owner_id, title, coffee FROM branches WHERE id = ?1')
+    .prepare(
+      'SELECT owner_id, title, description, coffee FROM branches WHERE id = ?1',
+    )
     .bind(branchId)
-    .first<{ owner_id: string | null; title: string; coffee: string }>()
+    .first<{
+      owner_id: string | null
+      title: string
+      description: string
+      coffee: string
+    }>()
   if (!branch) return 'not-found'
   if (branch.owner_id !== user.id) return 'forbidden'
   await db
     .prepare(
-      'UPDATE branches SET title = ?2, coffee = ?3, updated_at = ?4 WHERE id = ?1',
+      `UPDATE branches SET title = ?2, coffee = ?3, updated_at = ?4,
+         description = ?5 WHERE id = ?1`,
     )
     .bind(
       branchId,
       input.title ?? branch.title,
       mergeCoffee(branch.coffee, input.coffee),
       Date.now(),
+      input.description ?? branch.description,
     )
     .run()
   return 'ok'

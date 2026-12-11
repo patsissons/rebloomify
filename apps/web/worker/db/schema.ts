@@ -152,6 +152,7 @@ export const branches = sqliteTable(
     sourceUrl: text('source_url'),
     forkedFromIterationId: text('forked_from_iteration_id'),
     title: text('title').notNull(),
+    description: text('description').notNull().default(''),
     coffee: text('coffee', { mode: 'json' }).notNull(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
@@ -239,6 +240,21 @@ export const iterationFavourites = sqliteTable(
     index('iteration_favourites_iteration').on(table.iterationId),
   ],
 )
+
+/**
+ * A user's own AI provider key (OpenRouter), obtained when they connect
+ * their account. Stored encrypted and used only for requests that user
+ * makes; ReBloomify does not pay for or share AI usage.
+ */
+export const aiKeys = sqliteTable('ai_keys', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** AES-GCM ciphertext and its nonce, both base64. */
+  keyCipher: text('key_cipher').notNull(),
+  keyNonce: text('key_nonce').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+})
 
 export type CatalogEntryRow = typeof catalogEntries.$inferSelect
 export type NewCatalogEntryRow = typeof catalogEntries.$inferInsert

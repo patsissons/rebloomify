@@ -33,12 +33,17 @@ export const coffeeDetailsSchema = z.object({
   roasterRegion: detail,
   /** Growing region, free text (e.g. "Guji, Ethiopia"). */
   origin: detail,
+  process: detail.default(null),
+  varietal: detail.default(null),
 })
 export type CoffeeDetails = z.infer<typeof coffeeDetailsSchema>
+
+const descriptionSchema = z.string().trim().max(1000)
 
 /** Body of `PATCH /api/branches/:id`. */
 export const updateBranchSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
+  description: descriptionSchema.optional(),
   coffee: coffeeDetailsSchema.optional(),
 })
 export type UpdateBranch = z.infer<typeof updateBranchSchema>
@@ -69,6 +74,8 @@ export type Iteration = z.infer<typeof iterationSchema>
 export const branchSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
+  /** What the recipe is and how it tastes, in the owner's words. */
+  description: z.string().default(''),
   /** Null for an upstream branch: a recipe as published at its source. */
   ownerId: z.string().nullable(),
   ownerName: z.string().nullable(),
@@ -114,6 +121,7 @@ export const createBranchSchema = z
     message: messageSchema,
     /** Coffee details to set on the new branch, over those it inherits. */
     coffee: coffeeDetailsSchema.optional(),
+    description: descriptionSchema.default(''),
   })
   .refine(
     (body) =>

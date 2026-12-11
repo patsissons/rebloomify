@@ -1,0 +1,1 @@
+ALTER TABLE `branches` ADD `description` text DEFAULT '' NOT NULL;

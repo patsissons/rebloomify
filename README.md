@@ -31,7 +31,7 @@ A branch is a line of recipe iterations for one coffee, and an iteration is an i
 
 - **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand, when a signed-in user saves a remix of a catalogue recipe or favourites it: the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it. Opening a recipe in the remix editor only fetches it for viewing (`GET /api/catalog/:id/recipe`); nothing is stored unless the remix is saved.
 - **User branches** are forked from an iteration on another branch, or written from scratch (**New recipe**, `/new`), in which case they are roots with no origin. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
-- **Coffee details** on a user branch are the owner's to fill in: coffee name, roaster, roaster location ("City, Country") and growing region. They are set when saving a remix and can be changed later (`PATCH /api/branches/:id`). Roaster details exist only on user branches, because the sources do not say who roasted a coffee.
+- **Details** on a user branch are the owner's to fill in: a description, and the coffee's name, roaster, roaster location ("City, Country"), growing region, process and variety. They are set when saving a remix and can be changed later (`PATCH /api/branches/:id`). Roaster details exist only on user branches, because the sources do not say who roasted a coffee.
 - **Favourites come in two kinds.** A catalogue favourite bookmarks a catalogue recipe and stores it. An iteration favourite marks one exact iteration of any branch (the heart on the branch page); it is counted per iteration and listed on the user's page with a link straight to that iteration (`/branches/:id?iteration=:iterationId`).
 - **Community recipes** that name the official xBloom recipe they relate to become a fork of that recipe's upstream branch. Ones that name nothing are roots of their own.
 - The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's official Studio recipes (list data for all of them, full records for a 600-recipe sample). Temperatures below 40 °C and above 95 °C are xBloom's room-temperature and boiling settings, not errors. Undo (rapid edits count as one step) and Reset sit above Save. Values outside them, or pours that do not add up to dose × ratio exactly, are listed in an "xBloom compatibility" note but can still be saved; what the machine does with them is untested.
@@ -55,6 +55,15 @@ ReBloomify never signs in to xBloom. Step 3 can also be done for the user (`apps
 - Bluetooth is unlikely to help with step 1: community tools treat sending a recipe to the machine and syncing recipes to the app account as separate things. To be confirmed on hardware.
 
 Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom share links come back without pours; both show a message instead of opening the editor.
+
+## Bag scanning (AI, bring your own key)
+
+The coffee details on a recipe can be filled in from a photo of the bag (`apps/web/worker/ai`, `apps/web/src/branches/ScanBag.tsx`).
+
+- Each user connects their own OpenRouter account once (OAuth PKCE: `GET /api/ai/connect` then `/api/ai/callback`). OpenRouter hands back an API key billed to that user's credits; ReBloomify pays for no AI usage.
+- The key is stored encrypted under the same Worker secret as hub sessions (`HUB_SESSION_KEY`) and is deleted on disconnect or when OpenRouter rejects it.
+- `POST /api/ai/scan-label` takes a downscaled photo (data URL), sends it to a small vision model (`LABEL_SCAN_MODEL`) and returns coffee name, roaster, roaster location, growing region, process and variety. Fields the bag does not show come back null and are left as they were. The photo is not stored.
+- Tests use a stand-in for OpenRouter (`worker/ai/devAiFetcher.ts`).
 
 ## Sign-in
 

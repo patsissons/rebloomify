@@ -297,9 +297,15 @@ test('write a recipe from scratch, then favourite a specific iteration of it', a
   await page.getByRole('radio', { name: 'xPod' }).click()
   const name = `Scratch ${Date.now()}`
   await page.getByLabel('Recipe name').fill(name)
+  await page
+    .getByLabel('Description (optional)')
+    .fill('Sweet and clean.\nGreat iced.')
   await page.getByLabel('Roaster', { exact: true }).fill('Home Roaster')
   await page.getByLabel('Growing region').fill('Huila, Colombia')
   await page.getByRole('button', { name: 'Save recipe' }).click()
+  await expect(page.getByTestId('description')).toHaveText(
+    'Sweet and clean.\nGreat iced.',
+  )
 
   // It is its own root: no "forked from", one iteration by the author.
   await expect(page.getByRole('heading', { name })).toBeVisible()
@@ -576,4 +582,76 @@ test('opening a recipe in the editor stores nothing until it is saved', async ({
 
   // No branch and no iterations were created for the recipe.
   expect(await stored()).toEqual({ branchId: null, iterations: 0 })
+})
+
+test('fill in the coffee details from a photo of the bag', async ({ page }) => {
+  await page.request.post('/api/dev/login?as=scanner')
+  await page.request.delete('/api/ai/connect')
+
+  // Not connected yet: the form offers to connect, and scanning is refused.
+  await page.goto('/new')
+  await expect(
+    page.getByRole('link', { name: 'Connect OpenRouter' }),
+  ).toHaveAttribute('href', '/api/ai/connect?return_to=%2F%3Fai%3Ddone')
+  const refused = await page.request.post('/api/ai/scan-label', {
+    data: { image: 'data:image/jpeg;base64,AAAA' },
+  })
+  expect(refused.status()).toBe(409)
+
+  // Connect: the start redirects to OpenRouter with a PKCE challenge, and
+  // the callback (answered by the stand-in) stores the key.
+  const start = await page.request.get('/api/ai/connect?return_to=/new', {
+    maxRedirects: 0,
+  })
+  expect(start.status()).toBe(302)
+  const approval = new URL(start.headers()['location']!)
+  expect(approval.origin + approval.pathname).toBe('https://openrouter.ai/auth')
+  expect(approval.searchParams.get('code_challenge_method')).toBe('S256')
+  expect(approval.searchParams.get('callback_url')).toBe(
+    'http://localhost:5173/api/ai/callback',
+  )
+  await page.goto('/api/ai/callback?code=dev-code')
+  await expect(page).toHaveURL(/\/new\?ai=connected$/)
+
+  // Scan: only what the label shows is filled in; the rest is left alone.
+  await page.getByLabel('Variety').fill('Typed by hand')
+  await page
+    .getByLabel('Photo of the coffee bag')
+    .setInputFiles('e2e/fixtures/bag.png')
+  await expect(page.getByRole('status')).toContainText(
+    'Filled in from the photo',
+  )
+  await expect(page.getByLabel('Coffee', { exact: true })).toHaveValue(
+    'La Esperanza Lot 12',
+  )
+  await expect(page.getByLabel('Roaster', { exact: true })).toHaveValue(
+    'Bright Side Roasters',
+  )
+  await expect(page.getByLabel('Roaster location')).toHaveValue(
+    'Leeds, United Kingdom',
+  )
+  await expect(page.getByLabel('Growing region')).toHaveValue('Huila, Colombia')
+  await expect(page.getByLabel('Process')).toHaveValue('Washed')
+  await expect(page.getByLabel('Variety')).toHaveValue('Typed by hand')
+
+  // The scanned details are saved with the recipe.
+  await page.getByLabel('Recipe name').fill(`Scanned ${Date.now()}`)
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+  await expect(page.getByTestId('roaster')).toHaveText(
+    'Roasted by Bright Side Roasters · Leeds, United Kingdom',
+  )
+
+  // A bad image is rejected, and a callback with no pending connect fails.
+  expect(
+    (
+      await page.request.post('/api/ai/scan-label', {
+        data: { image: 'https://example.com/bag.jpg' },
+      })
+    ).status(),
+  ).toBe(400)
+  await page.context().clearCookies({ name: 'rb_ai_connect' })
+  await page.goto('/api/ai/callback?code=dev-code')
+  await expect(page.getByRole('alert')).toContainText(
+    'Connecting OpenRouter did not complete',
+  )
 })

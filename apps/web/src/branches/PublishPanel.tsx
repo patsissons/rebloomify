@@ -65,11 +65,14 @@ export function PublishedLinks({ iteration }: { iteration: Iteration }) {
 export function PublishPanel({
   iteration,
   defaultName,
+  defaultDescription,
   onChanged,
 }: {
   iteration: Iteration
   /** The recipe's name here, offered as its name on the hub. */
   defaultName: string
+  /** The recipe's description here, offered as the hub description. */
+  defaultDescription: string
   /** Called after linking or unlinking, to reload the branch. */
   onChanged: () => void
 }) {
@@ -229,6 +232,7 @@ export function PublishPanel({
               <HubSharePanel
                 iterationId={iteration.id}
                 defaultName={defaultName}
+                defaultDescription={defaultDescription}
               />
             )}
           </li>

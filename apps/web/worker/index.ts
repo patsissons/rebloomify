@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
 import { catalogQuerySchema } from '@rebloomify/core'
+import { devAiFetcher } from './ai/devAiFetcher'
+import { aiRoutes } from './ai/routes'
 import { auth, setSessionCookie } from './auth/routes'
 import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
@@ -47,16 +49,19 @@ app.route('/auth', auth)
 app.route('/', branchRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
 
 /**
- * Development and e2e use a fixed key and a stand-in hub; production needs
- * the HUB_SESSION_KEY secret, and hub sharing is off without it.
+ * The key that encrypts stored third-party credentials (xBloom hub
+ * sessions, AI provider keys). Development and e2e use a fixed key and
+ * stand-in services; production needs the HUB_SESSION_KEY secret, and both
+ * features are off without it.
  */
-const DEV_HUB_SESSION_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+const DEV_SECRET_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+const secretKey = (env: Env) =>
+  import.meta.env.DEV ? DEV_SECRET_KEY : env.HUB_SESSION_KEY
 app.route(
   '/',
-  hubRoutes(import.meta.env.DEV ? devHubFetcher : fetch, (env) =>
-    import.meta.env.DEV ? DEV_HUB_SESSION_KEY : env.HUB_SESSION_KEY,
-  ),
+  hubRoutes(import.meta.env.DEV ? devHubFetcher : fetch, secretKey),
 )
+app.route('/', aiRoutes(import.meta.env.DEV ? devAiFetcher : fetch, secretKey))
 
 /**
  * Operator-only routes, guarded by the ADMIN_TOKEN secret. Hidden (404)

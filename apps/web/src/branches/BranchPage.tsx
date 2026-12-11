@@ -13,6 +13,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { fetchBranch, updateBranch } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { DiffView } from '@/recipes/DiffView'
@@ -115,6 +116,14 @@ function BranchView({
             </a>
           )}
         </p>
+        {branch.description && (
+          <p
+            data-testid="description"
+            className="max-w-prose whitespace-pre-line"
+          >
+            {branch.description}
+          </p>
+        )}
         {(coffee.roaster || coffee.roasterRegion) && (
           <p data-testid="roaster" className="text-sm">
             Roasted by {coffee.roaster ?? 'an unnamed roaster'}
@@ -182,6 +191,7 @@ function BranchView({
                   <PublishPanel
                     iteration={selected}
                     defaultName={branch.title}
+                    defaultDescription={branch.description}
                     onChanged={onChanged}
                   />
                 )}
@@ -257,11 +267,14 @@ function EditDetails({
 }) {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState(branch.title)
+  const [description, setDescription] = useState(branch.description)
   const [coffee, setCoffee] = useState<CoffeeDetails>({
     name: branch.coffee.name,
     roaster: branch.coffee.roaster,
     roasterRegion: branch.coffee.roasterRegion,
     origin: branch.coffee.origin,
+    process: branch.coffee.process,
+    varietal: branch.coffee.varietal,
   })
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -273,7 +286,7 @@ function EditDetails({
           Edit details
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Recipe details</DialogTitle>
           <DialogDescription>
@@ -288,7 +301,7 @@ function EditDetails({
             setBusy(true)
             setFailed(false)
             try {
-              await updateBranch(branch.id, { title, coffee })
+              await updateBranch(branch.id, { title, description, coffee })
               setOpen(false)
               onChanged()
             } catch {
@@ -304,6 +317,14 @@ function EditDetails({
               value={title}
               maxLength={120}
               onChange={(event) => setTitle(event.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Description</span>
+            <Textarea
+              value={description}
+              maxLength={1000}
+              onChange={(event) => setDescription(event.target.value)}
             />
           </label>
           <CoffeeDetailsFields value={coffee} onChange={setCoffee} />

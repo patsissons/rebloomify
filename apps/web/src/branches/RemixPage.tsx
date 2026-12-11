@@ -172,7 +172,10 @@ function RemixEditor({ base }: { base: RemixBase }) {
     roaster: base.coffee.roaster,
     roasterRegion: base.coffee.roasterRegion,
     origin: base.coffee.origin,
+    process: base.coffee.process,
+    varietal: base.coffee.varietal,
   })
+  const [description, setDescription] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -206,6 +209,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
           recipe: valid.data,
           message,
           coffee,
+          description,
         })
       }
       await navigate(`/branches/${branchId}`)
@@ -273,6 +277,19 @@ function RemixEditor({ base }: { base: RemixBase }) {
               <Input
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
+              />
+            </label>
+          )}
+          {!ownBranch && (
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">
+                Description (optional)
+              </span>
+              <Textarea
+                value={description}
+                maxLength={1000}
+                placeholder="What is this recipe, and how does it taste?"
+                onChange={(event) => setDescription(event.target.value)}
               />
             </label>
           )}

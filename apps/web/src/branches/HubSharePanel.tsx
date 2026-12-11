@@ -139,11 +139,13 @@ function Connect({ onConnected }: { onConnected: () => void }) {
 function ShareForm({
   iterationId,
   defaultName,
+  defaultDescription,
   criteria,
   onNeedsReconnect,
 }: {
   iterationId: string
   defaultName: string
+  defaultDescription: string
   criteria: HubCriteria
   onNeedsReconnect: () => void
 }) {
@@ -155,7 +157,7 @@ function ShareForm({
   const [roast, setRoast] = useState('')
   const [flavors, setFlavors] = useState<string[]>([])
   const [flavorFilter, setFlavorFilter] = useState('')
-  const [description, setDescription] = useState('')
+  const [description, setDescription] = useState(defaultDescription)
   const [state, setState] = useState<
     'editing' | 'sending' | 'shared' | 'failed'
   >('editing')
@@ -324,9 +326,11 @@ function ShareForm({
 export function HubSharePanel({
   iterationId,
   defaultName,
+  defaultDescription,
 }: {
   iterationId: string
   defaultName: string
+  defaultDescription: string
 }) {
   const [version, setVersion] = useState(0)
   const reload = () => setVersion((current) => current + 1)
@@ -367,6 +371,7 @@ export function HubSharePanel({
             <ShareForm
               iterationId={iterationId}
               defaultName={defaultName}
+              defaultDescription={defaultDescription}
               criteria={criteria.data}
               onNeedsReconnect={reload}
             />
