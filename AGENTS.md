@@ -10,6 +10,7 @@ After making changes from a prompt and BEFORE committing:
 
 - pnpm workspace: shared logic goes in `packages/core` (pure TypeScript, no DOM or Node APIs, so it can be reused by the Worker, the browser and future mobile apps); the web app and its Worker API live in `apps/web`.
 - Vitest runs with globals off: import `describe`, `it`, `expect` from `vitest`. `apps/web/vitest.setup.ts` registers Testing Library cleanup explicitly; keep it.
-- After changing `apps/web/wrangler.jsonc`, run `pnpm typecheck` (it regenerates `worker-configuration.d.ts`, which is not committed).
-- The dev server uses port 4317 (`apps/web/vite.config.ts`); `apps/web/playwright.config.ts` must match.
+- Cloudflare config is `apps/web/cloudflare.config.ts` (the `cf` CLI, not Wrangler). After changing it, run `pnpm typecheck`, which regenerates the uncommitted binding types in `apps/web/.cloudflare/types`.
+- Linting is oxlint (`.oxlintrc.json`), not ESLint.
+- The dev server uses port 5173 (`apps/web/vite.config.ts`); `apps/web/playwright.config.ts` must match.
 - Recipes from xBloom-run sources are link-out only: store title, coffee, roaster, tags and the link. Full recipe parameters may be fetched and stored only when a user favourites, brews or remixes that recipe.
