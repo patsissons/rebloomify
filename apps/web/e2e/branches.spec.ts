@@ -19,7 +19,7 @@ const GUJI = 'Test Roasters Guji Natural'
 test('remixing and favouriting need an account', async ({ request }) => {
   const id = await entryId(request, GUJI)
 
-  expect((await request.post(`/api/catalog/${id}/remix`)).status()).toBe(401)
+  expect((await request.get(`/api/catalog/${id}/recipe`)).status()).toBe(401)
   expect((await request.put(`/api/catalog/${id}/favourite`)).status()).toBe(401)
   expect((await request.post('/api/branches', { data: {} })).status()).toBe(401)
 })
@@ -205,11 +205,20 @@ test('a community recipe that names an official recipe becomes its fork', async 
   await page.request.post('/api/dev/login')
   const id = await entryId(page.request, 'Home dial-in: Kenya AA')
 
-  const started = await page.request.post(`/api/catalog/${id}/remix`)
-  expect(started.ok()).toBe(true)
-  const { branchId } = await started.json()
+  // Saving a remix is what stores the community recipe; it arrives as a
+  // fork of the official recipe it names.
+  const preview = await (
+    await page.request.get(`/api/catalog/${id}/recipe`)
+  ).json()
+  const saved = await page.request.post('/api/branches', {
+    data: { fromEntryId: id, title: 'Kenya, my way', recipe: preview.recipe },
+  })
+  expect(saved.status()).toBe(201)
+  const mine = await (
+    await page.request.get(`/api/branches/${(await saved.json()).branchId}`)
+  ).json()
   const branch = await (
-    await page.request.get(`/api/branches/${branchId}`)
+    await page.request.get(`/api/branches/${mine.forkedFrom.branchId}`)
   ).json()
 
   expect(branch.ownerId).toBeNull()
@@ -217,11 +226,11 @@ test('a community recipe that names an official recipe becomes its fork', async 
   expect(branch.iterations[0].authorName).toBe('Sam')
   expect(branch.forkedFrom.branchTitle).toBe(GUJI)
 
-  // Asking again reuses the stored recipe rather than creating another.
+  // Remixing it again reuses the stored recipe rather than creating another.
   const again = await (
-    await page.request.post(`/api/catalog/${id}/remix`)
+    await page.request.get(`/api/catalog/${id}/recipe`)
   ).json()
-  expect(again.branchId).toBe(branchId)
+  expect(again.existing.branchId).toBe(branch.id)
 
   await page.goto(`/branches/${branch.forkedFrom.branchId}`)
   await expect(page.getByText('As published on xBloom').first()).toBeVisible()
@@ -248,21 +257,26 @@ test('only the owner can add iterations, and recipes are validated', async ({
   const owner = await browser.newContext()
   await owner.request.post('/api/dev/login?as=owner')
   const id = await entryId(owner.request, GUJI)
-  const { iterationId } = await (
-    await owner.request.post(`/api/catalog/${id}/remix`)
-  ).json()
-  const { iteration } = await (
-    await owner.request.get(`/api/iterations/${iterationId}`)
+  const preview = await (
+    await owner.request.get(`/api/catalog/${id}/recipe`)
   ).json()
   const created = await owner.request.post('/api/branches', {
-    data: {
-      fromIterationId: iterationId,
-      title: 'Owner only',
-      recipe: iteration.recipe,
-    },
+    data: { fromEntryId: id, title: 'Owner only', recipe: preview.recipe },
   })
   expect(created.status()).toBe(201)
   const { branchId } = await created.json()
+  const upstream = (
+    await (await owner.request.get(`/api/branches/${branchId}`)).json()
+  ).forkedFrom as { branchId: string }
+  const iteration = { recipe: preview.recipe, branchId: upstream.branchId }
+  // A body naming both origins, or neither, is rejected.
+  expect(
+    (
+      await owner.request.post('/api/branches', {
+        data: { title: 'x', recipe: preview.recipe },
+      })
+    ).status(),
+  ).toBe(400)
 
   const other = await browser.newContext()
   await other.request.post('/api/dev/login?as=intruder')
@@ -309,4 +323,34 @@ test('only the owner can add iterations, and recipes are validated', async ({
 
   await owner.close()
   await other.close()
+})
+
+test('opening a recipe in the editor stores nothing until it is saved', async ({
+  page,
+}) => {
+  await page.request.post('/api/dev/login')
+  const title = 'Look, do not save'
+  const stored = async () => {
+    const result = await (
+      await page.request.get(`/api/catalog?q=${encodeURIComponent(title)}`)
+    ).json()
+    const { branchId, iterations } = result.items[0]
+    return { branchId, iterations }
+  }
+
+  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  await page.getByRole('button', { name: 'Remix' }).click()
+  await expect(
+    page.getByRole('heading', { name: `Remix: ${title}` }),
+  ).toBeVisible()
+  await expect(page.getByText('as published on xBloom')).toBeVisible()
+  // Edit something, then walk away without saving.
+  await page.getByLabel('Grind', { exact: true }).fill('40')
+  await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
+    'Grind55 → 40',
+  )
+  await page.goto('/')
+
+  // No branch and no iterations were created for the recipe.
+  expect(await stored()).toEqual({ branchId: null, iterations: 0 })
 })

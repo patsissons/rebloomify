@@ -3,7 +3,7 @@ import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
 import { BranchPage } from './branches/BranchPage'
 import { MePage } from './branches/MePage'
-import { RemixPage } from './branches/RemixPage'
+import { RemixEntryPage, RemixPage } from './branches/RemixPage'
 import { CataloguePage } from './catalog/CataloguePage'
 import { SessionProvider } from './session/SessionContext'
 
@@ -62,6 +62,7 @@ function Shell() {
       <main>
         <Routes>
           <Route path="/" element={<CataloguePage />} />
+          <Route path="/remix/entry/:entryId" element={<RemixEntryPage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />
           <Route path="/me" element={<MePage />} />

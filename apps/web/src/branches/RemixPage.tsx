@@ -1,16 +1,36 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { recipeSchema, type Recipe } from '@rebloomify/core'
+import {
+  INGEST_FAILURE_MESSAGES,
+  recipeSchema,
+  type Recipe,
+} from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { addIteration, createBranch, fetchIteration } from '@/lib/api'
+import {
+  addIteration,
+  createBranch,
+  fetchEntryRecipe,
+  fetchIteration,
+} from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeEditor } from '@/recipes/RecipeEditor'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
-/** Edit a copy of an iteration and save it as a new iteration. */
+/** What the editor starts from, whichever way it was opened. */
+interface RemixBase {
+  recipe: Recipe
+  authorName: string
+  title: string
+  /** Where saving forks from. */
+  from: { iterationId: string } | { entryId: number }
+  /** The branch the recipe is on, when it is already stored. */
+  branch: { id: string; ownerId: string | null } | null
+}
+
+/** Edit a copy of a stored iteration and save it as a new iteration. */
 export function RemixPage() {
   const { iterationId = '' } = useParams()
   const base = useLoad(`iteration:${iterationId}`, (signal) =>
@@ -20,42 +40,115 @@ export function RemixPage() {
   if (base.status === 'error') {
     return <p role="alert">That recipe could not be found.</p>
   }
-  // Keyed so a different base recipe starts the editor afresh.
-  return <RemixEditor key={base.data.iteration.id} {...base.data} />
+  const { iteration, branch } = base.data
+  return (
+    // Keyed so a different base recipe starts the editor afresh.
+    <RemixEditor
+      key={iteration.id}
+      base={{
+        recipe: iteration.recipe,
+        authorName: iteration.authorName,
+        title: branch.title,
+        from: { iterationId: iteration.id },
+        branch: { id: branch.id, ownerId: branch.ownerId },
+      }}
+    />
+  )
 }
 
-function RemixEditor({
-  iteration,
-  branch,
-}: Awaited<ReturnType<typeof fetchIteration>>) {
+/**
+ * Remix a catalogue recipe. The recipe is fetched for viewing only; it is
+ * stored on ReBloomify when (and only when) a remix is saved.
+ */
+export function RemixEntryPage() {
+  const { entryId = '' } = useParams()
+  const id = Number(entryId)
+  const loaded = useLoad(`entry-recipe:${entryId}`, (signal) =>
+    fetchEntryRecipe(id, signal),
+  )
+  if (loaded.status === 'loading') return <p>Loading recipe from xBloom…</p>
+  if (loaded.status === 'error' || !loaded.data.ok) {
+    const reason =
+      loaded.status === 'ready' && !loaded.data.ok
+        ? loaded.data.reason
+        : 'unknown'
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">
+          {reason === 'sign-in'
+            ? 'Sign in to remix recipes.'
+            : reason === 'unknown'
+              ? 'This recipe could not be loaded. Please try again.'
+              : INGEST_FAILURE_MESSAGES[reason]}
+        </p>
+        {reason === 'sign-in' ? (
+          <Button asChild>
+            <a href={signInUrl()}>Sign in</a>
+          </Button>
+        ) : (
+          <Link to="/" className="underline">
+            Back to the catalogue
+          </Link>
+        )}
+      </div>
+    )
+  }
+  const { preview } = loaded.data
+  return (
+    <RemixEditor
+      key={`entry:${preview.entryId}`}
+      base={{
+        recipe: preview.recipe,
+        authorName: preview.authorName,
+        title: preview.title,
+        // Fork from the stored copy when there is one; otherwise saving
+        // stores the recipe first.
+        from: preview.existing
+          ? { iterationId: preview.existing.iterationId }
+          : { entryId: preview.entryId },
+        branch: preview.existing
+          ? { id: preview.existing.branchId, ownerId: null }
+          : null,
+      }}
+    />
+  )
+}
+
+function RemixEditor({ base }: { base: RemixBase }) {
   const { user, ready } = useSession()
   const navigate = useNavigate()
-  const [recipe, setRecipe] = useState<Recipe>(iteration.recipe)
+  const [recipe, setRecipe] = useState<Recipe>(base.recipe)
   const [message, setMessage] = useState('')
-  const [title, setTitle] = useState(`${branch.title} (remix)`)
+  const [title, setTitle] = useState(`${base.title} (remix)`)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Saving onto your own branch adds an iteration; anything else starts a
   // new branch forked from the recipe you opened.
-  const ownBranch = user !== null && branch.ownerId === user.id
+  const ownBranch =
+    user !== null && base.branch !== null && base.branch.ownerId === user.id
   const valid = recipeSchema.safeParse(recipe)
-  const unchanged = JSON.stringify(recipe) === JSON.stringify(iteration.recipe)
+  const unchanged = JSON.stringify(recipe) === JSON.stringify(base.recipe)
 
   async function save() {
     if (!valid.success) return
     setSaving(true)
     setError(null)
     try {
-      const branchId = ownBranch
-        ? (await addIteration(branch.id, { recipe: valid.data, message }),
-          branch.id)
-        : await createBranch({
-            fromIterationId: iteration.id,
-            title,
-            recipe: valid.data,
-            message,
-          })
+      let branchId: string
+      if (ownBranch && base.branch) {
+        await addIteration(base.branch.id, { recipe: valid.data, message })
+        branchId = base.branch.id
+      } else {
+        branchId = await createBranch({
+          ...('iterationId' in base.from
+            ? { fromIterationId: base.from.iterationId }
+            : { fromEntryId: base.from.entryId }),
+          title,
+          recipe: valid.data,
+          message,
+        })
+      }
       await navigate(`/branches/${branchId}`)
     } catch {
       setError('Saving failed. Please try again.')
@@ -67,13 +160,21 @@ function RemixEditor({
     <section aria-label="Remix recipe" className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
         <h2 className="text-2xl font-semibold tracking-tight">
-          {ownBranch ? 'New iteration' : 'Remix'}: {branch.title}
+          {ownBranch ? 'New iteration' : 'Remix'}: {base.title}
         </h2>
         <p className="text-muted-foreground text-sm">
-          Starting from {iteration.authorName}’s recipe on{' '}
-          <Link to={`/branches/${branch.id}`} className="underline">
-            {branch.title}
-          </Link>
+          Starting from {base.authorName}’s recipe
+          {base.branch ? (
+            <>
+              {' '}
+              on{' '}
+              <Link to={`/branches/${base.branch.id}`} className="underline">
+                {base.title}
+              </Link>
+            </>
+          ) : (
+            ', as published on xBloom'
+          )}
           .
         </p>
       </header>
@@ -90,7 +191,7 @@ function RemixEditor({
             <h3 className="text-lg font-semibold tracking-tight">
               Your changes
             </h3>
-            <DiffView before={iteration.recipe} after={recipe} />
+            <DiffView before={base.recipe} after={recipe} />
           </div>
           {!ownBranch && (
             <label className="flex flex-col gap-1 text-sm">

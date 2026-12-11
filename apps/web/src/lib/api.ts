@@ -5,6 +5,7 @@ import {
   catalogEntrySchema,
   ingestFailureSchema,
   iterationSchema,
+  recipePreviewSchema,
   recipeSchema,
   catalogFacetsSchema,
   catalogPageSchema,
@@ -18,6 +19,7 @@ import {
   type IngestFailure,
   type Iteration,
   type Recipe,
+  type RecipePreview,
   type CatalogPage,
   type TagSearch,
 } from '@rebloomify/core'
@@ -128,27 +130,26 @@ export async function setFavourite(
   await send(favourite ? 'PUT' : 'DELETE', `/api/catalog/${entryId}/favourite`)
 }
 
-export type RemixStart =
-  | { ok: true; iterationId: string }
+export type EntryRecipe =
+  | { ok: true; preview: RecipePreview }
   | { ok: false; reason: IngestFailure | 'sign-in' | 'unknown' }
 
-/** Load a catalogue recipe's parameters, ready to open in the editor. */
-export async function startRemix(entryId: number): Promise<RemixStart> {
-  try {
-    const body = await send('POST', `/api/catalog/${entryId}/remix`)
-    return {
-      ok: true,
-      iterationId: z.object({ iterationId: z.string() }).parse(body)
-        .iterationId,
-    }
-  } catch (error) {
-    if (error instanceof ApiError) {
-      if (error.status === 401) return { ok: false, reason: 'sign-in' }
-      const reason = ingestFailureSchema.safeParse(error.reason)
-      if (reason.success) return { ok: false, reason: reason.data }
-    }
-    return { ok: false, reason: 'unknown' }
+/**
+ * A catalogue recipe's parameters, to open in the remix editor. Nothing is
+ * stored on ReBloomify until a remix of it is saved.
+ */
+export async function fetchEntryRecipe(
+  entryId: number,
+  signal?: AbortSignal,
+): Promise<EntryRecipe> {
+  const response = await fetch(`/api/catalog/${entryId}/recipe`, { signal })
+  const body: unknown = await response.json().catch(() => null)
+  if (response.ok) {
+    return { ok: true, preview: recipePreviewSchema.parse(body) }
   }
+  if (response.status === 401) return { ok: false, reason: 'sign-in' }
+  const reason = z.object({ error: ingestFailureSchema }).safeParse(body)
+  return { ok: false, reason: reason.success ? reason.data.error : 'unknown' }
 }
 
 export async function fetchBranch(

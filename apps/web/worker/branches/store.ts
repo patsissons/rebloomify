@@ -13,6 +13,7 @@ import {
   type Iteration,
   type Machine,
   type Recipe,
+  type RecipePreview,
 } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
 import { ulid } from '../lib/id'
@@ -203,6 +204,7 @@ async function ingestShare(
 
 interface EntryRef {
   id: number
+  title: string
   author: string
   machine: Machine | null
   share_url: string
@@ -210,7 +212,7 @@ interface EntryRef {
 }
 
 const ENTRY_REF =
-  'SELECT id, author, machine, share_url, source_url FROM catalog_entries'
+  'SELECT id, title, author, machine, share_url, source_url FROM catalog_entries'
 
 async function ingestEntry(
   db: D1Database,
@@ -274,6 +276,62 @@ export async function ensureUpstreamForEntry(
     .first<EntryRef>()
   if (!entry) return { ok: false, reason: 'not-found' }
   return ingestEntry(db, entry, true, fetcher)
+}
+
+export type PreviewResult =
+  { ok: true; preview: RecipePreview } | { ok: false; reason: IngestFailure }
+
+/**
+ * A catalogue recipe's parameters for the remix editor, without storing
+ * anything: the stored copy if there is one, otherwise fetched from xBloom
+ * just for this request. Nothing is kept unless the user saves a remix.
+ */
+export async function previewEntryRecipe(
+  db: D1Database,
+  entryId: number,
+  fetcher: typeof fetch = fetch,
+): Promise<PreviewResult> {
+  const entry = await db
+    .prepare(`${ENTRY_REF} WHERE id = ?1`)
+    .bind(entryId)
+    .first<EntryRef>()
+  if (!entry) return { ok: false, reason: 'not-found' }
+
+  const existing = await upstreamIteration(
+    db,
+    'b.catalog_entry_id = ?1',
+    entry.id,
+  )
+  const stored = existing ? await getIteration(db, existing.iterationId) : null
+  if (existing && stored) {
+    return {
+      ok: true,
+      preview: {
+        entryId: entry.id,
+        title: entry.title,
+        authorName: stored.authorName,
+        recipe: stored.recipe,
+        existing,
+      },
+    }
+  }
+
+  const shareId = parseShareLink(entry.share_url)
+  if (!shareId) return { ok: false, reason: 'malformed' }
+  const raw = await fetchShareRecord(shareId, fetcher)
+  if (raw === null) return { ok: false, reason: 'source-unavailable' }
+  const mapped = mapShareRecord(raw, entry.machine)
+  if (!mapped.ok) return mapped
+  return {
+    ok: true,
+    preview: {
+      entryId: entry.id,
+      title: entry.title,
+      authorName: mapped.shared.author ?? entry.author,
+      recipe: mapped.shared.recipe,
+      existing: null,
+    },
+  }
 }
 
 export async function getIteration(
@@ -367,7 +425,9 @@ export async function listBranchesForUser(
 export async function createBranch(
   db: D1Database,
   user: SessionUser,
-  input: CreateBranch,
+  input: Omit<CreateBranch, 'fromIterationId' | 'fromEntryId'> & {
+    fromIterationId: string
+  },
 ): Promise<{ branchId: string; iterationId: string } | null> {
   const origin = await db
     .prepare(

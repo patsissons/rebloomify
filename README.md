@@ -29,13 +29,13 @@ Sources describe origin as free text in many spellings and languages. `growingRe
 
 A branch is a line of recipe iterations for one coffee, and an iteration is an immutable saved recipe (like a commit).
 
-- **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand: the first time a signed-in user favourites or remixes a catalogue recipe, the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it.
+- **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand, when a signed-in user saves a remix of a catalogue recipe or favourites it: the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it. Opening a recipe in the remix editor only fetches it for viewing (`GET /api/catalog/:id/recipe`); nothing is stored unless the remix is saved.
 - **User branches** are forked from an iteration on another branch. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
 - **Community recipes** that name the official xBloom recipe they relate to become a fork of that recipe's upstream branch. Ones that name nothing are roots of their own.
 - The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials bounded by the Studio's limits, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water balance check that can scale the pours to the dose × ratio target or set the ratio from the pours.
 - The branch page shows the history and a diff between any two iterations, including the one the branch was forked from.
 
-API: `POST /api/catalog/:id/remix`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`. Writes need a session; only a branch's owner can add iterations.
+API: `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`. Writes need a session; only a branch's owner can add iterations.
 
 ### Publishing to xBloom
 

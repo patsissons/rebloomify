@@ -71,5 +71,27 @@
     "flavor": ["Dark Chocolate, Walnut"],
     "likesCount": 55,
     "shareRecipeLink": "https://share-h5.xbloom.com/?id=TESTDDDD%3D%3D"
+  },
+  {
+    "communityRecipeId": 900005,
+    "recipeId": 123460,
+    "recipeName": "Look, do not save",
+    "userName": "Preview Roasters",
+    "official": 1,
+    "model": "Studio",
+    "cupTypeInt": 2,
+    "type": "Single Origin",
+    "roast": 1,
+    "origin": ["Ethiopia"],
+    "varietal": ["Heirloom"],
+    "process": ["Natural"],
+    "flavor": ["Blueberry, Jasmine, Honey"],
+    "likesCount": 7,
+    "dose": 15,
+    "grinderSize": 60,
+    "rpm": 60,
+    "pourCount": 3,
+    "grandWater": 14,
+    "shareRecipeLink": "https://share-h5.xbloom.com/?id=TESTEEEE%3D%3D"
   }
 ]

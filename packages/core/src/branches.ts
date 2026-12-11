@@ -66,13 +66,25 @@ export type BranchDetail = z.infer<typeof branchDetailSchema>
 
 const messageSchema = z.string().trim().max(500).default('')
 
-/** Body of `POST /api/branches`: start a branch by remixing an iteration. */
-export const createBranchSchema = z.object({
-  fromIterationId: z.string().min(1),
-  title: z.string().trim().min(1).max(120),
-  recipe: recipeSchema,
-  message: messageSchema,
-})
+/**
+ * Body of `POST /api/branches`: start a branch by remixing either an
+ * existing iteration or a catalogue recipe. Remixing a catalogue recipe is
+ * what stores that recipe on ReBloomify (as the branch's origin); merely
+ * opening it in the editor stores nothing.
+ */
+export const createBranchSchema = z
+  .object({
+    fromIterationId: z.string().min(1).optional(),
+    fromEntryId: z.number().int().positive().optional(),
+    title: z.string().trim().min(1).max(120),
+    recipe: recipeSchema,
+    message: messageSchema,
+  })
+  .refine(
+    (body) =>
+      (body.fromIterationId === undefined) !== (body.fromEntryId === undefined),
+    { message: 'Give exactly one of fromIterationId and fromEntryId' },
+  )
 export type CreateBranch = z.infer<typeof createBranchSchema>
 
 /** Body of `POST /api/branches/:id/iterations`. */
@@ -81,6 +93,22 @@ export const createIterationSchema = z.object({
   message: messageSchema,
 })
 export type CreateIteration = z.infer<typeof createIterationSchema>
+
+/**
+ * A catalogue recipe's parameters, for opening in the remix editor. Fetched
+ * from the source for this request unless the recipe is already stored.
+ */
+export const recipePreviewSchema = z.object({
+  entryId: z.number(),
+  title: z.string(),
+  authorName: z.string(),
+  recipe: recipeSchema,
+  /** Set when the recipe is already stored on ReBloomify. */
+  existing: z
+    .object({ branchId: z.string(), iterationId: z.string() })
+    .nullable(),
+})
+export type RecipePreview = z.infer<typeof recipePreviewSchema>
 
 /** Body of `POST /api/iterations/:id/publish`. */
 export const publishIterationSchema = z.object({

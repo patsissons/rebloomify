@@ -20,6 +20,7 @@ import {
   getIteration,
   listBranchesForUser,
   listFavouriteIds,
+  previewEntryRecipe,
   publishIteration,
   setFavourite,
   unpublishIteration,
@@ -58,19 +59,19 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
     c.header('Cache-Control', 'no-store')
   })
 
-  /** Load a catalogue recipe's parameters so it can be remixed. */
-  routes.post('/catalog/:id/remix', async (c) => {
+  /**
+   * A catalogue recipe's parameters, to open in the remix editor. Stores
+   * nothing: the recipe is only kept if the user saves a remix of it.
+   */
+  routes.get('/catalog/:id/recipe', async (c) => {
     if (!(await currentUser(c))) return signInRequired(c)
     const id = entryId(c)
     if (!id) return c.json({ error: 'not-found' }, 404)
-    const result = await ensureUpstreamForEntry(c.env.DB, id, shareFetcher)
+    const result = await previewEntryRecipe(c.env.DB, id, shareFetcher)
     if (!result.ok) {
       return c.json({ error: result.reason }, INGEST_STATUS[result.reason])
     }
-    return c.json({
-      branchId: result.branchId,
-      iterationId: result.iterationId,
-    })
+    return c.json(result.preview)
   })
 
   routes.put('/catalog/:id/favourite', async (c) => {
@@ -135,7 +136,31 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
       await c.req.json().catch(() => null),
     )
     if (!body.success) return c.json({ error: 'Invalid recipe' }, 400)
-    const created = await createBranch(c.env.DB, user, body.data)
+    const { fromEntryId, fromIterationId, ...rest } = body.data
+
+    // Saving a remix of a catalogue recipe is the moment that recipe is
+    // stored, as the origin the new branch is forked from.
+    let origin = fromIterationId
+    if (fromEntryId !== undefined) {
+      const upstream = await ensureUpstreamForEntry(
+        c.env.DB,
+        fromEntryId,
+        shareFetcher,
+      )
+      if (!upstream.ok) {
+        return c.json(
+          { error: upstream.reason },
+          INGEST_STATUS[upstream.reason],
+        )
+      }
+      origin = upstream.iterationId
+    }
+    if (!origin) return c.json({ error: 'not-found' }, 404)
+
+    const created = await createBranch(c.env.DB, user, {
+      ...rest,
+      fromIterationId: origin,
+    })
     return created ? c.json(created, 201) : c.json({ error: 'not-found' }, 404)
   })
 

@@ -4,7 +4,6 @@ import { Link, useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
   approximateCount,
-  INGEST_FAILURE_MESSAGES,
   originTag,
   regionLabel,
   roastTag,
@@ -22,7 +21,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { startRemix } from '@/lib/api'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
 interface Chip {
@@ -134,21 +132,11 @@ export function RecipeCard({
     }
   }
 
-  async function onRemix() {
+  // Opening the editor stores nothing; the recipe is fetched for viewing
+  // and only kept if a remix is saved.
+  function onRemix() {
     if (needsSignIn()) return
-    setBusy(true)
-    setProblem(null)
-    const result = await startRemix(entry.id)
-    if (result.ok) {
-      await navigate(`/remix/${result.iterationId}`)
-      return
-    }
-    setBusy(false)
-    setProblem(
-      result.reason === 'sign-in' || result.reason === 'unknown'
-        ? 'This recipe could not be loaded. Please try again.'
-        : INGEST_FAILURE_MESSAGES[result.reason],
-    )
+    void navigate(`/remix/entry/${entry.id}`)
   }
 
   // Normalised regions and the roast are namespaced tags; everything else
