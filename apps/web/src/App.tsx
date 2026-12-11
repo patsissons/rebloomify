@@ -1,6 +1,11 @@
+import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
+import { BranchPage } from './branches/BranchPage'
+import { MePage } from './branches/MePage'
+import { RemixPage } from './branches/RemixPage'
 import { CataloguePage } from './catalog/CataloguePage'
+import { SessionProvider } from './session/SessionContext'
 
 /**
  * The site title: the pour-ring mark and "ReBloomify" with the "Bloom" in a
@@ -12,19 +17,25 @@ function Wordmark() {
       aria-label="ReBloomify"
       className="flex items-center gap-2.5 text-3xl tracking-tight sm:text-4xl"
     >
-      <img src="/favicon.svg" alt="" className="size-9 rounded-lg sm:size-10" />
-      <span aria-hidden="true">
-        <span className="text-muted-foreground font-light">Re</span>
-        <span className="bg-gradient-to-br from-amber-600 to-orange-700 bg-clip-text font-extrabold text-transparent dark:from-amber-300 dark:to-orange-400">
-          Bloom
+      <Link to="/" className="flex items-center gap-2.5">
+        <img
+          src="/favicon.svg"
+          alt=""
+          className="size-9 rounded-lg sm:size-10"
+        />
+        <span aria-hidden="true">
+          <span className="text-muted-foreground font-light">Re</span>
+          <span className="bg-gradient-to-br from-amber-600 to-orange-700 bg-clip-text font-extrabold text-transparent dark:from-amber-300 dark:to-orange-400">
+            Bloom
+          </span>
+          <span className="font-semibold">ify</span>
         </span>
-        <span className="font-semibold">ify</span>
-      </span>
+      </Link>
     </h1>
   )
 }
 
-export function App() {
+function Shell() {
   const signInFailed =
     new URLSearchParams(window.location.search).get('signin') === 'failed'
 
@@ -48,12 +59,28 @@ export function App() {
         </p>
       )}
       <main>
-        <CataloguePage />
+        <Routes>
+          <Route path="/" element={<CataloguePage />} />
+          <Route path="/remix/:iterationId" element={<RemixPage />} />
+          <Route path="/branches/:branchId" element={<BranchPage />} />
+          <Route path="/me" element={<MePage />} />
+          <Route path="*" element={<p>Page not found.</p>} />
+        </Routes>
       </main>
       <footer className="text-muted-foreground mt-auto text-xs">
         ReBloomify is an independent project and is not affiliated with xBloom.
         Recipes belong to their authors and are linked, not copied.
       </footer>
     </div>
+  )
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <SessionProvider>
+        <Shell />
+      </SessionProvider>
+    </BrowserRouter>
   )
 }

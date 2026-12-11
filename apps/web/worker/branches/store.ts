@@ -1,0 +1,482 @@
+import {
+  mapShareRecord,
+  parseShareLink,
+  type BranchDetail,
+  type BranchSummary,
+  type Coffee,
+  type CreateBranch,
+  type CreateIteration,
+  type IngestFailure,
+  type Iteration,
+  type Machine,
+  type Recipe,
+} from '@rebloomify/core'
+import type { SessionUser } from '../auth/sessions'
+import { ulid } from '../lib/id'
+import { fetchShareRecord } from './share'
+
+interface IterationRow {
+  id: string
+  branch_id: string
+  parent_id: string | null
+  author_name: string
+  message: string
+  recipe: string
+  created_at: number
+}
+
+const toIteration = (row: IterationRow): Iteration => ({
+  id: row.id,
+  branchId: row.branch_id,
+  parentId: row.parent_id,
+  authorName: row.author_name,
+  message: row.message,
+  recipe: JSON.parse(row.recipe) as Recipe,
+  createdAt: row.created_at,
+})
+
+interface BranchRow {
+  id: string
+  title: string
+  owner_id: string | null
+  owner_name: string | null
+  catalog_entry_id: number | null
+  source_url: string | null
+  coffee: string
+  iteration_count: number
+  updated_at: number
+}
+
+const BRANCH_SUMMARY = `
+  SELECT b.id, b.title, b.owner_id, u.name AS owner_name,
+    b.catalog_entry_id, b.source_url, b.coffee, b.updated_at,
+    (SELECT count(*) FROM iterations i WHERE i.branch_id = b.id)
+      AS iteration_count
+  FROM branches b LEFT JOIN users u ON u.id = b.owner_id`
+
+const toSummary = (row: BranchRow): BranchSummary => ({
+  id: row.id,
+  title: row.title,
+  ownerId: row.owner_id,
+  ownerName: row.owner_name,
+  catalogEntryId: row.catalog_entry_id,
+  sourceUrl: row.source_url,
+  coffee: JSON.parse(row.coffee) as Coffee,
+  iterationCount: row.iteration_count,
+  updatedAt: row.updated_at,
+})
+
+export type IngestResult =
+  | { ok: true; branchId: string; iterationId: string }
+  | { ok: false; reason: IngestFailure }
+
+/** The single iteration of an upstream branch, if the branch exists. */
+async function upstreamIteration(
+  db: D1Database,
+  where: 'b.catalog_entry_id = ?1' | 'b.source_recipe_id = ?1',
+  value: string | number,
+): Promise<{ branchId: string; iterationId: string } | null> {
+  const row = await db
+    .prepare(
+      `SELECT b.id AS branchId, i.id AS iterationId
+       FROM branches b JOIN iterations i ON i.branch_id = b.id
+       WHERE ${where} AND b.owner_id IS NULL
+       ORDER BY i.id LIMIT 1`,
+    )
+    .bind(value)
+    .first<{ branchId: string; iterationId: string }>()
+  return row ?? null
+}
+
+interface IngestContext {
+  machine?: Machine | null
+  catalogEntryId?: number | null
+  sourceUrl?: string | null
+  fallbackAuthor?: string
+  /** Guards against following "related official recipe" links forever. */
+  followRelated: boolean
+}
+
+/**
+ * Load one recipe from its xBloom share link and store it as an upstream
+ * branch with a single iteration. A community recipe that names the
+ * official recipe it relates to becomes a fork of that recipe's branch;
+ * otherwise it is a root of its own.
+ */
+async function ingestShare(
+  db: D1Database,
+  shareUrl: string,
+  context: IngestContext,
+  fetcher: typeof fetch,
+): Promise<IngestResult> {
+  const shareId = parseShareLink(shareUrl)
+  if (!shareId) return { ok: false, reason: 'malformed' }
+  const raw = await fetchShareRecord(shareId, fetcher)
+  if (raw === null) return { ok: false, reason: 'source-unavailable' }
+  const mapped = mapShareRecord(raw, context.machine)
+  if (!mapped.ok) return mapped
+  const { shared } = mapped
+
+  const existing = await upstreamIteration(
+    db,
+    'b.source_recipe_id = ?1',
+    shared.externalId,
+  )
+  if (existing) return { ok: true, ...existing }
+
+  let forkedFrom: string | null = null
+  if (context.followRelated && shared.relatedOfficial) {
+    const related = await ensureUpstreamForRecipe(
+      db,
+      shared.relatedOfficial,
+      fetcher,
+    )
+    // A related recipe that cannot be loaded just leaves this one unlinked.
+    if (related?.ok) forkedFrom = related.iterationId
+  }
+
+  const now = Date.now()
+  const branchId = ulid(now)
+  const iterationId = ulid(now)
+  await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO branches (id, owner_id, catalog_entry_id,
+           source_recipe_id, source_url, forked_from_iteration_id, title,
+           coffee, created_at, updated_at)
+         VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`,
+      )
+      .bind(
+        branchId,
+        context.catalogEntryId ?? null,
+        shared.externalId,
+        context.sourceUrl ?? shareUrl,
+        forkedFrom,
+        shared.title,
+        JSON.stringify(shared.coffee),
+        now,
+      ),
+    // Only attaches when the branch insert above was not ignored (two
+    // people acting on the same recipe at once).
+    db
+      .prepare(
+        `INSERT INTO iterations (id, branch_id, parent_id, author_id,
+           author_name, message, recipe, created_at)
+         SELECT ?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7
+         WHERE EXISTS (SELECT 1 FROM branches WHERE id = ?2)`,
+      )
+      .bind(
+        iterationId,
+        branchId,
+        forkedFrom,
+        shared.author ?? context.fallbackAuthor ?? 'Unknown',
+        'As published on xBloom',
+        JSON.stringify(shared.recipe),
+        now,
+      ),
+  ])
+  const stored = await upstreamIteration(
+    db,
+    'b.source_recipe_id = ?1',
+    shared.externalId,
+  )
+  return stored
+    ? { ok: true, ...stored }
+    : { ok: false, reason: 'source-unavailable' }
+}
+
+interface EntryRef {
+  id: number
+  author: string
+  machine: Machine | null
+  share_url: string
+  source_url: string
+}
+
+const ENTRY_REF =
+  'SELECT id, author, machine, share_url, source_url FROM catalog_entries'
+
+async function ingestEntry(
+  db: D1Database,
+  entry: EntryRef,
+  followRelated: boolean,
+  fetcher: typeof fetch,
+): Promise<IngestResult> {
+  const existing = await upstreamIteration(
+    db,
+    'b.catalog_entry_id = ?1',
+    entry.id,
+  )
+  if (existing) return { ok: true, ...existing }
+  return ingestShare(
+    db,
+    entry.share_url,
+    {
+      machine: entry.machine,
+      catalogEntryId: entry.id,
+      sourceUrl: entry.source_url,
+      fallbackAuthor: entry.author,
+      followRelated,
+    },
+    fetcher,
+  )
+}
+
+/** Make sure the official recipe a community recipe points at is stored. */
+async function ensureUpstreamForRecipe(
+  db: D1Database,
+  related: { recipeId: string; shareUrl: string | null },
+  fetcher: typeof fetch,
+): Promise<IngestResult | null> {
+  const existing = await upstreamIteration(
+    db,
+    'b.source_recipe_id = ?1',
+    related.recipeId,
+  )
+  if (existing) return { ok: true, ...existing }
+  const entry = await db
+    .prepare(`${ENTRY_REF} WHERE recipe_id = ?1 LIMIT 1`)
+    .bind(related.recipeId)
+    .first<EntryRef>()
+  if (entry) return ingestEntry(db, entry, false, fetcher)
+  if (!related.shareUrl) return null
+  return ingestShare(db, related.shareUrl, { followRelated: false }, fetcher)
+}
+
+/**
+ * Make sure a catalogue recipe's full parameters are stored, fetching them
+ * from xBloom the first time. Called when a user favourites or remixes it.
+ */
+export async function ensureUpstreamForEntry(
+  db: D1Database,
+  entryId: number,
+  fetcher: typeof fetch = fetch,
+): Promise<IngestResult> {
+  const entry = await db
+    .prepare(`${ENTRY_REF} WHERE id = ?1`)
+    .bind(entryId)
+    .first<EntryRef>()
+  if (!entry) return { ok: false, reason: 'not-found' }
+  return ingestEntry(db, entry, true, fetcher)
+}
+
+export async function getIteration(
+  db: D1Database,
+  id: string,
+): Promise<Iteration | null> {
+  const row = await db
+    .prepare('SELECT * FROM iterations WHERE id = ?1')
+    .bind(id)
+    .first<IterationRow>()
+  return row ? toIteration(row) : null
+}
+
+export async function getBranchSummary(
+  db: D1Database,
+  id: string,
+): Promise<BranchSummary | null> {
+  const row = await db
+    .prepare(`${BRANCH_SUMMARY} WHERE b.id = ?1`)
+    .bind(id)
+    .first<BranchRow>()
+  return row ? toSummary(row) : null
+}
+
+export async function getBranchDetail(
+  db: D1Database,
+  id: string,
+): Promise<BranchDetail | null> {
+  const summary = await getBranchSummary(db, id)
+  if (!summary) return null
+  const [iterationRows, forkRows, origin] = await db.batch<
+    IterationRow | BranchRow | (IterationRow & { branch_title: string })
+  >([
+    db
+      .prepare('SELECT * FROM iterations WHERE branch_id = ?1 ORDER BY id')
+      .bind(id),
+    db
+      .prepare(
+        `${BRANCH_SUMMARY}
+         WHERE b.forked_from_iteration_id IN
+           (SELECT id FROM iterations WHERE branch_id = ?1)
+         ORDER BY b.updated_at DESC LIMIT 50`,
+      )
+      .bind(id),
+    db
+      .prepare(
+        `SELECT i.*, ob.title AS branch_title
+         FROM branches b
+         JOIN iterations i ON i.id = b.forked_from_iteration_id
+         JOIN branches ob ON ob.id = i.branch_id
+         WHERE b.id = ?1`,
+      )
+      .bind(id),
+  ])
+  const originRow = origin?.results[0] as
+    (IterationRow & { branch_title: string }) | undefined
+  return {
+    ...summary,
+    iterations: ((iterationRows?.results ?? []) as IterationRow[]).map(
+      toIteration,
+    ),
+    forks: ((forkRows?.results ?? []) as BranchRow[]).map(toSummary),
+    forkedFrom: originRow
+      ? {
+          iteration: toIteration(originRow),
+          branchId: originRow.branch_id,
+          branchTitle: originRow.branch_title,
+        }
+      : null,
+  }
+}
+
+export async function listBranchesForUser(
+  db: D1Database,
+  userId: string,
+): Promise<BranchSummary[]> {
+  const { results } = await db
+    .prepare(
+      `${BRANCH_SUMMARY} WHERE b.owner_id = ?1
+       ORDER BY b.updated_at DESC LIMIT 100`,
+    )
+    .bind(userId)
+    .all<BranchRow>()
+  return results.map(toSummary)
+}
+
+/** Start a user's branch by remixing an existing iteration. */
+export async function createBranch(
+  db: D1Database,
+  user: SessionUser,
+  input: CreateBranch,
+): Promise<{ branchId: string; iterationId: string } | null> {
+  const origin = await db
+    .prepare(
+      `SELECT b.coffee FROM iterations i JOIN branches b ON b.id = i.branch_id
+       WHERE i.id = ?1`,
+    )
+    .bind(input.fromIterationId)
+    .first<{ coffee: string }>()
+  if (!origin) return null
+
+  const now = Date.now()
+  const branchId = ulid(now)
+  const iterationId = ulid(now)
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO branches (id, owner_id, forked_from_iteration_id, title,
+           coffee, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)`,
+      )
+      .bind(
+        branchId,
+        user.id,
+        input.fromIterationId,
+        input.title,
+        origin.coffee,
+        now,
+      ),
+    db
+      .prepare(
+        `INSERT INTO iterations (id, branch_id, parent_id, author_id,
+           author_name, message, recipe, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+      )
+      .bind(
+        iterationId,
+        branchId,
+        input.fromIterationId,
+        user.id,
+        user.name,
+        input.message,
+        JSON.stringify(input.recipe),
+        now,
+      ),
+  ])
+  return { branchId, iterationId }
+}
+
+export type AddIterationResult =
+  | { ok: true; iterationId: string }
+  | { ok: false; reason: 'not-found' | 'forbidden' }
+
+/** Save a new iteration on top of the latest one of the user's branch. */
+export async function addIteration(
+  db: D1Database,
+  user: SessionUser,
+  branchId: string,
+  input: CreateIteration,
+): Promise<AddIterationResult> {
+  const branch = await db
+    .prepare(
+      `SELECT b.owner_id,
+         (SELECT id FROM iterations WHERE branch_id = b.id
+          ORDER BY id DESC LIMIT 1) AS latest
+       FROM branches b WHERE b.id = ?1`,
+    )
+    .bind(branchId)
+    .first<{ owner_id: string | null; latest: string | null }>()
+  if (!branch) return { ok: false, reason: 'not-found' }
+  if (branch.owner_id !== user.id) return { ok: false, reason: 'forbidden' }
+
+  const now = Date.now()
+  const iterationId = ulid(now)
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO iterations (id, branch_id, parent_id, author_id,
+           author_name, message, recipe, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+      )
+      .bind(
+        iterationId,
+        branchId,
+        branch.latest,
+        user.id,
+        user.name,
+        input.message,
+        JSON.stringify(input.recipe),
+        now,
+      ),
+    db
+      .prepare('UPDATE branches SET updated_at = ?2 WHERE id = ?1')
+      .bind(branchId, now),
+  ])
+  return { ok: true, iterationId }
+}
+
+export async function setFavourite(
+  db: D1Database,
+  userId: string,
+  entryId: number,
+  favourite: boolean,
+): Promise<void> {
+  const statement = favourite
+    ? db
+        .prepare(
+          `INSERT OR IGNORE INTO favourites (user_id, catalog_entry_id, created_at)
+           VALUES (?1, ?2, ?3)`,
+        )
+        .bind(userId, entryId, Date.now())
+    : db
+        .prepare(
+          'DELETE FROM favourites WHERE user_id = ?1 AND catalog_entry_id = ?2',
+        )
+        .bind(userId, entryId)
+  await statement.run()
+}
+
+export async function listFavouriteIds(
+  db: D1Database,
+  userId: string,
+): Promise<number[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT catalog_entry_id AS id FROM favourites WHERE user_id = ?1
+       ORDER BY created_at DESC LIMIT 1000`,
+    )
+    .bind(userId)
+    .all<{ id: number }>()
+  return results.map((row) => row.id)
+}

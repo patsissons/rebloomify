@@ -1,5 +1,9 @@
+import { useState } from 'react'
+import { Heart } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
+  INGEST_FAILURE_MESSAGES,
   MACHINE_LABELS,
   ROAST_LABELS,
   type CatalogEntry,
@@ -14,6 +18,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { startRemix } from '@/lib/api'
+import { signInUrl, useSession } from '@/session/SessionContext'
 
 function TagChips({
   tags,
@@ -22,7 +28,7 @@ function TagChips({
 }: {
   tags: string[]
   muted?: boolean
-  onTag: (tag: string) => void
+  onTag?: (tag: string) => void
 }) {
   return (
     <ul className="flex flex-wrap gap-1.5">
@@ -30,13 +36,14 @@ function TagChips({
         <li key={tag}>
           <button
             type="button"
-            title={`Show only recipes tagged ${tag}`}
-            aria-label={`Filter by ${tag}`}
+            disabled={!onTag}
+            title={onTag ? `Show only recipes tagged ${tag}` : undefined}
+            aria-label={onTag ? `Filter by ${tag}` : tag}
             className={
               'hover:bg-accent rounded-md border px-1.5 py-0.5 text-xs ' +
               (muted ? 'text-muted-foreground border-dashed' : '')
             }
-            onClick={() => onTag(tag)}
+            onClick={() => onTag?.(tag)}
           >
             {tag}
           </button>
@@ -52,8 +59,52 @@ export function RecipeCard({
 }: {
   entry: CatalogEntry
   /** Called when a tag on the card is clicked, to filter by it. */
-  onTag: (tag: string) => void
+  onTag?: (tag: string) => void
 }) {
+  const { user, favourites, toggleFavourite } = useSession()
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const favourite = favourites.has(entry.id)
+
+  // Both actions need an account: signed-out visitors go to sign-in and
+  // come back to the same page.
+  const needsSignIn = () => {
+    if (user) return false
+    window.location.assign(signInUrl())
+    return true
+  }
+
+  async function onFavourite() {
+    if (needsSignIn()) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      await toggleFavourite(entry.id)
+    } catch {
+      setProblem('Could not update favourites. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onRemix() {
+    if (needsSignIn()) return
+    setBusy(true)
+    setProblem(null)
+    const result = await startRemix(entry.id)
+    if (result.ok) {
+      await navigate(`/remix/${result.iterationId}`)
+      return
+    }
+    setBusy(false)
+    setProblem(
+      result.reason === 'sign-in' || result.reason === 'unknown'
+        ? 'This recipe could not be loaded. Please try again.'
+        : INGEST_FAILURE_MESSAGES[result.reason],
+    )
+  }
+
   const coffee = [...entry.origins, ...entry.processes, ...entry.varietals]
 
   return (
@@ -86,7 +137,37 @@ export function RecipeCard({
           <TagChips tags={entry.flavors} muted onTag={onTag} />
         )}
       </CardContent>
-      <CardFooter className="flex items-center justify-between gap-3">
+      <CardFooter className="flex flex-col items-stretch gap-2">
+        {problem && (
+          <p role="alert" className="text-destructive text-xs">
+            {problem}
+          </p>
+        )}
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={busy}
+            aria-pressed={favourite}
+            aria-label={
+              favourite ? 'Remove from favourites' : 'Add to favourites'
+            }
+            onClick={onFavourite}
+          >
+            <Heart
+              aria-hidden="true"
+              className={favourite ? 'fill-rose-500 text-rose-500' : undefined}
+            />
+          </Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={onRemix}>
+            Remix
+          </Button>
+          <Button asChild size="sm" className="ml-auto">
+            <a href={entry.shareUrl} target="_blank" rel="noopener noreferrer">
+              Open on xBloom
+            </a>
+          </Button>
+        </div>
         <a
           href={entry.sourceUrl}
           target="_blank"
@@ -95,11 +176,6 @@ export function RecipeCard({
         >
           via {entry.sourceName}
         </a>
-        <Button asChild size="sm">
-          <a href={entry.shareUrl} target="_blank" rel="noopener noreferrer">
-            Open on xBloom
-          </a>
-        </Button>
       </CardFooter>
     </Card>
   )

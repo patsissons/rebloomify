@@ -9,7 +9,7 @@ import {
   type TagSearch,
 } from '@rebloomify/core'
 
-interface EntryRow {
+export interface EntryRow {
   id: number
   source_id: string
   source_name: string
@@ -30,7 +30,7 @@ interface EntryRow {
   source_url: string
 }
 
-function toEntry(row: EntryRow): CatalogEntry {
+export function toEntry(row: EntryRow): CatalogEntry {
   return {
     id: row.id,
     sourceId: row.source_id,
@@ -224,4 +224,22 @@ export async function searchTags(
     .bind(`%${literal}%`, `${literal}%`, TAG_SEARCH_LIMIT)
     .all<{ value: string; count: number }>()
   return { tags: results }
+}
+
+/** A user's favourite catalogue entries, most recently added first. */
+export async function listFavouriteEntries(
+  db: D1Database,
+  userId: string,
+): Promise<CatalogEntry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT e.*, s.name AS source_name
+       FROM favourites f
+       JOIN catalog_entries e ON e.id = f.catalog_entry_id
+       JOIN sources s ON s.id = e.source_id
+       WHERE f.user_id = ?1 ORDER BY f.created_at DESC LIMIT 200`,
+    )
+    .bind(userId)
+    .all<EntryRow>()
+  return results.map(toEntry)
 }

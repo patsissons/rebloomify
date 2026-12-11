@@ -61,6 +61,9 @@ function stubApi(
         })
       }
       if (path === '/api/auth/me') return Response.json({ user })
+      if (path.startsWith('/api/me/favourites')) {
+        return Response.json({ ids: [], items: [] })
+      }
       if (path === '/api/auth/logout') {
         return Response.json({ logoutUrl: 'https://auth.example/logout' })
       }

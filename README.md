@@ -21,6 +21,19 @@ The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/
 - `GET /api/catalog/facets` — filter values with counts.
 - `GET /api/catalog/tags?q=` — live tag search (partial, case-insensitive; up to 12 matches, prefix matches first). It reads the `catalog_tags` index, which is rebuilt at the end of every sync.
 
+## Branches and iterations
+
+A branch is a line of recipe iterations for one coffee, and an iteration is an immutable saved recipe (like a commit).
+
+- **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand: the first time a signed-in user favourites or remixes a catalogue recipe, the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it.
+- **User branches** are forked from an iteration on another branch. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
+- **Community recipes** that name the official xBloom recipe they relate to become a fork of that recipe's upstream branch. Ones that name nothing are roots of their own.
+- The branch page shows the history and a diff between any two iterations, including the one the branch was forked from.
+
+API: `POST /api/catalog/:id/remix`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`. Writes need a session; only a branch's owner can add iterations.
+
+Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom share links come back without pours; both show a message instead of opening the editor.
+
 ## Sign-in
 
 Accounts use the lgtm.page identity broker (`https://auth.lgtm.page`, OpenID Connect with GitHub and Google). rebloomify has no OAuth apps or secrets of its own. The Worker runs the authorization-code + PKCE flow (`apps/web/worker/auth`), verifies the broker's signed identity token, and then keeps its own 30-day session in D1 behind an HttpOnly cookie.

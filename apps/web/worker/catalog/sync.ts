@@ -38,11 +38,12 @@ export async function upsertCatalogEntries(
     db
       .prepare(
         `INSERT INTO catalog_entries (
-           source_id, external_id, title, author, official, recipe_type,
+           source_id, external_id, recipe_id, title, author, official, recipe_type,
            machine, cup_type, kind, roast, origins, varietals, processes,
            flavors, likes, share_url, source_url
          )
-         SELECT ?2, value ->> 'externalId', value ->> 'title',
+         SELECT ?2, value ->> 'externalId', value ->> 'recipeId',
+           value ->> 'title',
            value ->> 'author', value ->> 'official', value ->> 'recipeType',
            value ->> 'machine', value ->> 'cupType', value ->> 'kind',
            value ->> 'roast', value ->> 'origins', value ->> 'varietals',
@@ -51,6 +52,7 @@ export async function upsertCatalogEntries(
          FROM json_each(?1)
          WHERE true
          ON CONFLICT (source_id, external_id) DO UPDATE SET
+           recipe_id = excluded.recipe_id,
            title = excluded.title, author = excluded.author,
            official = excluded.official, recipe_type = excluded.recipe_type,
            machine = excluded.machine, cup_type = excluded.cup_type,

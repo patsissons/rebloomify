@@ -1,6 +1,7 @@
 [
   {
     "communityRecipeId": 900001,
+    "recipeId": 123456,
     "recipeName": "Test Roasters  Guji Natural",
     "userName": "Test Roasters",
     "official": 1,
@@ -22,6 +23,7 @@
   },
   {
     "communityRecipeId": 900002,
+    "recipeId": 123457,
     "recipeName": "Test Roasters Huila Washed",
     "userName": "Test Roasters",
     "official": 1,
@@ -38,6 +40,7 @@
   },
   {
     "communityRecipeId": 900003,
+    "recipeId": 123458,
     "recipeName": "Home dial-in: Kenya AA",
     "userName": "Sam",
     "official": 0,
@@ -54,6 +57,7 @@
   },
   {
     "communityRecipeId": 900004,
+    "recipeId": 123459,
     "recipeName": "House Espresso Blend as filter",
     "userName": "Test Roasters",
     "official": 1,

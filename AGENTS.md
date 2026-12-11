@@ -18,3 +18,4 @@ After making changes from a prompt and BEFORE committing:
 - E2e tests seed fixture catalogue entries from `apps/web/e2e/fixtures/hub-items.json` and must not call xBloom or depend on a locally synced catalogue.
 - Sign-in goes through the lgtm.page identity broker (`apps/web/worker/auth/oidc.ts`). Tests never contact it: unit tests inject keys and a token endpoint, e2e uses the dev-only `POST /api/dev/login`.
 - New rows get ULID primary keys from `ulid()` in `apps/web/worker/lib/id.ts` (time-sortable text ids), not UUIDs or autoincrement. Ids are not secrets; anything unguessable needs its own random token.
+- E2e recipe records come from `apps/web/e2e/fixtures/share-records.json` via the dev-only fixture fetcher (share ids starting with `TEST`). The local e2e database is not reset between runs, so tests must tolerate data left by earlier runs.

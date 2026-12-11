@@ -32,6 +32,15 @@ const sharePourSchema = z.object({
 
 const shareRecordSchema = z.object({
   shareMemberName: z.string().nullish(),
+  relationSystemRecipeList: z
+    .array(
+      z.object({
+        tableId: z.number(),
+        shareRecipeLink: z.string().nullish(),
+      }),
+    )
+    .nullish()
+    .catch(null),
   recipeVo: z.object({
     tableId: z.number(),
     theName: z.string().nullish(),
@@ -84,6 +93,11 @@ export interface SharedRecipe {
     roast: number | null
     flavor: string | null
   }
+  /**
+   * The official xBloom recipe this one relates to (present on community
+   * recipes made for a specific xPod coffee), if the record names one.
+   */
+  relatedOfficial: { recipeId: string; shareUrl: string | null } | null
   recipe: Recipe
 }
 
@@ -143,6 +157,9 @@ export function mapShareRecord(
   if (!recipe.success) return { ok: false, reason: 'invalid-recipe' }
 
   const pod = vo.podsVo
+  const related = parsed.data.relationSystemRecipeList?.find(
+    (item) => item.tableId !== vo.tableId,
+  )
   return {
     ok: true,
     shared: {
@@ -157,6 +174,12 @@ export function mapShareRecord(
         roast: pod?.roast ?? null,
         flavor: text(pod?.flavor),
       },
+      relatedOfficial: related
+        ? {
+            recipeId: String(related.tableId),
+            shareUrl: text(related.shareRecipeLink),
+          }
+        : null,
       recipe: recipe.data,
     },
   }

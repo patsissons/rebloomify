@@ -1,0 +1,138 @@
+{
+  "TESTAAAA==": {
+    "result": "success",
+    "shareMemberName": "Test Roasters",
+    "recipeVo": {
+      "tableId": 123456,
+      "theName": "Test Roasters Guji Natural",
+      "adaptedModel": 1,
+      "cupType": 2,
+      "dose": 15.0,
+      "grandWater": 16.0,
+      "grinderSize": 55.0,
+      "isSetGrinderSize": 1,
+      "rpm": 100,
+      "isEnableBypassWater": 2,
+      "pourCount": 3,
+      "pourList": [
+        {
+          "theName": "Bloom",
+          "volume": 45,
+          "temperature": 92,
+          "flowRate": 3.0,
+          "pattern": 2,
+          "pausing": 30,
+          "isEnableVibrationBefore": 2,
+          "isEnableVibrationAfter": 2
+        },
+        {
+          "theName": "Pour1",
+          "volume": 95,
+          "temperature": 92,
+          "flowRate": 3.0,
+          "pattern": 2,
+          "pausing": 10,
+          "isEnableVibrationBefore": 2,
+          "isEnableVibrationAfter": 2
+        },
+        {
+          "theName": "Pour2",
+          "volume": 100,
+          "temperature": 90,
+          "flowRate": 3.0,
+          "pattern": 3,
+          "pausing": 5,
+          "isEnableVibrationBefore": 2,
+          "isEnableVibrationAfter": 2
+        }
+      ],
+      "podsVo": {
+        "theName": "Test Roasters Guji Natural",
+        "origin": "Ethiopia",
+        "process": "Natural",
+        "varietal": "Heirloom",
+        "roast": 1,
+        "flavor": "Blueberry, Jasmine, Honey"
+      }
+    }
+  },
+  "TESTBBBB==": {
+    "result": "success",
+    "shareMemberName": "Test Roasters",
+    "recipeVo": {
+      "tableId": 123457,
+      "theName": "Test Roasters Huila Washed",
+      "adaptedModel": 1,
+      "cupType": 1,
+      "dose": 15.0,
+      "grandWater": 16.0,
+      "grinderSize": 55.0,
+      "isSetGrinderSize": 1,
+      "rpm": 100,
+      "isEnableBypassWater": 2,
+      "pourCount": 0,
+      "pourList": [],
+      "podsVo": {
+        "theName": "Test Roasters Huila Washed",
+        "origin": "Ethiopia",
+        "process": "Natural",
+        "varietal": "Heirloom",
+        "roast": 1,
+        "flavor": "Blueberry, Jasmine, Honey"
+      }
+    }
+  },
+  "TESTCCCC==": {
+    "result": "success",
+    "shareMemberName": "Sam",
+    "recipeVo": {
+      "tableId": 123458,
+      "theName": "Home dial-in: Kenya AA",
+      "adaptedModel": 1,
+      "cupType": 2,
+      "dose": 15.0,
+      "grandWater": 16.0,
+      "grinderSize": 55.0,
+      "isSetGrinderSize": 1,
+      "rpm": 100,
+      "isEnableBypassWater": 2,
+      "pourCount": 2,
+      "pourList": [
+        {
+          "theName": "Bloom",
+          "volume": 50,
+          "temperature": 94,
+          "flowRate": 3.0,
+          "pattern": 2,
+          "pausing": 35,
+          "isEnableVibrationBefore": 2,
+          "isEnableVibrationAfter": 2
+        },
+        {
+          "theName": "Pour1",
+          "volume": 190,
+          "temperature": 93,
+          "flowRate": 3.0,
+          "pattern": 3,
+          "pausing": 5,
+          "isEnableVibrationBefore": 2,
+          "isEnableVibrationAfter": 2
+        }
+      ],
+      "podsVo": {
+        "theName": "Home dial-in: Kenya AA",
+        "origin": "Ethiopia",
+        "process": "Natural",
+        "varietal": "Heirloom",
+        "roast": 1,
+        "flavor": "Blueberry, Jasmine, Honey"
+      }
+    },
+    "relationSystemRecipeList": [
+      {
+        "tableId": 123456,
+        "shareRecipeLink": "https://share-h5.xbloom.com/?id=TESTAAAA%3D%3D"
+      }
+    ]
+  }
+}

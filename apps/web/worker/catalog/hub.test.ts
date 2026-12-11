@@ -8,6 +8,7 @@ describe('mapHubItem', () => {
     expect(mapHubItem(fixtures[0], 'coffee')).toEqual({
       sourceId: 'xbloom-hub',
       externalId: '900001',
+      recipeId: '123456',
       title: 'Test Roasters Guji Natural',
       author: 'Test Roasters',
       official: true,
@@ -56,6 +57,7 @@ describe('mapHubItem', () => {
 
     expect(entry).toMatchObject({
       author: 'Unknown',
+      recipeId: null,
       official: false,
       machine: null,
       cupType: null,

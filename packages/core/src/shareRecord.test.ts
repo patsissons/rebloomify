@@ -68,6 +68,7 @@ describe('mapShareRecord', () => {
           roast: 1,
           flavor: 'Blueberry, Jasmine',
         },
+        relatedOfficial: null,
         recipe: {
           machine: 'studio',
           cupType: 'omni',
@@ -100,6 +101,23 @@ describe('mapShareRecord', () => {
           ],
         },
       },
+    })
+  })
+
+  it('reports the official recipe a community recipe relates to', () => {
+    const result = mapShareRecord({
+      ...record,
+      relationSystemRecipeList: [
+        {
+          tableId: 85220,
+          shareRecipeLink: 'https://share-h5.xbloom.com/?id=OFFICIAL',
+        },
+      ],
+    })
+
+    expect(result.ok && result.shared.relatedOfficial).toEqual({
+      recipeId: '85220',
+      shareUrl: 'https://share-h5.xbloom.com/?id=OFFICIAL',
     })
   })
 

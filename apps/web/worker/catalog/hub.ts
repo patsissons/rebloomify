@@ -22,6 +22,7 @@ const stringList = z
 
 export const hubItemSchema = z.object({
   communityRecipeId: z.number().int(),
+  recipeId: z.number().int().nullish(),
   recipeName: z.string().trim().min(1),
   userName: z.string().nullish(),
   official: z.number().nullish(),
@@ -94,6 +95,7 @@ export function mapHubItem(
   return {
     sourceId: HUB_SOURCE_ID,
     externalId: String(item.communityRecipeId),
+    recipeId: item.recipeId != null ? String(item.recipeId) : null,
     title: item.recipeName.replace(/\s+/g, ' '),
     author: item.userName?.trim() || 'Unknown',
     official: item.official === 1,

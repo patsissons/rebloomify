@@ -1,0 +1,159 @@
+import { Hono, type Context } from 'hono'
+import { getCookie } from 'hono/cookie'
+import { createBranchSchema, createIterationSchema } from '@rebloomify/core'
+import {
+  getSessionUser,
+  SESSION_COOKIE,
+  type SessionUser,
+} from '../auth/sessions'
+import { listFavouriteEntries } from '../catalog/search'
+import {
+  addIteration,
+  createBranch,
+  ensureUpstreamForEntry,
+  getBranchDetail,
+  getBranchSummary,
+  getIteration,
+  listBranchesForUser,
+  listFavouriteIds,
+  setFavourite,
+} from './store'
+
+type Bindings = { Bindings: Env }
+
+const INGEST_STATUS = {
+  'not-found': 404,
+  'source-unavailable': 502,
+  malformed: 502,
+  'tea-unsupported': 422,
+  'no-pours': 422,
+  'invalid-recipe': 422,
+} as const
+
+/**
+ * Build the branch routes. `shareFetcher` is how recipe records are fetched
+ * from xBloom; development and tests substitute fixtures.
+ */
+export function branchRoutes(shareFetcher: typeof fetch = fetch) {
+  const routes = new Hono<Bindings>()
+
+  const currentUser = (c: Context<Bindings>): Promise<SessionUser | null> =>
+    getSessionUser(c.env.DB, getCookie(c, SESSION_COOKIE))
+  const signInRequired = (c: Context<Bindings>) =>
+    c.json({ error: 'Sign in required' }, 401)
+  const entryId = (c: Context<Bindings>): number | null => {
+    const id = Number(c.req.param('id'))
+    return Number.isInteger(id) && id > 0 ? id : null
+  }
+
+  // Everything here is per-person or changes with every save.
+  routes.use('*', async (c, next) => {
+    await next()
+    c.header('Cache-Control', 'no-store')
+  })
+
+  /** Load a catalogue recipe's parameters so it can be remixed. */
+  routes.post('/catalog/:id/remix', async (c) => {
+    if (!(await currentUser(c))) return signInRequired(c)
+    const id = entryId(c)
+    if (!id) return c.json({ error: 'not-found' }, 404)
+    const result = await ensureUpstreamForEntry(c.env.DB, id, shareFetcher)
+    if (!result.ok) {
+      return c.json({ error: result.reason }, INGEST_STATUS[result.reason])
+    }
+    return c.json({
+      branchId: result.branchId,
+      iterationId: result.iterationId,
+    })
+  })
+
+  routes.put('/catalog/:id/favourite', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const id = entryId(c)
+    if (!id) return c.json({ error: 'not-found' }, 404)
+    // Favouriting also stores the recipe, so it can be brewed or remixed
+    // later. A recipe that cannot be loaded can still be a favourite.
+    const result = await ensureUpstreamForEntry(c.env.DB, id, shareFetcher)
+    if (!result.ok && result.reason === 'not-found') {
+      return c.json({ error: 'not-found' }, 404)
+    }
+    await setFavourite(c.env.DB, user.id, id, true)
+    return c.json({
+      favourite: true,
+      branchId: result.ok ? result.branchId : null,
+    })
+  })
+
+  routes.delete('/catalog/:id/favourite', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const id = entryId(c)
+    if (!id) return c.json({ error: 'not-found' }, 404)
+    await setFavourite(c.env.DB, user.id, id, false)
+    return c.json({ favourite: false })
+  })
+
+  routes.get('/me/favourites', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ ids: [], items: [] })
+    const [ids, items] = await Promise.all([
+      listFavouriteIds(c.env.DB, user.id),
+      c.req.query('items') ? listFavouriteEntries(c.env.DB, user.id) : [],
+    ])
+    return c.json({ ids, items })
+  })
+
+  routes.get('/me/branches', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    return c.json({ branches: await listBranchesForUser(c.env.DB, user.id) })
+  })
+
+  routes.get('/branches/:id', async (c) => {
+    const branch = await getBranchDetail(c.env.DB, c.req.param('id'))
+    return branch ? c.json(branch) : c.json({ error: 'not-found' }, 404)
+  })
+
+  routes.get('/iterations/:id', async (c) => {
+    const iteration = await getIteration(c.env.DB, c.req.param('id'))
+    if (!iteration) return c.json({ error: 'not-found' }, 404)
+    const branch = await getBranchSummary(c.env.DB, iteration.branchId)
+    return c.json({ iteration, branch })
+  })
+
+  routes.post('/branches', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = createBranchSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid recipe' }, 400)
+    const created = await createBranch(c.env.DB, user, body.data)
+    return created ? c.json(created, 201) : c.json({ error: 'not-found' }, 404)
+  })
+
+  routes.post('/branches/:id/iterations', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = createIterationSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid recipe' }, 400)
+    const result = await addIteration(
+      c.env.DB,
+      user,
+      c.req.param('id'),
+      body.data,
+    )
+    if (!result.ok) {
+      return c.json(
+        { error: result.reason },
+        result.reason === 'forbidden' ? 403 : 404,
+      )
+    }
+    return c.json({ iterationId: result.iterationId }, 201)
+  })
+
+  return routes
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -8,27 +8,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { fetchSession, signOut, type SessionUser } from '@/lib/api'
+import { signOut } from '@/lib/api'
+import { useSession } from '@/session/SessionContext'
 import { SignIn } from './SignIn'
 
-type Session =
-  { status: 'loading' } | { status: 'ready'; user: SessionUser | null }
-
 export function AccountMenu() {
-  const [session, setSession] = useState<Session>({ status: 'loading' })
+  const session = useSession()
 
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchSession(controller.signal)
-      .then((user) => setSession({ status: 'ready', user }))
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setSession({ status: 'ready', user: null })
-      })
-    return () => controller.abort()
-  }, [])
-
-  if (session.status === 'loading') return null
+  if (!session.ready) return null
 
   if (!session.user) {
     const returnTo = window.location.pathname + window.location.search
@@ -62,7 +49,9 @@ export function AccountMenu() {
           referrerPolicy="no-referrer"
         />
       )}
-      <span>{session.user.name}</span>
+      <Link to="/me" className="underline-offset-4 hover:underline">
+        {session.user.name}
+      </Link>
       <Button
         variant="ghost"
         size="sm"

@@ -1,9 +1,21 @@
 import { z } from 'zod'
 import {
+  branchDetailSchema,
+  branchSummarySchema,
+  catalogEntrySchema,
+  ingestFailureSchema,
+  iterationSchema,
   catalogFacetsSchema,
   catalogPageSchema,
   tagSearchSchema,
+  type BranchDetail,
+  type BranchSummary,
+  type CatalogEntry,
   type CatalogFacets,
+  type CreateBranch,
+  type CreateIteration,
+  type IngestFailure,
+  type Iteration,
   type CatalogPage,
   type TagSearch,
 } from '@rebloomify/core'
@@ -60,4 +72,121 @@ export async function signOut(): Promise<string> {
   if (!response.ok) throw new Error(`Sign-out responded ${response.status}`)
   return z.object({ logoutUrl: z.string() }).parse(await response.json())
     .logoutUrl
+}
+
+/** A request the server refused, with its machine-readable reason if any. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: string | null,
+  ) {
+    super(`Request failed (${status})`)
+  }
+}
+
+async function send(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<unknown> {
+  const response = await fetch(path, {
+    method,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const reason = z.object({ error: z.string() }).safeParse(data)
+    throw new ApiError(
+      response.status,
+      reason.success ? reason.data.error : null,
+    )
+  }
+  return data
+}
+
+export async function fetchFavouriteIds(
+  signal?: AbortSignal,
+): Promise<number[]> {
+  const body = await getJson('/api/me/favourites', signal)
+  return z.object({ ids: z.array(z.number()) }).parse(body).ids
+}
+
+export async function fetchFavouriteEntries(
+  signal?: AbortSignal,
+): Promise<CatalogEntry[]> {
+  const body = await getJson('/api/me/favourites?items=1', signal)
+  return z.object({ items: z.array(catalogEntrySchema) }).parse(body).items
+}
+
+export async function setFavourite(
+  entryId: number,
+  favourite: boolean,
+): Promise<void> {
+  await send(favourite ? 'PUT' : 'DELETE', `/api/catalog/${entryId}/favourite`)
+}
+
+export type RemixStart =
+  | { ok: true; iterationId: string }
+  | { ok: false; reason: IngestFailure | 'sign-in' | 'unknown' }
+
+/** Load a catalogue recipe's parameters, ready to open in the editor. */
+export async function startRemix(entryId: number): Promise<RemixStart> {
+  try {
+    const body = await send('POST', `/api/catalog/${entryId}/remix`)
+    return {
+      ok: true,
+      iterationId: z.object({ iterationId: z.string() }).parse(body)
+        .iterationId,
+    }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.status === 401) return { ok: false, reason: 'sign-in' }
+      const reason = ingestFailureSchema.safeParse(error.reason)
+      if (reason.success) return { ok: false, reason: reason.data }
+    }
+    return { ok: false, reason: 'unknown' }
+  }
+}
+
+export async function fetchBranch(
+  id: string,
+  signal?: AbortSignal,
+): Promise<BranchDetail> {
+  return branchDetailSchema.parse(
+    await getJson(`/api/branches/${encodeURIComponent(id)}`, signal),
+  )
+}
+
+export async function fetchIteration(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ iteration: Iteration; branch: BranchSummary }> {
+  return z
+    .object({ iteration: iterationSchema, branch: branchSummarySchema })
+    .parse(await getJson(`/api/iterations/${encodeURIComponent(id)}`, signal))
+}
+
+export async function fetchMyBranches(
+  signal?: AbortSignal,
+): Promise<BranchSummary[]> {
+  const body = await getJson('/api/me/branches', signal)
+  return z.object({ branches: z.array(branchSummarySchema) }).parse(body)
+    .branches
+}
+
+export async function createBranch(input: CreateBranch): Promise<string> {
+  const body = await send('POST', '/api/branches', input)
+  return z.object({ branchId: z.string() }).parse(body).branchId
+}
+
+export async function addIteration(
+  branchId: string,
+  input: CreateIteration,
+): Promise<void> {
+  await send(
+    'POST',
+    `/api/branches/${encodeURIComponent(branchId)}/iterations`,
+    input,
+  )
 }

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -28,6 +29,11 @@ export const catalogEntries = sqliteTable(
       .references(() => sources.id),
     /** The source's own id for the recipe. */
     externalId: text('external_id').notNull(),
+    /**
+     * xBloom's recipe id (the share record's `tableId`), which community
+     * recipes use to point at the official recipe they relate to.
+     */
+    recipeId: text('recipe_id'),
     title: text('title').notNull(),
     author: text('author').notNull(),
     official: integer('official', { mode: 'boolean' }).notNull(),
@@ -63,6 +69,7 @@ export const catalogEntries = sqliteTable(
     index('catalog_entries_cup_type').on(table.cupType),
     index('catalog_entries_roast').on(table.roast),
     index('catalog_entries_likes').on(table.likes),
+    index('catalog_entries_recipe_id').on(table.recipeId),
   ],
 )
 
@@ -117,6 +124,71 @@ export const sessions = sqliteTable(
     index('sessions_user').on(table.userId),
     index('sessions_expires').on(table.expiresAt),
   ],
+)
+
+/**
+ * A line of recipe iterations for one coffee.
+ *
+ * - Upstream branch (`ownerId` null): a recipe exactly as published at its
+ *   source, ingested the first time a user favourites or remixes it.
+ * - User branch: a person's own iterations, forked from an iteration on
+ *   another branch (`forkedFromIterationId`).
+ */
+export const branches = sqliteTable(
+  'branches',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').references(() => users.id),
+    catalogEntryId: integer('catalog_entry_id').references(
+      () => catalogEntries.id,
+    ),
+    /** xBloom's recipe id for an upstream branch; one branch per recipe. */
+    sourceRecipeId: text('source_recipe_id').unique(),
+    sourceUrl: text('source_url'),
+    forkedFromIterationId: text('forked_from_iteration_id'),
+    title: text('title').notNull(),
+    coffee: text('coffee', { mode: 'json' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('branches_owner').on(table.ownerId, table.updatedAt),
+    index('branches_catalog_entry').on(table.catalogEntryId),
+    index('branches_forked_from').on(table.forkedFromIterationId),
+  ],
+)
+
+/** One immutable saved version of a recipe on a branch. */
+export const iterations = sqliteTable(
+  'iterations',
+  {
+    id: text('id').primaryKey(),
+    branchId: text('branch_id')
+      .notNull()
+      .references(() => branches.id),
+    parentId: text('parent_id'),
+    authorId: text('author_id').references(() => users.id),
+    /** Kept as text so upstream authors (not users here) are credited. */
+    authorName: text('author_name').notNull(),
+    message: text('message').notNull().default(''),
+    recipe: text('recipe', { mode: 'json' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [index('iterations_branch').on(table.branchId, table.id)],
+)
+
+export const favourites = sqliteTable(
+  'favourites',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    catalogEntryId: integer('catalog_entry_id')
+      .notNull()
+      .references(() => catalogEntries.id),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.catalogEntryId] })],
 )
 
 export type CatalogEntryRow = typeof catalogEntries.$inferSelect

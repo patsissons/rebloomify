@@ -3,6 +3,8 @@ import { catalogQuerySchema } from '@rebloomify/core'
 import { auth, setSessionCookie } from './auth/routes'
 import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
+import { devShareFetcher } from './branches/devShareFetcher'
+import { branchRoutes } from './branches/routes'
 import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
 import {
   catalogFacets,
@@ -37,6 +39,8 @@ app.get('/catalog/tags', async (c) => {
 })
 
 app.route('/auth', auth)
+// The fixture-backed fetcher is compiled out of production builds.
+app.route('/', branchRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
 
 /**
  * Operator-only routes, guarded by the ADMIN_TOKEN secret. Hidden (404)
@@ -72,12 +76,14 @@ if (import.meta.env.DEV) {
   // Local development and e2e only: sign in as a fixture user without the
   // identity broker. Uses the same user and session code as a real sign-in.
   app.post('/dev/login', async (c) => {
+    // `?as=name` signs in a different fixture user (for multi-user tests).
+    const who = (c.req.query('as') ?? 'tester').replace(/[^a-z0-9]/gi, '')
     const userId = await upsertUser(c.env.DB, {
-      sub: 'dev:tester',
+      sub: `dev:${who}`,
       provider: 'dev',
-      email: 'tester@example.com',
+      email: `${who}@example.com`,
       emailVerified: true,
-      name: 'Test Brewer',
+      name: who === 'tester' ? 'Test Brewer' : `Test ${who}`,
       picture: null,
     })
     setSessionCookie(c, await createSession(c.env.DB, userId))

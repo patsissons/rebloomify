@@ -1,0 +1,227 @@
+import { expect, test, type APIRequestContext } from '@playwright/test'
+
+// Recipe records come from e2e/fixtures/share-records.json through the dev
+// server's fixture fetcher; nothing here calls xBloom.
+
+async function entryId(request: APIRequestContext, title: string) {
+  const page = await (
+    await request.get(`/api/catalog?q=${encodeURIComponent(title)}`)
+  ).json()
+  const entry = (page.items as { id: number; title: string }[]).find(
+    (item) => item.title === title,
+  )
+  if (!entry) throw new Error(`Fixture entry not found: ${title}`)
+  return entry.id
+}
+
+const GUJI = 'Test Roasters Guji Natural'
+
+test('remixing and favouriting need an account', async ({ request }) => {
+  const id = await entryId(request, GUJI)
+
+  expect((await request.post(`/api/catalog/${id}/remix`)).status()).toBe(401)
+  expect((await request.put(`/api/catalog/${id}/favourite`)).status()).toBe(401)
+  expect((await request.post('/api/branches', { data: {} })).status()).toBe(401)
+})
+
+test('remix a catalogue recipe, save iterations and compare them', async ({
+  page,
+}) => {
+  await page.request.post('/api/dev/login')
+  await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
+  const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
+
+  await card.getByRole('button', { name: 'Remix' }).click()
+
+  // The editor opens on the recipe as published.
+  await expect(
+    page.getByRole('heading', { name: `Remix: ${GUJI}` }),
+  ).toBeVisible()
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await expect(page.getByLabel('Grind', { exact: true })).toHaveValue('55')
+  await expect(page.getByText('No differences.')).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Save iteration' }),
+  ).toBeDisabled()
+
+  await page.getByLabel('Grind', { exact: true }).fill('52')
+  await page
+    .getByRole('group', { name: 'Pour 2' })
+    .getByLabel('Temperature (°C)')
+    .fill('94')
+  const changes = page.getByRole('list', { name: 'Changes' })
+  await expect(changes).toContainText('Grind55 → 52')
+  await expect(changes).toContainText('Pour 2 temperature92 °C → 94 °C')
+
+  await page.getByLabel('Name for your version').fill('Guji, finer and hotter')
+  await page.getByLabel('Notes on this iteration').fill('Tasted thin at 55.')
+  await page.getByRole('button', { name: 'Save iteration' }).click()
+
+  // The new branch shows its origin and the diff against it.
+  await expect(
+    page.getByRole('heading', { name: 'Guji, finer and hotter' }),
+  ).toBeVisible()
+  await expect(page.getByText('by Test Brewer').first()).toBeVisible()
+  await expect(page.getByRole('link', { name: GUJI })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Iterations' })).toContainText(
+    'Tasted thin at 55.',
+  )
+  await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
+    'Grind55 → 52',
+  )
+
+  // A second iteration on the same branch.
+  await page.getByRole('link', { name: 'Remix this iteration' }).click()
+  await expect(
+    page.getByRole('heading', {
+      name: 'New iteration: Guji, finer and hotter',
+    }),
+  ).toBeVisible()
+  await page.getByLabel('Dose (g)').fill('16')
+  await page.getByRole('button', { name: 'Add pour' }).click()
+  await page.getByRole('button', { name: 'Save iteration' }).click()
+
+  const iterations = page.getByRole('list', { name: 'Iterations' })
+  await expect(iterations.getByRole('button')).toHaveCount(2)
+  await expect(page.getByRole('heading', { name: 'Iteration 2' })).toBeVisible()
+  const diff = page.getByRole('list', { name: 'Changes' })
+  await expect(diff).toContainText('Dose15 g → 16 g')
+  await expect(diff).toContainText('Pour 4added')
+  // Unchanged from iteration 1, so not part of this diff.
+  await expect(diff).not.toContainText('Grind')
+
+  // Compare against the original instead.
+  await page
+    .getByLabel('Compare with')
+    .selectOption({ label: 'Forked from: Test Roasters' })
+  await expect(diff).toContainText('Grind55 → 52')
+
+  // It is listed under the user's recipes, and on the original as a remix.
+  await page.goto('/me')
+  await expect(
+    page.getByRole('link', { name: 'Guji, finer and hotter' }).first(),
+  ).toBeVisible()
+})
+
+test('favourites are remembered and listed', async ({ page }) => {
+  await page.request.post('/api/dev/login?as=fan')
+  const id = await entryId(page.request, GUJI)
+  await page.request.delete(`/api/catalog/${id}/favourite`)
+
+  await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
+  const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
+  await card.getByRole('button', { name: 'Add to favourites' }).click()
+  await expect(
+    card.getByRole('button', { name: 'Remove from favourites' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+
+  await page.reload()
+  await expect(
+    card.getByRole('button', { name: 'Remove from favourites' }),
+  ).toBeVisible()
+
+  await page.goto('/me')
+  await expect(
+    page.getByRole('region', { name: 'Favourites' }).getByText(GUJI),
+  ).toBeVisible()
+})
+
+test('a community recipe that names an official recipe becomes its fork', async ({
+  page,
+}) => {
+  await page.request.post('/api/dev/login')
+  const id = await entryId(page.request, 'Home dial-in: Kenya AA')
+
+  const started = await page.request.post(`/api/catalog/${id}/remix`)
+  expect(started.ok()).toBe(true)
+  const { branchId } = await started.json()
+  const branch = await (
+    await page.request.get(`/api/branches/${branchId}`)
+  ).json()
+
+  expect(branch.ownerId).toBeNull()
+  expect(branch.iterations).toHaveLength(1)
+  expect(branch.iterations[0].authorName).toBe('Sam')
+  expect(branch.forkedFrom.branchTitle).toBe(GUJI)
+
+  // Asking again reuses the stored recipe rather than creating another.
+  const again = await (
+    await page.request.post(`/api/catalog/${id}/remix`)
+  ).json()
+  expect(again.branchId).toBe(branchId)
+
+  await page.goto(`/branches/${branch.forkedFrom.branchId}`)
+  await expect(page.getByText('As published on xBloom').first()).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Home dial-in: Kenya AA' }),
+  ).toBeVisible()
+})
+
+test('recipes that cannot be loaded say why', async ({ page }) => {
+  await page.request.post('/api/dev/login')
+
+  await page.goto('/?q=Huila')
+  await page.getByRole('button', { name: 'Remix' }).click()
+  await expect(page.getByRole('alert')).toContainText('without its pours')
+
+  await page.goto('/?q=House+Espresso')
+  await page.getByRole('button', { name: 'Remix' }).click()
+  await expect(page.getByRole('alert')).toContainText('xBloom did not respond')
+})
+
+test('only the owner can add iterations, and recipes are validated', async ({
+  browser,
+}) => {
+  const owner = await browser.newContext()
+  await owner.request.post('/api/dev/login?as=owner')
+  const id = await entryId(owner.request, GUJI)
+  const { iterationId } = await (
+    await owner.request.post(`/api/catalog/${id}/remix`)
+  ).json()
+  const { iteration } = await (
+    await owner.request.get(`/api/iterations/${iterationId}`)
+  ).json()
+  const created = await owner.request.post('/api/branches', {
+    data: {
+      fromIterationId: iterationId,
+      title: 'Owner only',
+      recipe: iteration.recipe,
+    },
+  })
+  expect(created.status()).toBe(201)
+  const { branchId } = await created.json()
+
+  const other = await browser.newContext()
+  await other.request.post('/api/dev/login?as=intruder')
+  const body = { data: { recipe: iteration.recipe, message: 'mine now' } }
+  expect(
+    (
+      await other.request.post(`/api/branches/${branchId}/iterations`, body)
+    ).status(),
+  ).toBe(403)
+  // Nobody can write to an upstream branch either.
+  expect(
+    (
+      await owner.request.post(
+        `/api/branches/${iteration.branchId}/iterations`,
+        body,
+      )
+    ).status(),
+  ).toBe(403)
+
+  const invalid = await owner.request.post(
+    `/api/branches/${branchId}/iterations`,
+    {
+      data: { recipe: { ...iteration.recipe, pours: [] } },
+    },
+  )
+  expect(invalid.status()).toBe(400)
+  expect(
+    (
+      await owner.request.post(`/api/branches/${branchId}/iterations`, body)
+    ).status(),
+  ).toBe(201)
+
+  await owner.close()
+  await other.close()
+})
