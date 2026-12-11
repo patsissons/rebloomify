@@ -131,7 +131,7 @@ test.describe('theme', () => {
   })
 })
 
-test('include and exclude tags, from a card and by typing', async ({
+test('include and exclude tags, from a card and by searching', async ({
   page,
 }) => {
   await page.goto('/?q=test+roasters')
@@ -146,9 +146,14 @@ test('include and exclude tags, from a card and by typing', async ({
   await expect(page.getByRole('status')).toHaveText('2 recipes')
   await expect(page).toHaveURL(/tags=Natural/)
 
-  // Exclude by typing (any case): drops the Ethiopian one.
-  await page.getByLabel('Tag', { exact: true }).fill('ethiopia')
-  await page.getByRole('button', { name: 'Exclude', exact: true }).click()
+  // Search tags by typing (any case, partial), add the match, then click
+  // it to exclude: drops the Ethiopian recipe.
+  await page.getByLabel('Tags', { exact: true }).fill('ethio')
+  await page.getByRole('button', { name: 'Add Ethiopia filter' }).click()
+  await expect(page.getByRole('status')).toHaveText('1 recipe')
+  await page
+    .getByRole('button', { name: 'Including Ethiopia. Switch to exclude.' })
+    .click()
   await expect(page.getByRole('status')).toHaveText('1 recipe')
   await expect(page.getByTestId('recipe-card')).toContainText(
     'House Espresso Blend',
@@ -165,6 +170,25 @@ test('include and exclude tags, from a card and by typing', async ({
   await page.reload()
   await expect(page.getByTestId('tag-exclude')).toHaveCount(2)
   await page.getByRole('button', { name: 'Remove Natural filter' }).click()
-  await page.getByRole('button', { name: 'Remove ethiopia filter' }).click()
+  await page.getByRole('button', { name: 'Remove Ethiopia filter' }).click()
   await expect(page.getByRole('status')).toHaveText('3 recipes')
+})
+
+test('tag search endpoint matches partial text and treats wildcards literally', async ({
+  request,
+}) => {
+  const search = async (q: string) =>
+    (
+      (await (
+        await request.get(`/api/catalog/tags?q=${encodeURIComponent(q)}`)
+      ).json()) as { tags: { value: string; count: number }[] }
+    ).tags
+
+  const natural = await search('natur')
+  expect(natural[0]?.value).toBe('Natural')
+  expect(natural[0]?.count).toBeGreaterThanOrEqual(2)
+
+  expect((await search('APPLE')).map((tag) => tag.value)).toContain('Red Apple')
+  expect(await search('%')).toEqual([])
+  expect(await search('')).toEqual([])
 })

@@ -2,8 +2,10 @@ import { z } from 'zod'
 import {
   catalogFacetsSchema,
   catalogPageSchema,
+  tagSearchSchema,
   type CatalogFacets,
   type CatalogPage,
+  type TagSearch,
 } from '@rebloomify/core'
 
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
@@ -25,6 +27,15 @@ export async function fetchCatalogFacets(
   signal?: AbortSignal,
 ): Promise<CatalogFacets> {
   return catalogFacetsSchema.parse(await getJson('/api/catalog/facets', signal))
+}
+
+/** Tags matching the typed text, best first. */
+export async function searchCatalogTags(
+  text: string,
+  signal?: AbortSignal,
+): Promise<TagSearch['tags']> {
+  const path = `/api/catalog/tags?q=${encodeURIComponent(text)}`
+  return tagSearchSchema.parse(await getJson(path, signal)).tags
 }
 
 const sessionUserSchema = z.object({

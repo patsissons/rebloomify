@@ -177,7 +177,6 @@ export function CataloguePage() {
         <TagFilterBar
           tags={params.tags}
           notTags={params.notTags}
-          suggestions={facets?.tags}
           onSet={onSetTag}
           onRemove={onRemoveTag}
         />

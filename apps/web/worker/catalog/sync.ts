@@ -1,4 +1,5 @@
 import type { RecipeType } from '@rebloomify/core'
+import { rebuildCatalogTags } from './search'
 import {
   fetchHubPage,
   HUB_SOURCE_ID,
@@ -110,5 +111,6 @@ export async function syncHubCatalog(
       if (pageIndex >= page.totalPages || page.items.length === 0) break
     }
   }
+  await rebuildCatalogTags(db)
   return result
 }

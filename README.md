@@ -19,6 +19,7 @@ The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/
 
 - `GET /api/catalog` — search and filter (`q`, `machine`, `cupType`, `roast`, `process`, `type`, `author` = `official`|`community`, `tags` and `notTags` as comma-separated lists, `sort`, `page`). A recipe must carry every tag in `tags` and none in `notTags`; tags match origins, varietals, processes and flavours, ignoring case.
 - `GET /api/catalog/facets` — filter values with counts.
+- `GET /api/catalog/tags?q=` — live tag search (partial, case-insensitive; up to 12 matches, prefix matches first). It reads the `catalog_tags` index, which is rebuilt at the end of every sync.
 
 ## Sign-in
 

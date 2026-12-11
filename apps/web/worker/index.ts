@@ -4,7 +4,12 @@ import { auth, setSessionCookie } from './auth/routes'
 import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
 import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
-import { catalogFacets, searchCatalog } from './catalog/search'
+import {
+  catalogFacets,
+  rebuildCatalogTags,
+  searchCatalog,
+  searchTags,
+} from './catalog/search'
 import { syncHubCatalog, upsertCatalogEntries } from './catalog/sync'
 
 const app = new Hono<{ Bindings: Env }>().basePath('/api')
@@ -23,6 +28,12 @@ app.get('/catalog', async (c) => {
 app.get('/catalog/facets', async (c) => {
   c.header('Cache-Control', 'public, max-age=300')
   return c.json(await catalogFacets(c.env.DB))
+})
+
+app.get('/catalog/tags', async (c) => {
+  c.header('Cache-Control', 'public, max-age=300')
+  const text = (c.req.query('q') ?? '').slice(0, 60)
+  return c.json(await searchTags(c.env.DB, text))
 })
 
 app.route('/auth', auth)
@@ -54,6 +65,7 @@ if (import.meta.env.DEV) {
     const items = await c.req.json<unknown[]>()
     const entries = items.flatMap((item) => mapHubItem(item, 'coffee') ?? [])
     await upsertCatalogEntries(c.env.DB, HUB_SOURCE_ID, entries)
+    await rebuildCatalogTags(c.env.DB)
     return c.json({ stored: entries.length })
   })
 

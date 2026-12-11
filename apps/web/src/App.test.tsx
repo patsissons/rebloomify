@@ -35,10 +35,6 @@ const facets: CatalogFacets = {
   cupTypes: [{ value: 'omni', count: 2 }],
   roasts: [{ value: '1', count: 2 }],
   processes: [{ value: 'Natural', count: 2 }],
-  tags: [
-    { value: 'Ethiopia', count: 2 },
-    { value: 'Honey', count: 1 },
-  ],
 }
 
 function stubApi(
@@ -56,6 +52,14 @@ function stubApi(
     vi.fn(async (path: string) => {
       requests.push(path)
       if (path === '/api/catalog/facets') return Response.json(facets)
+      if (path.startsWith('/api/catalog/tags')) {
+        return Response.json({
+          tags: [
+            { value: 'Kenya', count: 9 },
+            { value: 'Kenyan SL28', count: 2 },
+          ],
+        })
+      }
       if (path === '/api/auth/me') return Response.json({ user })
       if (path === '/api/auth/logout') {
         return Response.json({ logoutUrl: 'https://auth.example/logout' })
@@ -113,7 +117,10 @@ describe('App', () => {
     // Exactly one card: a leaked render from the previous test would add more.
     expect(await screen.findAllByTestId('recipe-card')).toHaveLength(1)
 
-    await userEvent.type(screen.getByRole('searchbox'), 'guji')
+    await userEvent.type(
+      screen.getByRole('searchbox', { name: 'Search recipes' }),
+      'guji',
+    )
     await userEvent.selectOptions(screen.getByLabelText('Machine'), 'studio')
 
     await vi.waitFor(() =>
@@ -289,18 +296,33 @@ describe('App', () => {
     expect(screen.queryByRole('list', { name: 'Tag filters' })).toBeNull()
   })
 
-  it('adds typed tags as include or exclude filters', async () => {
+  it('searches tags as you type and adds a clicked match as an include', async () => {
     const requests = stubApi(onePage([entry]))
     render(<App />)
     await screen.findByTestId('recipe-card')
 
-    await userEvent.type(screen.getByLabelText('Tag'), 'Kenya{Enter}')
-    await userEvent.type(screen.getByLabelText('Tag'), 'Honey')
-    await userEvent.click(screen.getByRole('button', { name: 'Exclude' }))
+    await userEvent.type(screen.getByLabelText('Tags'), 'ken')
+
+    const matches = await screen.findByRole('list', { name: 'Matching tags' })
+    // Typing is debounced: one search for the final text, not one per key.
+    expect(requests.filter((path) => path.includes('/tags'))).toEqual([
+      '/api/catalog/tags?q=ken',
+    ])
+
+    await userEvent.click(
+      within(matches).getByRole('button', { name: 'Add Kenya filter' }),
+    )
 
     await vi.waitFor(() =>
-      expect(requests).toContain('/api/catalog?tags=Kenya&notTags=Honey'),
+      expect(requests).toContain('/api/catalog?tags=Kenya'),
     )
-    expect(screen.getByLabelText('Tag')).toHaveValue('')
+    expect(screen.getByTestId('tag-include')).toHaveTextContent('Kenya')
+    // A tag already in the filters is no longer offered.
+    expect(
+      screen.queryByRole('button', { name: 'Add Kenya filter' }),
+    ).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Add Kenyan SL28 filter' }),
+    ).toBeInTheDocument()
   })
 })

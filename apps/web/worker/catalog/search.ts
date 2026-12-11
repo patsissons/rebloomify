@@ -1,10 +1,12 @@
 import {
   CATALOG_PAGE_SIZE,
+  TAG_SEARCH_LIMIT,
   toFtsQuery,
   type CatalogEntry,
   type CatalogFacets,
   type CatalogPage,
   type CatalogQuery,
+  type TagSearch,
 } from '@rebloomify/core'
 
 interface EntryRow {
@@ -146,7 +148,7 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
       `SELECT ${column} AS value, count(*) AS count FROM catalog_entries
        WHERE ${column} IS NOT NULL GROUP BY ${column} ORDER BY count DESC`,
     )
-  const [total, authors, machines, cupTypes, roasts, processes, tags] =
+  const [total, authors, machines, cupTypes, roasts, processes] =
     await db.batch<FacetRow | { total: number }>([
       db.prepare('SELECT count(*) AS total FROM catalog_entries'),
       db.prepare(
@@ -176,6 +178,50 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
     cupTypes: facet(cupTypes),
     roasts: facet(roasts).sort((a, b) => a.value.localeCompare(b.value)),
     processes: facet(processes),
-    tags: facet(tags),
   }
+}
+
+/**
+ * Rebuild the tag index from the catalogue. Run after anything changes
+ * catalogue entries (the sync, or seeding).
+ */
+export async function rebuildCatalogTags(db: D1Database): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM catalog_tags'),
+    db.prepare(
+      `INSERT INTO catalog_tags (tag, count)
+       SELECT value, count(*) FROM (
+         ${TAG_COLUMNS.map(
+           (column) =>
+             `SELECT j.value AS value FROM catalog_entries e, json_each(e.${column}) j`,
+         ).join(' UNION ALL ')}
+       )
+       GROUP BY value COLLATE NOCASE`,
+    ),
+  ])
+}
+
+/** Escape LIKE wildcards so user text only ever matches literally. */
+export function likeLiteral(text: string): string {
+  return text.replace(/[!%_]/g, (char) => `!${char}`)
+}
+
+/** Tags containing the text: prefix matches first, then most used. */
+export async function searchTags(
+  db: D1Database,
+  text: string,
+): Promise<TagSearch> {
+  const term = text.trim().toLowerCase()
+  if (!term) return { tags: [] }
+  const literal = likeLiteral(term)
+  const { results } = await db
+    .prepare(
+      `SELECT tag AS value, count FROM catalog_tags
+       WHERE lower(tag) LIKE ?1 ESCAPE '!'
+       ORDER BY lower(tag) LIKE ?2 ESCAPE '!' DESC, count DESC, tag
+       LIMIT ?3`,
+    )
+    .bind(`%${literal}%`, `${literal}%`, TAG_SEARCH_LIMIT)
+    .all<{ value: string; count: number }>()
+  return { tags: results }
 }

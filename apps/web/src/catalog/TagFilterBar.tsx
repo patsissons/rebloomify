@@ -1,10 +1,13 @@
-import { useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Minus, Plus, X } from 'lucide-react'
-import { parseTagList, type CatalogFacets } from '@rebloomify/core'
-import { Button } from '@/components/ui/button'
+import { parseTagList, type TagSearch } from '@rebloomify/core'
 import { Input } from '@/components/ui/input'
+import { searchCatalogTags } from '@/lib/api'
 import type { TagMode } from './tagFilters'
 
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** A tag in the filter list. Click it to flip between include and exclude. */
 function ActiveTag({
   tag,
   mode,
@@ -29,7 +32,7 @@ function ActiveTag({
     >
       <button
         type="button"
-        title={`Switch to ${other}`}
+        title={`Click to ${other} instead`}
         aria-label={`${mode === 'include' ? 'Including' : 'Excluding'} ${tag}. Switch to ${other}.`}
         className="hover:bg-accent flex items-center gap-1 py-1 pr-1.5 pl-2.5"
         onClick={() => onSet(tag, other)}
@@ -55,71 +58,98 @@ function ActiveTag({
   )
 }
 
+/** Debounced live search over every tag in the catalogue. */
+function useTagSearch(text: string) {
+  const term = text.trim()
+  const [found, setFound] = useState<{ term: string; tags: TagSearch['tags'] }>(
+    { term: '', tags: [] },
+  )
+
+  useEffect(() => {
+    if (!term) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      searchCatalogTags(term, controller.signal)
+        .then((tags) => setFound({ term, tags }))
+        .catch(() => {
+          if (!controller.signal.aborted) setFound({ term, tags: [] })
+        })
+    }, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [term])
+
+  // Results for an older term are not shown while the next search runs.
+  const current = term !== '' && found.term === term
+  return { tags: current ? found.tags : [], searched: current }
+}
+
 /**
- * Tag filters: recipes must carry every included tag and none of the
- * excluded ones. Tags can be typed here or picked by clicking one on a card.
+ * Tag filters. Type to search all tags and click a match to add it; click a
+ * tag on a recipe card to add it too. Tags start as "include"; clicking one
+ * in the list flips it to "exclude" (and back). Recipes must carry every
+ * included tag and none of the excluded ones.
  */
 export function TagFilterBar({
   tags,
   notTags,
-  suggestions,
   onSet,
   onRemove,
 }: {
   tags: string | undefined
   notTags: string | undefined
-  suggestions: CatalogFacets['tags'] | undefined
   onSet: (tag: string, mode: TagMode) => void
   onRemove: (tag: string) => void
 }) {
   const [text, setText] = useState('')
-  const listId = useId()
   const included = parseTagList(tags)
   const excluded = parseTagList(notTags)
-
-  const add = (mode: TagMode) => {
-    if (!text.trim()) return
-    onSet(text, mode)
-    setText('')
-  }
+  const active = [...included, ...excluded]
+  const { tags: matches, searched } = useTagSearch(text)
+  const available = matches.filter(
+    (match) => !active.some((tag) => same(tag, match.value)),
+  )
 
   return (
     <div className="flex flex-col gap-2">
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          add('include')
-        }}
-      >
-        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm sm:max-w-xs">
-          <span className="text-muted-foreground">Tag</span>
-          <Input
-            list={listId}
-            value={text}
-            placeholder="Origin, varietal, process or flavour"
-            onChange={(event) => setText(event.target.value)}
-          />
-          <datalist id={listId}>
-            {(suggestions ?? []).map((item) => (
-              <option key={item.value} value={item.value} />
+      <label className="flex flex-col gap-1 text-sm sm:max-w-sm">
+        <span className="text-muted-foreground">Tags</span>
+        <Input
+          type="search"
+          value={text}
+          placeholder="Find an origin, varietal, process or flavour"
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      {searched &&
+        (available.length > 0 ? (
+          <ul aria-label="Matching tags" className="flex flex-wrap gap-1.5">
+            {available.map((match) => (
+              <li key={match.value}>
+                <button
+                  type="button"
+                  aria-label={`Add ${match.value} filter`}
+                  className="hover:bg-accent rounded-md border px-2 py-0.5 text-sm"
+                  onClick={() => onSet(match.value, 'include')}
+                >
+                  {match.value}{' '}
+                  <span className="text-muted-foreground text-xs">
+                    {match.count}
+                  </span>
+                </button>
+              </li>
             ))}
-          </datalist>
-        </label>
-        <Button type="submit" variant="outline" size="sm" className="h-9">
-          <Plus aria-hidden="true" /> Include
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-9"
-          onClick={() => add('exclude')}
-        >
-          <Minus aria-hidden="true" /> Exclude
-        </Button>
-      </form>
-      {included.length + excluded.length > 0 && (
+          </ul>
+        ) : (
+          <p className="text-muted-foreground text-sm">
+            {matches.length > 0
+              ? 'Every matching tag is already in your filters.'
+              : 'No tags match.'}
+          </p>
+        ))}
+      {active.length > 0 && (
         <ul aria-label="Tag filters" className="flex flex-wrap gap-2">
           {included.map((tag) => (
             <ActiveTag

@@ -95,10 +95,14 @@ export const catalogFacetsSchema = z.object({
   cupTypes: facetSchema,
   roasts: facetSchema,
   processes: facetSchema,
-  /** Most common tags across origins, varietals, processes and flavours. */
-  tags: facetSchema,
 })
 export type CatalogFacets = z.infer<typeof catalogFacetsSchema>
+
+export const TAG_SEARCH_LIMIT = 12
+
+/** Response of `GET /api/catalog/tags?q=`: matching tags, best first. */
+export const tagSearchSchema = z.object({ tags: facetSchema })
+export type TagSearch = z.infer<typeof tagSearchSchema>
 
 export const ROAST_LABELS: Record<number, string> = {
   1: 'Light',

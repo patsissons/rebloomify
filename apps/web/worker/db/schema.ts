@@ -66,6 +66,20 @@ export const catalogEntries = sqliteTable(
   ],
 )
 
+/**
+ * Every distinct tag (origin, varietal, process, flavour) with how many
+ * catalogue entries carry it. Derived data, rebuilt after each sync so tag
+ * search does not have to scan the whole catalogue.
+ */
+export const catalogTags = sqliteTable(
+  'catalog_tags',
+  {
+    tag: text('tag').primaryKey(),
+    count: integer('count').notNull(),
+  },
+  (table) => [index('catalog_tags_count').on(table.count)],
+)
+
 /** A signed-in person. `sub` is the identity broker's subject claim. */
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
