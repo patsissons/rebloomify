@@ -2,6 +2,7 @@ import {
   CUP_TYPE_LABELS,
   MACHINE_LABELS,
   temperatureKind,
+  totalPourVolumeMl,
   type FieldChange,
   type Pour,
   type RangeIssue,
@@ -157,4 +158,71 @@ export function describeRangeIssue(issue: RangeIssue, tea = false): string {
     ? `steps of ${issue.step}`
     : `${issue.min}–${issue.max}${unit}`
   return `${label} ${formatValue(field, issue.value)} (${range})`
+}
+
+/** One setting of two recipes laid next to each other. */
+export interface CompareRow {
+  /** The pour (or steep) the row belongs to; null for recipe-wide settings. */
+  group: string | null
+  label: string
+  /** Null when that recipe has no such pour. */
+  left: string | null
+  right: string | null
+  changed: boolean
+}
+
+const agitation = (pour: Pour) =>
+  [pour.agitateBefore && 'before', pour.agitateAfter && 'after']
+    .filter(Boolean)
+    .join(' + ') || 'none'
+
+/**
+ * Two recipes as rows of matching settings, in recipe order, for a
+ * side-by-side view. Every setting is listed, not only the ones that
+ * differ; `changed` marks those that do. Pours are matched by position.
+ * `tea` words it for tea recipes (steeps and steep times).
+ */
+export function compareRecipes(
+  left: Recipe,
+  right: Recipe,
+  tea = false,
+): CompareRow[] {
+  const top = (
+    label: string,
+    value: (recipe: Recipe) => string,
+  ): CompareRow => {
+    const [a, b] = [value(left), value(right)]
+    return { group: null, label, left: a, right: b, changed: a !== b }
+  }
+  const rows: CompareRow[] = [
+    top('Machine', (recipe) => MACHINE_LABELS[recipe.machine]),
+    top('Brewer', (recipe) => CUP_TYPE_LABELS[recipe.cupType]),
+    top(tea ? 'Tea' : 'Dose', (recipe) => `${recipe.doseG} g`),
+    top('Ratio', (recipe) => `1:${recipe.ratio}`),
+    top('Grind', (recipe) => formatValue('grindSize', recipe.grindSize)),
+    top('Grinder speed', (recipe) => formatValue('rpm', recipe.rpm)),
+    top('Water', (recipe) => `${totalPourVolumeMl(recipe)} ml`),
+    top('Bypass', (recipe) => formatValue('bypass', recipe.bypass)),
+  ]
+  const count = Math.max(left.pours.length, right.pours.length)
+  for (let index = 0; index < count; index++) {
+    const [a, b] = [left.pours[index], right.pours[index]]
+    const field = (label: string, value: (pour: Pour) => string) => {
+      const [x, y] = [a ? value(a) : null, b ? value(b) : null]
+      rows.push({
+        group: pourName(index, tea),
+        label,
+        left: x,
+        right: y,
+        changed: x !== y,
+      })
+    }
+    field('Volume', (pour) => `${pour.volumeMl} ml`)
+    field('Temperature', (pour) => formatTemperature(pour.temperatureC))
+    field('Flow rate', (pour) => `${pour.flowRateMlPerS} ml/s`)
+    field('Pattern', (pour) => PATTERN_LABELS[pour.pattern])
+    field(tea ? 'Steep time' : 'Pause', (pour) => `${pour.pauseS} s`)
+    field('Agitate', agitation)
+  }
+  return rows
 }

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
 import { BranchPage } from './branches/BranchPage'
+import { ComparePage } from './branches/ComparePage'
 import { MePage } from './branches/MePage'
 import {
   NewRecipePage,
@@ -89,6 +90,7 @@ function Shell() {
           <Route path="/users/:userId" element={<ProfilePage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />
+          <Route path="/compare" element={<ComparePage />} />
           <Route path="/me" element={<MePage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<p>Page not found.</p>} />

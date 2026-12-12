@@ -37,46 +37,50 @@ export function BrewablesPage() {
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <section aria-label="Coffees and teas" className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold">Coffees and teas</h3>
-        {brewables.status === 'error' && (
-          <p role="alert">Coffees could not be loaded.</p>
-        )}
-        {brewables.status === 'ready' &&
-          (brewables.data.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              {settled ? 'No coffee or tea matches that.' : 'None yet.'}
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {brewables.data.map((brewable) => (
-                <li key={brewable.id}>
-                  <Link
-                    to={`/reblooms/${brewable.id}`}
-                    data-testid="brewable"
-                    className="hover:bg-accent block rounded-lg border p-3"
-                  >
-                    <BrewableSummary brewable={brewable} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ))}
-      </section>
-      <section aria-label="Recipes" className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold">Recipes</h3>
-        {recipes.status === 'error' && (
-          <p role="alert">Recipes could not be loaded.</p>
-        )}
-        {recipes.status === 'ready' &&
-          (recipes.data.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              {settled ? 'No recipe matches that.' : 'None yet.'}
-            </p>
-          ) : (
-            <BranchList branches={recipes.data} />
-          ))}
-      </section>
+      {/* Next to each other where there is room, so neither list hides
+          the other. */}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <section aria-label="Coffees and teas" className="flex flex-col gap-2">
+          <h3 className="text-lg font-semibold">Coffees and teas</h3>
+          {brewables.status === 'error' && (
+            <p role="alert">Coffees could not be loaded.</p>
+          )}
+          {brewables.status === 'ready' &&
+            (brewables.data.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {settled ? 'No coffee or tea matches that.' : 'None yet.'}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {brewables.data.map((brewable) => (
+                  <li key={brewable.id}>
+                    <Link
+                      to={`/reblooms/${brewable.id}`}
+                      data-testid="brewable"
+                      className="hover:bg-accent block rounded-lg border p-3"
+                    >
+                      <BrewableSummary brewable={brewable} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ))}
+        </section>
+        <section aria-label="Recipes" className="flex flex-col gap-2">
+          <h3 className="text-lg font-semibold">Recipes</h3>
+          {recipes.status === 'error' && (
+            <p role="alert">Recipes could not be loaded.</p>
+          )}
+          {recipes.status === 'ready' &&
+            (recipes.data.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {settled ? 'No recipe matches that.' : 'None yet.'}
+              </p>
+            ) : (
+              <BranchList branches={recipes.data} />
+            ))}
+        </section>
+      </div>
     </section>
   )
 }

@@ -544,3 +544,101 @@ test('search recipes by title, author, coffee or roaster', async ({
   await found.getByRole('link', { name: /Zesty/ }).click()
   await expect(page).toHaveURL(new RegExp(`/branches/${made.branchId}$`))
 })
+
+test('compare iterations side by side, and any two recipes', async ({
+  page,
+  request,
+}) => {
+  const number = unique()
+  await request.post(`/api/dev/login?as=comparer${number}`)
+  const first = await createRecipe(request, `Compare A ${number}`, {
+    name: `Compare coffee ${number}`,
+  })
+  // A second iteration of the first recipe: a finer grind.
+  const added = await request.post(
+    `/api/branches/${first.branchId}/iterations`,
+    { data: { recipe: { ...RECIPE, grindSize: 50 }, message: 'Finer' } },
+  )
+  expect(added.status()).toBe(201)
+  // Another recipe altogether: a bigger dose and a second pour.
+  const response = await request.post('/api/branches', {
+    data: {
+      title: `Compare B ${number}`,
+      recipe: {
+        ...RECIPE,
+        doseG: 18,
+        pours: [...RECIPE.pours, { ...RECIPE.pours[0], volumeMl: 48 }],
+      },
+    },
+  })
+  const { branchId: otherId } = await response.json()
+
+  // Two iterations of one recipe: the short list, then side by side.
+  await page.goto(`/branches/${first.branchId}`)
+  await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
+    'Grind',
+  )
+  await page.getByRole('button', { name: 'Side by side' }).click()
+  const table = page.getByRole('table', { name: 'Side by side' })
+  await expect(page.getByTestId('difference-count')).toHaveText(
+    '1 setting differs, highlighted below.',
+  )
+  await expect(table.locator('tr[data-changed="true"]')).toHaveCount(1)
+  await expect(table.locator('tr[data-changed="true"]')).toContainText(
+    /Grind.*55.*50/,
+  )
+  await expect(
+    table.getByRole('columnheader', { name: 'Iteration 1' }),
+  ).toBeVisible()
+  // Settings that are the same are still listed.
+  await expect(table.getByRole('row', { name: /Dose/ })).toContainText('15 g')
+
+  // Any other recipe: found by searching, compared at its latest iteration.
+  await page.getByRole('link', { name: 'Compare with another recipe' }).click()
+  await expect(page).toHaveURL(/\/compare\?a=/)
+  await page.getByLabel('Find the second recipe').fill(`Compare B ${number}`)
+  const choice = page.getByTestId('compare-choice')
+  await expect(choice).toHaveCount(1)
+  await choice.click()
+  await expect(page).toHaveURL(/[?&]b=/)
+  const wide = page.getByRole('table', { name: 'Side by side' })
+  await expect(
+    wide.getByRole('columnheader', {
+      name: `Compare A ${number} · iteration 2`,
+    }),
+  ).toBeVisible()
+  await expect(
+    wide.getByRole('columnheader', {
+      name: `Compare B ${number} · iteration 1`,
+    }),
+  ).toBeVisible()
+  await expect(wide.getByRole('row', { name: /Dose/ })).toContainText(
+    /15 g.*18 g/,
+  )
+  // The second pour exists only in the other recipe.
+  await expect(
+    wide.getByRole('row', { name: /Volume.*—.*48 ml/ }),
+  ).toBeVisible()
+
+  // Switch the first side to its earlier iteration; the link keeps both.
+  await page.getByLabel('Iteration of the first recipe').selectOption({
+    label: `Iteration 1 (Test comparer${number})`,
+  })
+  await expect(
+    wide.getByRole('columnheader', {
+      name: `Compare A ${number} · iteration 1`,
+    }),
+  ).toBeVisible()
+  await page.reload()
+  await expect(wide.getByRole('row', { name: /^Grind 55/ })).toContainText(
+    /55.*55/,
+  )
+  await expect(
+    page.getByRole('link', { name: `Compare B ${number}` }),
+  ).toHaveAttribute('href', new RegExp(`/branches/${otherId}`))
+  // The short list of changes is one click away here too.
+  await page.getByRole('button', { name: 'Changes only' }).click()
+  await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
+    'Dose',
+  )
+})

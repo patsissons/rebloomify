@@ -32,7 +32,7 @@ import {
   uploadBranchPhoto,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
-import { DiffView } from '@/recipes/DiffView'
+import { Comparison } from '@/recipes/Comparison'
 import { RecipeView } from '@/recipes/RecipeView'
 import { signInUrl, useSession } from '@/session/SessionContext'
 import { CoffeeDetailsFields } from './CoffeeDetailsFields'
@@ -285,8 +285,8 @@ function BranchView({
             <PublishedLinks iteration={selected} />
             <RecipeView recipe={selected.recipe} />
 
-            {history.length > 1 && (
-              <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2">
+              {history.length > 1 && (
                 <label className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-medium">Compare with</span>
                   <select
@@ -307,11 +307,23 @@ function BranchView({
                       ))}
                   </select>
                 </label>
-                {base && (
-                  <DiffView before={base.recipe} after={selected.recipe} />
-                )}
-              </div>
-            )}
+              )}
+              {base && (
+                <Comparison
+                  // A fresh comparison starts on the short list of changes.
+                  key={`${base.id}:${selected.id}`}
+                  before={base.recipe}
+                  after={selected.recipe}
+                  beforeLabel={label(base)}
+                  afterLabel={label(selected)}
+                />
+              )}
+              <p className="text-sm">
+                <Link to={`/compare?a=${selected.id}`} className="underline">
+                  Compare with another recipe
+                </Link>
+              </p>
+            </div>
           </div>
         )}
       </div>

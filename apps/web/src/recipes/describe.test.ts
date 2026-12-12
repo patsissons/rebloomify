@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { diffRecipes, type Recipe } from '@rebloomify/core'
-import { describeDiff, describeRangeIssue } from './describe'
+import { compareRecipes, describeDiff, describeRangeIssue } from './describe'
 
 const pour = (volumeMl: number, temperatureC: number) => ({
   volumeMl,
@@ -178,5 +178,65 @@ describe('tea wording', () => {
         true,
       ),
     ).toBe('Steep 2 steep time 400 s (0–345 s)')
+  })
+})
+
+describe('compareRecipes', () => {
+  it('lists every setting of both recipes and marks the ones that differ', () => {
+    const next: Recipe = {
+      ...base,
+      grindSize: null,
+      bypass: { volumeMl: 30, temperatureC: 85 },
+      pours: [pour(45, 92), { ...pour(95, 94), agitateAfter: true }],
+    }
+    const rows = compareRecipes(base, next)
+
+    // 8 recipe-wide settings, then 6 for each of the 3 pour positions.
+    expect(rows).toHaveLength(8 + 3 * 6)
+    expect(rows.filter((row) => row.changed).map((row) => row.label)).toEqual([
+      'Grind',
+      'Water',
+      'Bypass',
+      'Temperature',
+      'Agitate',
+      // The third pour exists on one side only.
+      'Volume',
+      'Temperature',
+      'Flow rate',
+      'Pattern',
+      'Pause',
+      'Agitate',
+    ])
+    expect(rows.find((row) => row.label === 'Grind')).toEqual({
+      group: null,
+      label: 'Grind',
+      left: '55',
+      right: 'off (pre-ground)',
+      changed: true,
+    })
+    expect(rows.find((row) => row.label === 'Bypass')).toMatchObject({
+      left: 'none',
+      right: '30 ml at 85 °C',
+    })
+    expect(
+      rows.find((row) => row.group === 'Pour 2' && row.label === 'Agitate'),
+    ).toMatchObject({ left: 'none', right: 'after', changed: true })
+    expect(
+      rows.find((row) => row.group === 'Pour 3' && row.label === 'Volume'),
+    ).toEqual({
+      group: 'Pour 3',
+      label: 'Volume',
+      left: '100 ml',
+      right: null,
+      changed: true,
+    })
+  })
+
+  it('marks nothing when the recipes are the same, and words tea as steeps', () => {
+    const rows = compareRecipes(base, base, true)
+    expect(rows.some((row) => row.changed)).toBe(false)
+    expect(rows.map((row) => row.group)).toContain('Steep 1')
+    expect(rows.map((row) => row.label)).toContain('Steep time')
+    expect(rows.map((row) => row.label)).toContain('Tea')
   })
 })
