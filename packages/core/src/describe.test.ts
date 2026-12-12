@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { diffRecipes, type Recipe } from '@rebloomify/core'
+import { diffRecipes } from './diff'
+import type { Recipe } from './recipe'
 import { compareRecipes, describeDiff, describeRangeIssue } from './describe'
 
 const pour = (volumeMl: number, temperatureC: number) => ({

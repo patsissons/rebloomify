@@ -1,14 +1,16 @@
+import { CUP_TYPE_LABELS, MACHINE_LABELS } from './catalog'
+import type { FieldChange, RecipeDiff } from './diff'
 import {
-  CUP_TYPE_LABELS,
-  MACHINE_LABELS,
   temperatureKind,
   totalPourVolumeMl,
-  type FieldChange,
   type Pour,
   type RangeIssue,
   type Recipe,
-  type RecipeDiff,
-} from '@rebloomify/core'
+} from './recipe'
+
+// How recipes, their differences and their range problems are worded.
+// Shared by the web app and by the pages the Worker renders for search
+// engines, so both say the same thing.
 
 export const PATTERN_LABELS = {
   centered: 'Centered',

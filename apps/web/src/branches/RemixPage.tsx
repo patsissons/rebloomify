@@ -29,7 +29,7 @@ import {
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { useUndoable } from '@/lib/useUndoable'
-import { describeRangeIssue } from '@/recipes/describe'
+import { describeRangeIssue } from '@rebloomify/core'
 import { DiffView } from '@/recipes/DiffView'
 import { RecipeEditor } from '@/recipes/RecipeEditor'
 import { signInUrl, useSession } from '@/session/SessionContext'

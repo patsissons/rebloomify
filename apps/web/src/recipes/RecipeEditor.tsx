@@ -21,7 +21,7 @@ import {
   formatTemperature,
   PATTERN_LABELS,
   pourName as namePour,
-} from './describe'
+} from '@rebloomify/core'
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value))

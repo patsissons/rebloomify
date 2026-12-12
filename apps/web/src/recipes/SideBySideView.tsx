@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { isTea, type Recipe } from '@rebloomify/core'
-import { compareRecipes, type CompareRow } from './describe'
+import { compareRecipes, type CompareRow } from '@rebloomify/core'
 
 function Cell({ value, changed }: { value: string | null; changed: boolean }) {
   return (

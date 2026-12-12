@@ -12,6 +12,7 @@ import { backfillBrewables } from './brewables/store'
 import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
 import { hubRoutes } from './hub/routes'
 import { mediaRoutes } from './media/routes'
+import { applyPage, pageFor, ROBOTS, sitemap } from './seo'
 import { HUB_SOURCE_ID, mapHubItem } from './catalog/hub'
 import {
   catalogFacets,
@@ -154,10 +155,36 @@ export default {
     const redirect = canonicalRedirect(request.url)
     if (redirect) return Response.redirect(redirect, 301)
 
-    if (new URL(request.url).pathname.startsWith('/api/')) {
-      return app.fetch(request, env, ctx)
+    const { pathname } = new URL(request.url)
+    if (pathname.startsWith('/api/')) return app.fetch(request, env, ctx)
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return env.ASSETS.fetch(request)
     }
-    return env.ASSETS.fetch(request)
+    if (pathname === '/robots.txt') {
+      return new Response(ROBOTS, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      })
+    }
+    if (pathname === '/sitemap.xml') {
+      return new Response(await sitemap(env.DB), {
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      })
+    }
+    // Recipes, coffees and profiles are sent with their own title, summary
+    // and content, for search engines and link previews (see worker/seo).
+    const page = await pageFor(env.DB, pathname).catch(() => null)
+    if (!page) return env.ASSETS.fetch(request)
+    // Ask for the app's HTML afresh: a "not modified" answer has no body
+    // to put the page into.
+    const headers = new Headers(request.headers)
+    headers.delete('If-None-Match')
+    headers.delete('If-Modified-Since')
+    const html = await env.ASSETS.fetch(new Request(request.url, { headers }))
+    const type = html.headers.get('Content-Type') ?? ''
+    return html.ok && type.includes('text/html') ? applyPage(html, page) : html
   },
   async scheduled(_controller, env) {
     const result = await syncHubCatalog(env.DB)

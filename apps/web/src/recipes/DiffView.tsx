@@ -1,5 +1,5 @@
 import { diffRecipes, isTea, type Recipe } from '@rebloomify/core'
-import { describeDiff } from './describe'
+import { describeDiff } from '@rebloomify/core'
 
 /** What changed between two recipes, as a readable list. */
 export function DiffView({ before, after }: { before: Recipe; after: Recipe }) {

@@ -5,7 +5,7 @@ import {
   totalPourVolumeMl,
   type Recipe,
 } from '@rebloomify/core'
-import { formatTemperature, PATTERN_LABELS, pourName } from './describe'
+import { formatTemperature, PATTERN_LABELS, pourName } from '@rebloomify/core'
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

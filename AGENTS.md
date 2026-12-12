@@ -23,3 +23,4 @@ After making changes from a prompt and BEFORE committing:
 - Every recipe (branch) belongs to a shared coffee or tea (a "brewable" in the code) where one can be worked out; the rules live in `resolveBrewableId` (`apps/web/worker/brewables/store.ts`). Anything that creates a branch or changes its coffee details must go through it.
 - Tests never contact xBloom's hub: the dev server uses a stand-in (`apps/web/worker/hub/devHubFetcher.ts`) that approves QR logins and records submitted shares at `/api/dev/hub-shares`.
 - Tests never call OpenRouter: the dev server uses a stand-in (`apps/web/worker/ai/devAiFetcher.ts`).
+- Public pages (recipes, coffees, profiles, ReBlooms) are also rendered by the Worker for search engines (`apps/web/worker/seo/pages.ts`). When one of those pages gains something worth finding, add it there too, and pass every piece of text through `escapeHtml`.

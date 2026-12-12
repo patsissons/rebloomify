@@ -176,6 +176,17 @@ Recipe photos are stored in the `rebloomify-media` R2 bucket, which exists on th
 REBLOOMIFY_MEDIA=off pnpm run deploy
 ```
 
+## Pages for search engines and link previews
+
+The site is a single-page app, so on its own every address would send the same HTML. For the public pages the Worker fills that HTML in before sending it (`apps/web/worker/seo`):
+
+- **Recipes** (`/branches/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
+- A recipe, coffee or person that does not exist answers 404 and is marked `noindex`.
+- Personal pages and tools (`/me`, `/settings`, `/new`, `/remix/*`, `/compare`) are marked `noindex`.
+- `/sitemap.xml` lists every recipe, coffee and profile; `/robots.txt` points at it and keeps crawlers out of `/api/` (photos excepted).
+
+The wording comes from the same functions the app uses (`packages/core/src/describe.ts`). `pages.ts` builds each page from data and is unit-tested; everything it puts into the HTML goes through `escapeHtml`.
+
 ## Roadmap notes
 
 - **Other recipe sources are deferred** until the initial build is finished. Only the xBloom Recipe Hub is synced for now. Candidates to look at afterwards: the roaster pages that publish xBloom share links (Quarter Horse, 12cups, xBloom Thailand) as attributed link sets, and lodywgumce.tv's original recipes. Each needs its own check of terms and permission before it is added, and entries must be de-duplicated on xBloom's recipe id. `sources` and `catalog_entries.source_id` already allow more than one source.
