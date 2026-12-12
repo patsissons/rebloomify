@@ -238,8 +238,9 @@ export function RecipeCard({
           </p>
         )}
         {/* One row of actions on ReBloomify, then the way out to xBloom
-            and the pick for comparing. */}
-        <div className="flex items-center gap-2">
+            and the pick for comparing. The row wraps on the narrowest
+            phones instead of pushing the card wider than the screen. */}
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="ghost"
             size="sm"

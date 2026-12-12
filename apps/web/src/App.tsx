@@ -61,7 +61,8 @@ function Shell() {
             Find recipes for xBloom coffee machines.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        {/* Wraps on the narrowest phones instead of widening the page. */}
+        <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="ghost" size="sm">
             <Link to="/reblooms">ReBlooms</Link>
           </Button>
