@@ -4,6 +4,7 @@ import {
   createBranchSchema,
   createIterationSchema,
   publishIterationSchema,
+  shareLinkSchema,
   updateBranchSchema,
 } from '@rebloomify/core'
 import {
@@ -16,6 +17,8 @@ import {
   addIteration,
   createBranch,
   ensureUpstreamForEntry,
+  ensureUpstreamForShareLink,
+  previewShareLink,
   getBranchDetail,
   getBranchSummary,
   getIteration,
@@ -32,8 +35,9 @@ import {
 
 type Bindings = { Bindings: Env }
 
-const INGEST_STATUS = {
+export const INGEST_STATUS = {
   'not-found': 404,
+  'not-a-share-link': 400,
   'source-unavailable': 502,
   malformed: 502,
   'tea-unsupported': 422,
@@ -155,17 +159,20 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
       await c.req.json().catch(() => null),
     )
     if (!body.success) return c.json({ error: 'Invalid recipe' }, 400)
-    const { fromEntryId, fromIterationId, ...rest } = body.data
+    const { fromEntryId, fromIterationId, fromShareUrl, ...rest } = body.data
 
-    // Saving a remix of a catalogue recipe is the moment that recipe is
-    // stored, as the origin the new branch is forked from.
+    // Saving a remix of a catalogue recipe or a share link is the moment
+    // that recipe is stored, as the origin the new branch is forked from.
     let origin = fromIterationId
-    if (fromEntryId !== undefined) {
-      const upstream = await ensureUpstreamForEntry(
-        c.env.DB,
-        fromEntryId,
-        shareFetcher,
-      )
+    if (fromEntryId !== undefined || fromShareUrl !== undefined) {
+      const upstream =
+        fromEntryId !== undefined
+          ? await ensureUpstreamForEntry(c.env.DB, fromEntryId, shareFetcher)
+          : await ensureUpstreamForShareLink(
+              c.env.DB,
+              fromShareUrl!,
+              shareFetcher,
+            )
       if (!upstream.ok) {
         return c.json(
           { error: upstream.reason },
@@ -180,6 +187,41 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
       ...(origin ? { fromIterationId: origin } : {}),
     })
     return created ? c.json(created, 201) : c.json({ error: 'not-found' }, 404)
+  })
+
+  /**
+   * The recipe behind a pasted xBloom share link, to open in the remix
+   * editor. Stores nothing.
+   */
+  routes.post('/share-link/preview', async (c) => {
+    if (!(await currentUser(c))) return signInRequired(c)
+    const body = shareLinkSchema.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'not-a-share-link' }, 400)
+    const result = await previewShareLink(
+      c.env.DB,
+      body.data.shareUrl,
+      shareFetcher,
+    )
+    if (!result.ok) {
+      return c.json({ error: result.reason }, INGEST_STATUS[result.reason])
+    }
+    return c.json(result.preview)
+  })
+
+  /** Keep the recipe behind a share link as it is, without remixing it. */
+  routes.post('/share-link/import', async (c) => {
+    if (!(await currentUser(c))) return signInRequired(c)
+    const body = shareLinkSchema.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'not-a-share-link' }, 400)
+    const result = await ensureUpstreamForShareLink(
+      c.env.DB,
+      body.data.shareUrl,
+      shareFetcher,
+    )
+    if (!result.ok) {
+      return c.json({ error: result.reason }, INGEST_STATUS[result.reason])
+    }
+    return c.json({ branchId: result.branchId }, 201)
   })
 
   /** Change a branch's title or coffee details (roaster, regions). */

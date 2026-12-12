@@ -1,7 +1,16 @@
 import { useState } from 'react'
 import { Heart } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import type { BranchDetail, CoffeeDetails, Iteration } from '@rebloomify/core'
+import { Coffee as CoffeeIcon } from 'lucide-react'
+import {
+  formatRating,
+  type BranchDetail,
+  type CoffeeDetails,
+  type Iteration,
+} from '@rebloomify/core'
+import { BrewDialog } from '@/brews/BrewDialog'
+import { BrewList } from '@/brews/BrewList'
+import { AttachCoffee } from '@/coffees/AttachCoffee'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,6 +25,8 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
   fetchBranch,
+  fetchBranchBrews,
+  logIterationBrew,
   removeBranchPhoto,
   updateBranch,
   uploadBranchPhoto,
@@ -65,6 +76,10 @@ function BranchView({
 }) {
   const { user } = useSession()
   const isOwner = user !== null && branch.ownerId === user.id
+  // Reloaded whenever the branch is (a brew logged or removed bumps both).
+  const brews = useLoad(`branch-brews:${branch.id}:${branch.brews}`, (signal) =>
+    fetchBranchBrews(branch.id, signal),
+  )
   // Everything this branch's iterations can be compared against: its own
   // history plus the iteration it was forked from.
   const origin = branch.forkedFrom?.iteration
@@ -105,7 +120,12 @@ function BranchView({
         </h2>
         <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
           {branch.ownerId ? (
-            <span>by {branch.ownerName}</span>
+            <span>
+              by{' '}
+              <Link to={`/users/${branch.ownerId}`} className="underline">
+                {branch.ownerName}
+              </Link>
+            </span>
           ) : (
             <Badge variant="secondary">As published on xBloom</Badge>
           )}
@@ -143,6 +163,24 @@ function BranchView({
             {coffee.roasterRegion ? ` · ${coffee.roasterRegion}` : ''}
           </p>
         )}
+        {branch.coffeeId ? (
+          <p className="text-sm">
+            <Link
+              to={`/coffees/${branch.coffeeId}`}
+              data-testid="coffee-link"
+              className="underline"
+            >
+              All recipes for this coffee
+            </Link>
+          </p>
+        ) : (
+          // A recipe from xBloom has no owner to do this, so anyone signed
+          // in can say which coffee it is for.
+          user &&
+          !branch.ownerId && (
+            <AttachCoffee branchId={branch.id} onChanged={onChanged} />
+          )
+        )}
         {isOwner && <EditDetails branch={branch} onChanged={onChanged} />}
         {branch.forkedFrom && (
           <p className="text-sm">
@@ -178,6 +216,13 @@ function BranchView({
                 <span className="text-muted-foreground block">
                   {item.authorName} · {formatDate(item.createdAt)}
                 </span>
+                {item.brews > 0 && (
+                  <span className="text-muted-foreground block">
+                    {item.brews} {item.brews === 1 ? 'brew' : 'brews'}
+                    {item.rating !== null &&
+                      ` · rated ${formatRating(item.rating)} of 5`}
+                  </span>
+                )}
                 {item.message && (
                   <span className="mt-1 block">{item.message}</span>
                 )}
@@ -195,11 +240,35 @@ function BranchView({
                   data-testid="iteration-author"
                   className="text-muted-foreground text-sm"
                 >
-                  by {selected.authorName} · {formatDate(selected.createdAt)}
+                  by{' '}
+                  {selected.authorId ? (
+                    <Link
+                      to={`/users/${selected.authorId}`}
+                      className="underline"
+                    >
+                      {selected.authorName}
+                    </Link>
+                  ) : (
+                    selected.authorName
+                  )}{' '}
+                  · {formatDate(selected.createdAt)}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <FavouriteIterationButton iteration={selected} />
+                <BrewDialog
+                  recipeName={`${branch.title} (${label(selected).toLowerCase()})`}
+                  trigger={
+                    <Button variant="outline" size="sm">
+                      <CoffeeIcon aria-hidden="true" /> Log a brew
+                    </Button>
+                  }
+                  onLog={async (brew) => {
+                    await logIterationBrew(selected.id, brew)
+                    onChanged()
+                    return null
+                  }}
+                />
                 {isOwner && selected.branchId === branch.id && (
                   <PublishPanel
                     iteration={selected}
@@ -247,6 +316,18 @@ function BranchView({
         )}
       </div>
 
+      <div className="flex flex-col gap-2">
+        <h3 className="font-medium">Brews of this recipe</h3>
+        {brews.status === 'ready' && (
+          <BrewList
+            brews={brews.data}
+            hide="recipe"
+            empty="Nobody has logged a brew of this recipe yet."
+            onChanged={onChanged}
+          />
+        )}
+      </div>
+
       {branch.forks.length > 0 && (
         <div className="flex flex-col gap-2">
           <h3 className="font-medium">Remixes of this recipe</h3>
@@ -257,8 +338,14 @@ function BranchView({
                   {fork.title}
                 </Link>{' '}
                 <span className="text-muted-foreground">
-                  {fork.ownerName ? `by ${fork.ownerName}` : 'from xBloom'} ·{' '}
-                  {fork.iterationCount}{' '}
+                  {fork.ownerId ? (
+                    <Link to={`/users/${fork.ownerId}`} className="underline">
+                      by {fork.ownerName}
+                    </Link>
+                  ) : (
+                    'from xBloom'
+                  )}{' '}
+                  · {fork.iterationCount}{' '}
                   {fork.iterationCount === 1 ? 'iteration' : 'iterations'}
                 </span>
               </li>
@@ -290,6 +377,7 @@ function EditDetails({
     process: branch.coffee.process,
     varietal: branch.coffee.varietal,
   })
+  const [coffeeId, setCoffeeId] = useState(branch.coffeeId)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -315,7 +403,13 @@ function EditDetails({
             setBusy(true)
             setFailed(false)
             try {
-              await updateBranch(branch.id, { title, description, coffee })
+              await updateBranch(branch.id, {
+                title,
+                description,
+                coffee,
+                // Without a chosen coffee, it follows the coffee's name.
+                ...(coffeeId ? { coffeeId } : {}),
+              })
               // A data URL is a newly chosen photo; null means it was removed.
               if (photo?.startsWith('data:')) {
                 await uploadBranchPhoto(branch.id, photo)
@@ -352,6 +446,8 @@ function EditDetails({
             onChange={setCoffee}
             photo={photo}
             onPhoto={setPhoto}
+            coffeeId={coffeeId}
+            onCoffeeId={setCoffeeId}
           />
           {failed && (
             <p role="alert" className="text-destructive text-sm">

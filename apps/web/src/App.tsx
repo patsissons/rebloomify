@@ -5,7 +5,15 @@ import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
 import { BranchPage } from './branches/BranchPage'
 import { MePage } from './branches/MePage'
-import { NewRecipePage, RemixEntryPage, RemixPage } from './branches/RemixPage'
+import {
+  NewRecipePage,
+  RemixEntryPage,
+  RemixLinkPage,
+  RemixPage,
+} from './branches/RemixPage'
+import { CoffeePage } from './coffees/CoffeePage'
+import { CoffeesPage } from './coffees/CoffeesPage'
+import { ProfilePage } from './profiles/ProfilePage'
 import { CataloguePage } from './catalog/CataloguePage'
 import { SessionProvider } from './session/SessionContext'
 import { SettingsPage } from './settings/SettingsPage'
@@ -53,6 +61,9 @@ function Shell() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/coffees">Coffees</Link>
+          </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/new">
               <Plus aria-hidden="true" /> New recipe
@@ -72,6 +83,10 @@ function Shell() {
           <Route path="/" element={<CataloguePage />} />
           <Route path="/new" element={<NewRecipePage />} />
           <Route path="/remix/entry/:entryId" element={<RemixEntryPage />} />
+          <Route path="/remix/link" element={<RemixLinkPage />} />
+          <Route path="/coffees" element={<CoffeesPage />} />
+          <Route path="/coffees/:coffeeId" element={<CoffeePage />} />
+          <Route path="/users/:userId" element={<ProfilePage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />
           <Route path="/me" element={<MePage />} />

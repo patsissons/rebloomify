@@ -1,0 +1,147 @@
+import { Hono, type Context } from 'hono'
+import { getCookie } from 'hono/cookie'
+import { attachCoffeeSchema, logBrewSchema } from '@rebloomify/core'
+import {
+  getSessionUser,
+  SESSION_COOKIE,
+  type SessionUser,
+} from '../auth/sessions'
+import { INGEST_STATUS } from '../branches/routes'
+import {
+  ensureUpstreamForEntry,
+  listBranchesForCoffee,
+  listBranchesForUser,
+} from '../branches/store'
+import {
+  attachBranchToCoffee,
+  getCoffee,
+  searchCoffees,
+} from '../coffees/store'
+import { deleteBrew, getPublicUser, listBrews, logBrew } from './store'
+
+type Bindings = { Bindings: Env }
+
+/**
+ * Brew logging, shared coffees and public profiles. `shareFetcher` is how a
+ * catalogue recipe is fetched from xBloom the first time it is brewed.
+ */
+export function brewRoutes(shareFetcher: typeof fetch = fetch) {
+  const routes = new Hono<Bindings>()
+
+  const currentUser = (c: Context<Bindings>): Promise<SessionUser | null> =>
+    getSessionUser(c.env.DB, getCookie(c, SESSION_COOKIE))
+  const signInRequired = (c: Context<Bindings>) =>
+    c.json({ error: 'Sign in required' }, 401)
+  const brewBody = async (c: Context<Bindings>) =>
+    logBrewSchema.safeParse(await c.req.json().catch(() => null))
+
+  routes.use('*', async (c, next) => {
+    await next()
+    c.header('Cache-Control', 'no-store')
+  })
+
+  /** Log a brew of one exact iteration. */
+  routes.post('/iterations/:id/brews', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = await brewBody(c)
+    if (!body.success) return c.json({ error: 'Invalid brew' }, 400)
+    const logged = await logBrew(c.env.DB, user, c.req.param('id'), body.data)
+    return logged ? c.json(logged, 201) : c.json({ error: 'not-found' }, 404)
+  })
+
+  /**
+   * Log a brew of a catalogue recipe. Brewing it is one of the actions that
+   * stores the recipe, so the brew has an exact iteration to refer to.
+   */
+  routes.post('/catalog/:id/brews', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id) || id <= 0) {
+      return c.json({ error: 'not-found' }, 404)
+    }
+    const body = await brewBody(c)
+    if (!body.success) return c.json({ error: 'Invalid brew' }, 400)
+    const upstream = await ensureUpstreamForEntry(c.env.DB, id, shareFetcher)
+    if (!upstream.ok) {
+      return c.json({ error: upstream.reason }, INGEST_STATUS[upstream.reason])
+    }
+    const logged = await logBrew(
+      c.env.DB,
+      user,
+      upstream.iterationId,
+      body.data,
+    )
+    return logged ? c.json(logged, 201) : c.json({ error: 'not-found' }, 404)
+  })
+
+  routes.delete('/brews/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const removed = await deleteBrew(c.env.DB, user, c.req.param('id'))
+    return removed ? c.json({ ok: true }) : c.json({ error: 'not-found' }, 404)
+  })
+
+  routes.get('/me/brews', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    return c.json({ brews: await listBrews(c.env.DB, { userId: user.id }) })
+  })
+
+  routes.get('/branches/:id/brews', async (c) =>
+    c.json({
+      brews: await listBrews(c.env.DB, { branchId: c.req.param('id') }),
+    }),
+  )
+
+  /** A person's public page. */
+  routes.get('/users/:id', async (c) => {
+    const user = await getPublicUser(c.env.DB, c.req.param('id'))
+    if (!user) return c.json({ error: 'not-found' }, 404)
+    const [branches, brews] = await Promise.all([
+      listBranchesForUser(c.env.DB, user.id),
+      listBrews(c.env.DB, { userId: user.id }, 30),
+    ])
+    return c.json({ user, branches, brews })
+  })
+
+  routes.get('/coffees', async (c) =>
+    c.json({
+      coffees: await searchCoffees(
+        c.env.DB,
+        (c.req.query('q') ?? '').slice(0, 80),
+      ),
+    }),
+  )
+
+  routes.get('/coffees/:id', async (c) => {
+    const coffee = await getCoffee(c.env.DB, c.req.param('id'))
+    if (!coffee) return c.json({ error: 'not-found' }, 404)
+    const [branches, brews] = await Promise.all([
+      listBranchesForCoffee(c.env.DB, coffee.id),
+      listBrews(c.env.DB, { coffeeId: coffee.id }, 30),
+    ])
+    return c.json({ coffee, branches, brews })
+  })
+
+  /** Attach a recipe to a coffee by hand. */
+  routes.put('/branches/:id/coffee', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = attachCoffeeSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid coffee' }, 400)
+    const result = await attachBranchToCoffee(
+      c.env.DB,
+      user.id,
+      c.req.param('id'),
+      body.data,
+    )
+    if (result === 'ok') return c.json({ ok: true })
+    return c.json({ error: result }, result === 'forbidden' ? 403 : 404)
+  })
+
+  return routes
+}

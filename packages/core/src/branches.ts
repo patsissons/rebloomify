@@ -45,6 +45,11 @@ export const updateBranchSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   description: descriptionSchema.optional(),
   coffee: coffeeDetailsSchema.optional(),
+  /**
+   * The shared coffee this recipe belongs to: an id to attach it, null to
+   * detach it. Left out, the coffee is worked out from the coffee's name.
+   */
+  coffeeId: z.string().min(1).nullable().optional(),
 })
 export type UpdateBranch = z.infer<typeof updateBranchSchema>
 
@@ -54,12 +59,17 @@ export const iterationSchema = z.object({
   branchId: z.string(),
   /** The iteration this one was made from; null for the first on a root. */
   parentId: z.string().nullable(),
+  /** The author's ReBloomify account; null for recipes from a source. */
+  authorId: z.string().nullable().default(null),
   authorName: z.string(),
   message: z.string(),
   recipe: recipeSchema,
   createdAt: z.number(),
   /** How many ReBloomify users have favourited this exact iteration. */
   favourites: z.number().int().default(0),
+  /** Brews logged of this exact iteration, and their average rating. */
+  brews: z.number().int().default(0),
+  rating: z.number().nullable().default(null),
   /**
    * Where this iteration lives on xBloom, once its author has recreated it
    * there and linked it back. `hubUrl` appears after the recipe has also
@@ -85,6 +95,11 @@ export const branchSummarySchema = z.object({
   catalogEntryId: z.number().nullable(),
   sourceUrl: z.string().nullable(),
   coffee: coffeeSchema,
+  /** The shared coffee this recipe is attached to, if any. */
+  coffeeId: z.string().nullable().default(null),
+  /** Brews logged across its iterations, and their average rating. */
+  brews: z.number().int().default(0),
+  rating: z.number().nullable().default(null),
   iterationCount: z.number(),
   updatedAt: z.number(),
 })
@@ -110,25 +125,34 @@ const messageSchema = z.string().trim().max(500).default('')
 
 /**
  * Body of `POST /api/branches`: start a branch from scratch (no origin),
- * or by remixing either an existing iteration or a catalogue recipe. Remixing a catalogue recipe is
- * what stores that recipe on ReBloomify (as the branch's origin); merely
+ * or by remixing an existing iteration, a catalogue recipe or a recipe
+ * behind an xBloom share link. Remixing a catalogue recipe or a share link
+ * is what stores that recipe on ReBloomify (as the branch's origin); merely
  * opening it in the editor stores nothing.
  */
 export const createBranchSchema = z
   .object({
     fromIterationId: z.string().min(1).optional(),
     fromEntryId: z.number().int().positive().optional(),
+    fromShareUrl: z.string().trim().min(1).max(500).optional(),
     title: z.string().trim().min(1).max(120),
     recipe: recipeSchema,
     message: messageSchema,
     /** Coffee details to set on the new branch, over those it inherits. */
     coffee: coffeeDetailsSchema.optional(),
+    /** Attach the new branch to this shared coffee (see updateBranchSchema). */
+    coffeeId: z.string().min(1).optional(),
     description: descriptionSchema.default(''),
   })
   .refine(
     (body) =>
-      body.fromIterationId === undefined || body.fromEntryId === undefined,
-    { message: 'Give at most one of fromIterationId and fromEntryId' },
+      [body.fromIterationId, body.fromEntryId, body.fromShareUrl].filter(
+        (origin) => origin !== undefined,
+      ).length <= 1,
+    {
+      message:
+        'Give at most one of fromIterationId, fromEntryId and fromShareUrl',
+    },
   )
 export type CreateBranch = z.infer<typeof createBranchSchema>
 
@@ -191,6 +215,20 @@ export const recipePreviewSchema = z.object({
 })
 export type RecipePreview = z.infer<typeof recipePreviewSchema>
 
+/** Body of the share-link routes: the link the xBloom app gives. */
+export const shareLinkSchema = z.object({
+  shareUrl: z.string().trim().min(1).max(500),
+})
+
+/**
+ * The recipe behind a pasted xBloom share link, for opening in the remix
+ * editor. Like a catalogue preview, nothing is stored by looking at it.
+ */
+export const shareLinkPreviewSchema = recipePreviewSchema
+  .omit({ entryId: true })
+  .extend({ shareUrl: z.string() })
+export type ShareLinkPreview = z.infer<typeof shareLinkPreviewSchema>
+
 /** Body of `POST /api/iterations/:id/publish`. */
 export const publishIterationSchema = z.object({
   /** The share link the xBloom app gives for the recreated recipe. */
@@ -216,6 +254,7 @@ export function comparableRecipe(recipe: Recipe): Recipe {
 /** Why a catalogue recipe could not be loaded from its source. */
 export const ingestFailureSchema = z.enum([
   'not-found',
+  'not-a-share-link',
   'source-unavailable',
   'malformed',
   'tea-unsupported',
@@ -226,6 +265,8 @@ export type IngestFailure = z.infer<typeof ingestFailureSchema>
 
 export const INGEST_FAILURE_MESSAGES: Record<IngestFailure, string> = {
   'not-found': 'That recipe is no longer in the catalogue.',
+  'not-a-share-link':
+    'That is not an xBloom share link. It should start with https://share-h5.xbloom.com/',
   'source-unavailable': 'xBloom did not respond. Please try again in a moment.',
   malformed: 'xBloom returned something unexpected for this recipe.',
   'tea-unsupported': 'Tea recipes cannot be remixed yet.',

@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import {
   branchDetailSchema,
+  brewSchema,
+  coffeeDetailSchema,
+  profileSchema,
+  sharedCoffeeSchema,
+  shareLinkPreviewSchema,
   aiConnectionSchema,
   branchSummarySchema,
   favouriteIterationSchema,
@@ -17,6 +22,13 @@ import {
   catalogPageSchema,
   tagSearchSchema,
   type AiConnection,
+  type AttachCoffee,
+  type Brew,
+  type CoffeeDetail,
+  type LogBrew,
+  type Profile,
+  type SharedCoffee,
+  type ShareLinkPreview,
   type AiProviderId,
   type BranchDetail,
   type BranchSummary,
@@ -419,4 +431,130 @@ export async function uploadBranchPhoto(
 
 export async function removeBranchPhoto(branchId: string): Promise<void> {
   await send('DELETE', `/api/branches/${encodeURIComponent(branchId)}/photo`)
+}
+
+export type ShareLinkRecipe =
+  | { ok: true; preview: ShareLinkPreview }
+  | { ok: false; reason: IngestFailure | 'sign-in' | 'unknown' }
+
+const ingestFailure = (
+  error: unknown,
+): IngestFailure | 'sign-in' | 'unknown' => {
+  if (!(error instanceof ApiError)) return 'unknown'
+  if (error.status === 401) return 'sign-in'
+  const reason = ingestFailureSchema.safeParse(error.reason)
+  return reason.success ? reason.data : 'unknown'
+}
+
+/**
+ * The recipe behind a pasted xBloom share link, to open in the remix
+ * editor. Nothing is stored until it is kept, brewed or remixed.
+ */
+export async function fetchShareLinkRecipe(
+  shareUrl: string,
+): Promise<ShareLinkRecipe> {
+  try {
+    const body = await send('POST', '/api/share-link/preview', { shareUrl })
+    return { ok: true, preview: shareLinkPreviewSchema.parse(body) }
+  } catch (error) {
+    return { ok: false, reason: ingestFailure(error) }
+  }
+}
+
+/** Keep a share link's recipe as it is; resolves to its branch id. */
+export async function importShareLink(shareUrl: string): Promise<string> {
+  const body = await send('POST', '/api/share-link/import', { shareUrl })
+  return z.object({ branchId: z.string() }).parse(body).branchId
+}
+
+const loggedBrewSchema = z.object({ brewId: z.string(), branchId: z.string() })
+
+/** Log a brew of one exact iteration; resolves to the recipe's branch id. */
+export async function logIterationBrew(
+  iterationId: string,
+  brew: LogBrew,
+): Promise<string> {
+  const body = await send(
+    'POST',
+    `/api/iterations/${encodeURIComponent(iterationId)}/brews`,
+    brew,
+  )
+  return loggedBrewSchema.parse(body).branchId
+}
+
+export type EntryBrewOutcome =
+  | { ok: true; branchId: string }
+  | { ok: false; reason: IngestFailure | 'sign-in' | 'unknown' }
+
+/** Log a brew of a catalogue recipe (which stores the recipe if needed). */
+export async function logEntryBrew(
+  entryId: number,
+  brew: LogBrew,
+): Promise<EntryBrewOutcome> {
+  try {
+    const body = await send('POST', `/api/catalog/${entryId}/brews`, brew)
+    return { ok: true, branchId: loggedBrewSchema.parse(body).branchId }
+  } catch (error) {
+    return { ok: false, reason: ingestFailure(error) }
+  }
+}
+
+export async function deleteBrew(brewId: string): Promise<void> {
+  await send('DELETE', `/api/brews/${encodeURIComponent(brewId)}`)
+}
+
+const brewListSchema = z.object({ brews: z.array(brewSchema) })
+
+export async function fetchMyBrews(signal?: AbortSignal): Promise<Brew[]> {
+  return brewListSchema.parse(await getJson('/api/me/brews', signal)).brews
+}
+
+export async function fetchBranchBrews(
+  branchId: string,
+  signal?: AbortSignal,
+): Promise<Brew[]> {
+  const path = `/api/branches/${encodeURIComponent(branchId)}/brews`
+  return brewListSchema.parse(await getJson(path, signal)).brews
+}
+
+export async function fetchProfile(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<Profile> {
+  return profileSchema.parse(
+    await getJson(`/api/users/${encodeURIComponent(userId)}`, signal),
+  )
+}
+
+/** Shared coffees matching the typed text; the most used when empty. */
+export async function searchCoffees(
+  text: string,
+  signal?: AbortSignal,
+): Promise<SharedCoffee[]> {
+  const body = await getJson(
+    `/api/coffees?q=${encodeURIComponent(text)}`,
+    signal,
+  )
+  return z.object({ coffees: z.array(sharedCoffeeSchema) }).parse(body).coffees
+}
+
+export async function fetchCoffee(
+  id: string,
+  signal?: AbortSignal,
+): Promise<CoffeeDetail> {
+  return coffeeDetailSchema.parse(
+    await getJson(`/api/coffees/${encodeURIComponent(id)}`, signal),
+  )
+}
+
+/** Attach a recipe to a shared coffee by hand. */
+export async function attachCoffee(
+  branchId: string,
+  target: AttachCoffee,
+): Promise<void> {
+  await send(
+    'PUT',
+    `/api/branches/${encodeURIComponent(branchId)}/coffee`,
+    target,
+  )
 }

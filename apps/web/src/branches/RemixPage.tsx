@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { RotateCcw, Undo2 } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   INGEST_FAILURE_MESSAGES,
   isWaterBalanced,
@@ -8,6 +8,7 @@ import {
   STARTER_RECIPE,
   studioRangeIssues,
   type Coffee,
+  type IngestFailure,
   type CoffeeDetails,
   type Recipe,
 } from '@rebloomify/core'
@@ -17,8 +18,11 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   addIteration,
   createBranch,
+  fetchCoffee,
   fetchEntryRecipe,
   fetchIteration,
+  fetchShareLinkRecipe,
+  importShareLink,
   uploadBranchPhoto,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
@@ -36,8 +40,14 @@ interface RemixBase {
   title: string
   /** Coffee details the new branch starts with. */
   coffee: Coffee
+  /** The shared coffee the recipe is already kept with, if any. */
+  coffeeId: string | null
   /** Where saving forks from. */
-  from: { iterationId: string } | { entryId: number } | 'scratch'
+  from:
+    | { iterationId: string }
+    | { entryId: number }
+    | { shareUrl: string }
+    | 'scratch'
   /** The branch the recipe is on, when it is already stored. */
   branch: { id: string; ownerId: string | null } | null
 }
@@ -62,6 +72,7 @@ export function RemixPage() {
         authorName: iteration.authorName,
         title: branch.title,
         coffee: branch.coffee,
+        coffeeId: branch.coffeeId,
         from: { iterationId: iteration.id },
         branch: { id: branch.id, ownerId: branch.ownerId },
       }}
@@ -81,29 +92,14 @@ export function RemixEntryPage() {
   )
   if (loaded.status === 'loading') return <p>Loading recipe from xBloom…</p>
   if (loaded.status === 'error' || !loaded.data.ok) {
-    const reason =
-      loaded.status === 'ready' && !loaded.data.ok
-        ? loaded.data.reason
-        : 'unknown'
     return (
-      <div className="flex flex-col items-start gap-3">
-        <p role="alert">
-          {reason === 'sign-in'
-            ? 'Sign in to remix recipes.'
-            : reason === 'unknown'
-              ? 'This recipe could not be loaded. Please try again.'
-              : INGEST_FAILURE_MESSAGES[reason]}
-        </p>
-        {reason === 'sign-in' ? (
-          <Button asChild>
-            <a href={signInUrl()}>Sign in</a>
-          </Button>
-        ) : (
-          <Link to="/" className="underline">
-            Back to the catalogue
-          </Link>
-        )}
-      </div>
+      <LoadProblem
+        reason={
+          loaded.status === 'ready' && !loaded.data.ok
+            ? loaded.data.reason
+            : 'unknown'
+        }
+      />
     )
   }
   const { preview } = loaded.data
@@ -115,6 +111,7 @@ export function RemixEntryPage() {
         authorName: preview.authorName,
         title: preview.title,
         coffee: preview.coffee,
+        coffeeId: null,
         // Fork from the stored copy when there is one; otherwise saving
         // stores the recipe first.
         from: preview.existing
@@ -125,6 +122,115 @@ export function RemixEntryPage() {
           : null,
       }}
     />
+  )
+}
+
+/** Why a recipe could not be opened from xBloom, and what to do next. */
+function LoadProblem({
+  reason,
+}: {
+  reason: IngestFailure | 'sign-in' | 'unknown'
+}) {
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p role="alert">
+        {reason === 'sign-in'
+          ? 'Sign in to remix recipes.'
+          : reason === 'unknown'
+            ? 'This recipe could not be loaded. Please try again.'
+            : INGEST_FAILURE_MESSAGES[reason]}
+      </p>
+      {reason === 'sign-in' ? (
+        <Button asChild>
+          <a href={signInUrl()}>Sign in</a>
+        </Button>
+      ) : (
+        <Link to="/" className="underline">
+          Back to the catalogue
+        </Link>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Remix the recipe behind a pasted xBloom share link (`?url=`). Like a
+ * catalogue recipe, it is only stored once it is kept or a remix is saved.
+ */
+export function RemixLinkPage() {
+  const [params] = useSearchParams()
+  const url = params.get('url') ?? ''
+  const loaded = useLoad(`share-link:${url}`, () => fetchShareLinkRecipe(url))
+  if (loaded.status === 'loading') return <p>Loading recipe from xBloom…</p>
+  if (loaded.status === 'error' || !loaded.data.ok) {
+    return (
+      <LoadProblem
+        reason={
+          loaded.status === 'ready' && !loaded.data.ok
+            ? loaded.data.reason
+            : 'unknown'
+        }
+      />
+    )
+  }
+  const { preview } = loaded.data
+  return (
+    <RemixEditor
+      key={`link:${preview.shareUrl}`}
+      base={{
+        recipe: preview.recipe,
+        authorName: preview.authorName,
+        title: preview.title,
+        coffee: preview.coffee,
+        coffeeId: null,
+        from: preview.existing
+          ? { iterationId: preview.existing.iterationId }
+          : { shareUrl: preview.shareUrl },
+        branch: preview.existing
+          ? { id: preview.existing.branchId, ownerId: null }
+          : null,
+      }}
+    />
+  )
+}
+
+/** Paste an xBloom share link to start from that recipe. */
+function ShareLinkStart() {
+  const navigate = useNavigate()
+  const [url, setUrl] = useState('')
+  return (
+    <form
+      aria-label="Start from an xBloom share link"
+      className="bg-card flex flex-col gap-2 rounded-xl border p-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (url.trim()) {
+          void navigate(`/remix/link?url=${encodeURIComponent(url.trim())}`)
+        }
+      }}
+    >
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium">
+          Have a recipe in the xBloom app already?
+        </span>
+        <span className="text-muted-foreground">
+          Share it from the app and paste the link here to start from it.
+        </span>
+        <span className="flex flex-wrap gap-2">
+          <Input
+            type="url"
+            aria-label="xBloom share link"
+            className="min-w-0 flex-1"
+            placeholder="https://share-h5.xbloom.com/?id=…"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+          <Button type="submit" variant="outline" disabled={!url.trim()}>
+            Open recipe
+          </Button>
+        </span>
+      </label>
+    </form>
   )
 }
 
@@ -139,19 +245,46 @@ const NO_COFFEE: Coffee = {
   roasterRegion: null,
 }
 
-/** Write a recipe from scratch, starting from a sensible default. */
+/**
+ * Write a recipe from scratch, starting from a sensible default. With
+ * `?coffee=<id>` the recipe starts attached to that shared coffee.
+ */
 export function NewRecipePage() {
+  const [params] = useSearchParams()
+  const coffeeId = params.get('coffee')
+  const coffee = useLoad(`new-recipe-coffee:${coffeeId ?? ''}`, (signal) =>
+    coffeeId ? fetchCoffee(coffeeId, signal) : Promise.resolve(null),
+  )
+  if (coffee.status === 'loading') return <p>Loading…</p>
+  // A coffee that cannot be loaded just means starting without one.
+  const shared =
+    coffee.status === 'ready' ? (coffee.data?.coffee ?? null) : null
   return (
-    <RemixEditor
-      base={{
-        recipe: STARTER_RECIPE,
-        authorName: '',
-        title: 'My recipe',
-        coffee: NO_COFFEE,
-        from: 'scratch',
-        branch: null,
-      }}
-    />
+    <div className="flex flex-col gap-6">
+      {!shared && <ShareLinkStart />}
+      <RemixEditor
+        key={shared?.id ?? 'scratch'}
+        base={{
+          recipe: STARTER_RECIPE,
+          authorName: '',
+          title: shared ? `My ${shared.name}` : 'My recipe',
+          coffee: shared
+            ? {
+                ...NO_COFFEE,
+                name: shared.name,
+                roaster: shared.roaster,
+                roasterRegion: shared.roasterRegion,
+                origin: shared.origin,
+                process: shared.process,
+                varietal: shared.varietal,
+              }
+            : NO_COFFEE,
+          coffeeId: shared?.id ?? null,
+          from: 'scratch',
+          branch: null,
+        }}
+      />
+    </div>
   )
 }
 
@@ -176,6 +309,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
     process: base.coffee.process,
     varietal: base.coffee.varietal,
   })
+  const [coffeeId, setCoffeeId] = useState(base.coffeeId)
   const [description, setDescription] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -206,7 +340,10 @@ function RemixEditor({ base }: { base: RemixBase }) {
             ? {}
             : 'iterationId' in base.from
               ? { fromIterationId: base.from.iterationId }
-              : { fromEntryId: base.from.entryId }),
+              : 'entryId' in base.from
+                ? { fromEntryId: base.from.entryId }
+                : { fromShareUrl: base.from.shareUrl }),
+          ...(coffeeId ? { coffeeId } : {}),
           title,
           recipe: valid.data,
           message,
@@ -225,6 +362,22 @@ function RemixEditor({ base }: { base: RemixBase }) {
       setSaving(false)
     }
   }
+
+  /** Store a share link's recipe exactly as it is, without remixing it. */
+  async function keepAsIs(shareUrl: string) {
+    setSaving(true)
+    setError(null)
+    try {
+      await navigate(`/branches/${await importShareLink(shareUrl)}`)
+    } catch {
+      setError('Saving failed. Please try again.')
+      setSaving(false)
+    }
+  }
+  const unsavedLink =
+    base.from !== 'scratch' && 'shareUrl' in base.from
+      ? base.from.shareUrl
+      : null
 
   return (
     <section aria-label="Remix recipe" className="flex flex-col gap-6">
@@ -258,6 +411,22 @@ function RemixEditor({ base }: { base: RemixBase }) {
             </>
           )}
         </p>
+        {unsavedLink && user && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={saving}
+              onClick={() => keepAsIs(unsavedLink)}
+            >
+              Keep it as it is
+            </Button>
+            <span className="text-muted-foreground">
+              Saves this recipe unchanged, so you can favourite it or log brews.
+            </span>
+          </div>
+        )}
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -306,6 +475,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
               onChange={setCoffee}
               photo={photo}
               onPhoto={setPhoto}
+              coffeeId={coffeeId}
+              onCoffeeId={setCoffeeId}
             />
           )}
           <label className="flex flex-col gap-1 text-sm">

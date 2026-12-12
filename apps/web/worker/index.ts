@@ -7,6 +7,8 @@ import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
 import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
+import { brewRoutes } from './brews/routes'
+import { backfillCoffees } from './coffees/store'
 import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
 import { hubRoutes } from './hub/routes'
 import { mediaRoutes } from './media/routes'
@@ -51,6 +53,7 @@ app.route('/auth', auth)
 app.route('/', mediaRoutes())
 // The fixture-backed fetcher is compiled out of production builds.
 app.route('/', branchRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
+app.route('/', brewRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
 
 /**
  * The key that encrypts stored third-party credentials (xBloom hub
@@ -86,6 +89,11 @@ app.use('/admin/*', async (c, next) => {
 
 // Run the catalogue sync now instead of waiting for the daily schedule.
 app.post('/admin/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))
+
+// Attach recipes stored before shared coffees existed. Safe to repeat.
+app.post('/admin/backfill-coffees', async (c) =>
+  c.json(await backfillCoffees(c.env.DB)),
+)
 
 if (import.meta.env.DEV) {
   // Local development and e2e only: load hub-shaped items without calling

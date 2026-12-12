@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ExternalLink, GitBranch, Heart } from 'lucide-react'
+import { Coffee, ExternalLink, GitBranch, Heart } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
   approximateCount,
+  INGEST_FAILURE_MESSAGES,
   originTag,
   regionLabel,
   roastTag,
@@ -21,6 +22,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { BrewDialog } from '@/brews/BrewDialog'
+import { logEntryBrew } from '@/lib/api'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
 interface Chip {
@@ -104,6 +107,8 @@ export function RecipeCard({
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  // Where the brew just logged from this card can be seen.
+  const [brewedBranch, setBrewedBranch] = useState<string | null>(null)
   const favourite = favourites.has(entry.id)
   // The count came with the page and already includes this visitor's
   // favourite if they had one; only changes made on this card adjust it.
@@ -212,7 +217,15 @@ export function RecipeCard({
             {problem}
           </p>
         )}
-        <div className="flex items-center gap-2">
+        {brewedBranch && (
+          <p role="status" className="text-xs">
+            Brew logged.{' '}
+            <Link to={`/branches/${brewedBranch}`} className="underline">
+              See it on the recipe
+            </Link>
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="ghost"
             size="sm"
@@ -234,6 +247,29 @@ export function RecipeCard({
           <Button variant="outline" size="sm" disabled={busy} onClick={onRemix}>
             Remix
           </Button>
+          <BrewDialog
+            recipeName={entry.title}
+            trigger={
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                title="Log that you brewed this recipe"
+              >
+                <Coffee aria-hidden="true" /> Brew
+              </Button>
+            }
+            onLog={async (brew) => {
+              const result = await logEntryBrew(entry.id, brew)
+              if (result.ok) {
+                setBrewedBranch(result.branchId)
+                return null
+              }
+              return result.reason === 'sign-in' || result.reason === 'unknown'
+                ? 'The brew could not be saved. Please try again.'
+                : INGEST_FAILURE_MESSAGES[result.reason]
+            }}
+          />
           {entry.branchId && (
             <Button
               asChild

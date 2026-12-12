@@ -132,6 +132,38 @@ export const sessions = sqliteTable(
 )
 
 /**
+ * A coffee shared by every recipe made for it. Recipes (branches) from
+ * xBloom, the community and users attach to one of these, so everything
+ * known about brewing a coffee is found in one place.
+ *
+ * `nameKey` and `roasterKey` are the normalised spellings (see `coffeeKey`
+ * in core) that decide whether two recipes mean the same coffee.
+ */
+export const coffees = sqliteTable(
+  'coffees',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    nameKey: text('name_key').notNull(),
+    roaster: text('roaster'),
+    /** Empty when the roaster is not known. */
+    roasterKey: text('roaster_key').notNull().default(''),
+    roasterRegion: text('roaster_region'),
+    origin: text('origin'),
+    process: text('process'),
+    varietal: text('varietal'),
+    roast: integer('roast'),
+    createdBy: text('created_by').references(() => users.id),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('coffees_key').on(table.nameKey, table.roasterKey),
+    index('coffees_roaster_key').on(table.roasterKey),
+  ],
+)
+
+/**
  * A line of recipe iterations for one coffee.
  *
  * - Upstream branch (`ownerId` null): a recipe exactly as published at its
@@ -156,6 +188,8 @@ export const branches = sqliteTable(
     /** Object key of the recipe's photo in the MEDIA bucket, if any. */
     photoKey: text('photo_key'),
     coffee: text('coffee', { mode: 'json' }).notNull(),
+    /** The shared coffee this recipe is attached to, if any. */
+    coffeeId: text('coffee_id').references(() => coffees.id),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
@@ -163,6 +197,7 @@ export const branches = sqliteTable(
     index('branches_owner').on(table.ownerId, table.updatedAt),
     index('branches_catalog_entry').on(table.catalogEntryId),
     index('branches_forked_from').on(table.forkedFromIterationId),
+    index('branches_coffee').on(table.coffeeId),
   ],
 )
 
@@ -259,6 +294,36 @@ export const aiKeys = sqliteTable('ai_keys', {
   keyNonce: text('key_nonce').notNull(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 })
+
+/**
+ * One time a user brewed one exact iteration, with how it went. Public,
+ * like recipes are. `branchId` repeats the iteration's branch so a
+ * recipe's brews can be counted without joining through iterations.
+ */
+export const brews = sqliteTable(
+  'brews',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    iterationId: text('iteration_id')
+      .notNull()
+      .references(() => iterations.id),
+    branchId: text('branch_id')
+      .notNull()
+      .references(() => branches.id),
+    /** 1 (poor) to 5 (excellent); null when not rated. */
+    rating: integer('rating'),
+    notes: text('notes').notNull().default(''),
+    brewedAt: integer('brewed_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('brews_user').on(table.userId, table.id),
+    index('brews_iteration').on(table.iterationId),
+    index('brews_branch').on(table.branchId, table.id),
+  ],
+)
 
 export type CatalogEntryRow = typeof catalogEntries.$inferSelect
 export type NewCatalogEntryRow = typeof catalogEntries.$inferInsert

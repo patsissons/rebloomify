@@ -29,7 +29,8 @@ Sources describe origin as free text in many spellings and languages. `growingRe
 
 A branch is a line of recipe iterations for one coffee, and an iteration is an immutable saved recipe (like a commit).
 
-- **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand, when a signed-in user saves a remix of a catalogue recipe or favourites it: the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it. Opening a recipe in the remix editor only fetches it for viewing (`GET /api/catalog/:id/recipe`); nothing is stored unless the remix is saved.
+- **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand, when a signed-in user favourites a catalogue recipe, logs a brew of it, or saves a remix of it: the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it. Opening a recipe in the remix editor only fetches it for viewing (`GET /api/catalog/:id/recipe`); nothing is stored unless the remix is saved.
+- **Share links.** A recipe that is not in the catalogue can be started from its xBloom share link: paste it on the **New recipe** page (`/remix/link?url=…`). It follows the same rule as a catalogue recipe. Opening it stores nothing (`POST /api/share-link/preview`); it is stored when the user keeps it as it is (`POST /api/share-link/import`) or saves a remix of it (`fromShareUrl` on `POST /api/branches`). A link to a recipe that is already stored finds that copy.
 - **User branches** are forked from an iteration on another branch, or written from scratch (**New recipe**, `/new`), in which case they are roots with no origin. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
 - **Details** on a user branch are the owner's to fill in: a description, and the coffee's name, roaster, roaster location ("City, Country"), growing region, process and variety. They are set when saving a remix and can be changed later (`PATCH /api/branches/:id`). Roaster details exist only on user branches, because the sources do not say who roasted a coffee.
 - **Favourites come in two kinds.** A catalogue favourite bookmarks a catalogue recipe and stores it. An iteration favourite marks one exact iteration of any branch (the heart on the branch page); it is counted per iteration and listed on the user's page with a link straight to that iteration (`/branches/:id?iteration=:iterationId`).
@@ -37,7 +38,32 @@ A branch is a line of recipe iterations for one coffee, and an iteration is an i
 - The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's official Studio recipes (list data for all of them, full records for a 600-recipe sample). Temperatures below 40 °C and above 95 °C are xBloom's room-temperature and boiling settings, not errors. Undo (rapid edits count as one step) and Reset sit above Save. Values outside them, or pours that do not add up to dose × ratio exactly, are listed in an "xBloom compatibility" note but can still be saved; what the machine does with them is untested.
 - The branch page shows the history and a diff between any two iterations, including the one the branch was forked from.
 
-API: `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`, `PUT`/`DELETE /api/iterations/:id/favourite`, `POST /api/iterations/:id/hub-share`, and `/api/hub/*` (connection, connect, criteria). Writes need a session; only a branch's owner can add iterations.
+API: `POST /api/share-link/preview`, `POST /api/share-link/import`, `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`, `PUT`/`DELETE /api/iterations/:id/favourite`, `POST /api/iterations/:id/hub-share`, and `/api/hub/*` (connection, connect, criteria). Writes need a session; only a branch's owner can add iterations.
+
+## Coffees
+
+Every recipe belongs to a coffee, and a coffee is shared: one record (`coffees` table) that recipes from xBloom, the community and users all attach to (`branches.coffee_id`). A coffee's page (`/coffees/:id`) lists every recipe made for it with brew counts and ratings, and **Coffees** (`/coffees`) searches them by name, roaster or growing region.
+
+Which coffee a recipe belongs to is decided by `resolveCoffeeId` in `apps/web/worker/coffees/store.ts`:
+
+1. A coffee chosen by hand wins. The coffee fields offer matching coffees as the name is typed, and **New recipe for this coffee** on a coffee's page starts attached.
+2. A remix stays on the coffee of the recipe it came from, unless its coffee is given a different name. A community recipe that names an official xBloom recipe takes that recipe's coffee.
+3. Otherwise a named coffee is matched on its name and roaster, and created if it is new. Matching ignores case, accents, punctuation and spacing (`coffeeKey` in `packages/core/src/coffees.ts`). The same name from a different roaster is a different coffee.
+4. A recipe with no coffee name is left unattached. If it has an owner, they attach it by editing its details. If it came from xBloom it has no owner, so any signed-in user can attach it (`PUT /api/branches/:id/coffee`), but only while it has no coffee.
+
+A shared coffee learns from the recipes attached to it: blanks (roaster, location, origin, process, variety, roast) are filled in from them, and nothing already recorded is overwritten. There is no editing of a shared coffee yet.
+
+Recipes stored before shared coffees existed are attached by `POST /api/admin/backfill-coffees` (safe to repeat).
+
+API: `GET /api/coffees?q=`, `GET /api/coffees/:id`, `PUT /api/branches/:id/coffee`.
+
+## Brews and profiles
+
+A brew records that someone brewed one exact iteration, with an optional rating (1 to 5) and tasting notes (`brews` table). **Brew** on a catalogue card logs one for that recipe, which stores the recipe if it was not stored yet; **Log a brew** on a recipe's page logs one for the selected iteration. Brews are public, like recipes: they show on the recipe's page, the coffee's page, the brewer's own page (where they can be removed) and the brewer's public profile. Iterations, recipes and coffees show their brew count and average rating.
+
+A public profile (`/users/:id`) shows a person's name, picture, recipes and recent brews. It never includes their email address.
+
+API: `POST /api/iterations/:id/brews`, `POST /api/catalog/:id/brews`, `DELETE /api/brews/:id`, `GET /api/me/brews`, `GET /api/branches/:id/brews`, `GET /api/users/:id`.
 
 ### Publishing to xBloom
 
@@ -124,6 +150,8 @@ The catalogue syncs daily at 04:17 UTC. To run it immediately:
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://rebloomify.com/api/admin/sync
 ```
 
+`POST /api/admin/backfill-coffees` (same token) attaches recipes stored before shared coffees existed to their coffees.
+
 `ADMIN_TOKEN` is a Worker secret (`pnpm cf workers secrets update ADMIN_TOKEN --worker rebloomify --type secret_text --text …`). `/api/admin/*` returns 404 when it is not set. For local development, put `ADMIN_TOKEN=…` in `apps/web/.dev.vars` (git-ignored).
 
 Recipe photos are stored in the `rebloomify-media` R2 bucket, which exists on the production account. On an account without R2, the bucket binding can be left out so the rest still deploys (photos are then off):
@@ -131,6 +159,11 @@ Recipe photos are stored in the `rebloomify-media` R2 bucket, which exists on th
 ```sh
 REBLOOMIFY_MEDIA=off pnpm run deploy
 ```
+
+## Roadmap notes
+
+- **Other recipe sources are deferred** until the initial build is finished. Only the xBloom Recipe Hub is synced for now. Candidates to look at afterwards: the roaster pages that publish xBloom share links (Quarter Horse, 12cups, xBloom Thailand) as attributed link sets, and lodywgumce.tv's original recipes. Each needs its own check of terms and permission before it is added, and entries must be de-duplicated on xBloom's recipe id. `sources` and `catalog_entries.source_id` already allow more than one source.
+- **Hardware checks are deferred** until after the initial build: pour pattern numbering, the `adaptedModel` code, and what the machine does with off-step or out-of-range values.
 
 ## Scripts
 

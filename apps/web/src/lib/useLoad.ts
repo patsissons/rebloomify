@@ -33,9 +33,13 @@ export function useLoad<T>(
     const controller = new AbortController()
     loadRef
       .current(controller.signal)
-      .then((data) =>
-        setResult({ key, refresh, value: { status: 'ready', data } }),
-      )
+      .then((data) => {
+        // A load that was superseded must not replace the newer result,
+        // even if it could not be cancelled and still finished.
+        if (!controller.signal.aborted) {
+          setResult({ key, refresh, value: { status: 'ready', data } })
+        }
+      })
       .catch(() => {
         if (!controller.signal.aborted) {
           setResult({ key, refresh, value: { status: 'error' } })

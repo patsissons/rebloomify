@@ -1,5 +1,13 @@
-import type { CoffeeDetails } from '@rebloomify/core'
+import {
+  coffeeKey,
+  coffeeLabel,
+  type CoffeeDetails,
+  type SharedCoffee,
+} from '@rebloomify/core'
 import { Input } from '@/components/ui/input'
+import { searchCoffees } from '@/lib/api'
+import { useDebounced } from '@/lib/useDebounced'
+import { useLoad } from '@/lib/useLoad'
 import { BagPhoto } from './ScanBag'
 
 const FIELDS: {
@@ -23,18 +31,66 @@ const FIELDS: {
   { key: 'varietal', label: 'Variety', placeholder: 'e.g. Caturra' },
 ]
 
+/**
+ * Coffees already on ReBloomify that look like the one being typed.
+ * Picking one keeps the recipe with the others for that coffee, even when
+ * the name or roaster is spelled differently here.
+ */
+function SameCoffee({
+  name,
+  onPick,
+}: {
+  name: string
+  onPick: (coffee: SharedCoffee) => void
+}) {
+  const settled = useDebounced(name.trim())
+  const found = useLoad(`same-coffee:${settled}`, (signal) =>
+    settled.length >= 3 ? searchCoffees(settled, signal) : Promise.resolve([]),
+  )
+  const matches = found.status === 'ready' ? found.data.slice(0, 4) : []
+  if (matches.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <span className="text-muted-foreground">
+        Already on ReBloomify? Pick it to keep your recipe with the others:
+      </span>
+      <ul aria-label="Matching coffees" className="flex flex-wrap gap-1.5">
+        {matches.map((coffee) => (
+          <li key={coffee.id}>
+            <button
+              type="button"
+              className="hover:bg-accent rounded-md border px-1.5 py-0.5"
+              onClick={() => onPick(coffee)}
+            >
+              {coffeeLabel(coffee)} ({coffee.recipes})
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** The coffee details a recipe's owner can fill in. All optional. */
 export function CoffeeDetailsFields({
   value,
   onChange,
   photo,
   onPhoto,
+  coffeeId = null,
+  onCoffeeId,
 }: {
   value: CoffeeDetails
   onChange: (value: CoffeeDetails) => void
   /** The recipe's photo: a newly chosen data URL, a saved URL, or none. */
   photo: string | null
   onPhoto: (photo: string | null) => void
+  /**
+   * The shared coffee the recipe is kept with, when one has been chosen.
+   * Without one, the coffee is matched by its name and roaster on saving.
+   */
+  coffeeId?: string | null
+  onCoffeeId?: (coffeeId: string | null) => void
 }) {
   return (
     <fieldset className="flex flex-col gap-2">
@@ -51,17 +107,67 @@ export function CoffeeDetailsFields({
         }}
       />
       {FIELDS.map(({ key, label, placeholder }) => (
-        <label key={key} className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">{label}</span>
-          <Input
-            value={value[key] ?? ''}
-            placeholder={placeholder}
-            maxLength={120}
-            onChange={(event) =>
-              onChange({ ...value, [key]: event.target.value })
-            }
-          />
-        </label>
+        <div key={key} className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">{label}</span>
+            <Input
+              value={value[key] ?? ''}
+              placeholder={placeholder}
+              maxLength={120}
+              onChange={(event) => {
+                // A different name means a different coffee, so a coffee
+                // chosen earlier no longer applies.
+                if (
+                  key === 'name' &&
+                  coffeeId &&
+                  coffeeKey(event.target.value) !== coffeeKey(value.name)
+                ) {
+                  onCoffeeId?.(null)
+                }
+                onChange({ ...value, [key]: event.target.value })
+              }}
+            />
+          </label>
+          {key === 'name' &&
+            onCoffeeId &&
+            (coffeeId ? (
+              <p data-testid="linked-coffee" className="text-xs">
+                Kept with the other recipes for{' '}
+                <a
+                  href={`/coffees/${coffeeId}`}
+                  target="_blank"
+                  rel="noopener"
+                  className="underline"
+                >
+                  this coffee
+                </a>
+                .{' '}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => onCoffeeId(null)}
+                >
+                  Choose another
+                </button>
+              </p>
+            ) : (
+              <SameCoffee
+                name={value.name ?? ''}
+                onPick={(coffee) => {
+                  // Take the shared spelling, and fill in what is blank.
+                  onChange({
+                    name: coffee.name,
+                    roaster: value.roaster || coffee.roaster,
+                    roasterRegion: value.roasterRegion || coffee.roasterRegion,
+                    origin: value.origin || coffee.origin,
+                    process: value.process || coffee.process,
+                    varietal: value.varietal || coffee.varietal,
+                  })
+                  onCoffeeId(coffee.id)
+                }}
+              />
+            ))}
+        </div>
       ))}
     </fieldset>
   )

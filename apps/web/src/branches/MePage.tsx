@@ -1,11 +1,15 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { RecipeCard } from '@/catalog/RecipeCard'
+import { BrewList } from '@/brews/BrewList'
 import {
   fetchFavouriteEntries,
   fetchFavourites,
   fetchMyBranches,
+  fetchMyBrews,
 } from '@/lib/api'
+import { BranchList } from './BranchList'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
@@ -30,11 +34,22 @@ function MyRecipes() {
   const branches = useLoad('my-branches', fetchMyBranches)
   const favourites = useLoad('my-favourites', fetchFavouriteEntries)
   const mine = useLoad('my-favourite-iterations', fetchFavourites)
+  const { user } = useSession()
+  const [brewsVersion, setBrewsVersion] = useState(0)
+  const brews = useLoad('my-brews', fetchMyBrews, brewsVersion)
 
   return (
     <div className="flex flex-col gap-8">
       <section aria-label="My recipes" className="flex flex-col gap-3">
         <h2 className="text-2xl font-semibold tracking-tight">My recipes</h2>
+        {user && (
+          <p className="text-sm">
+            <Link to={`/users/${user.id}`} className="underline">
+              See your public profile
+            </Link>
+            , which shows your recipes and brews to everyone.
+          </p>
+        )}
         {branches.status === 'ready' &&
           (branches.data.length === 0 ? (
             <p className="text-muted-foreground">
@@ -42,26 +57,22 @@ function MyRecipes() {
               start your own version.
             </p>
           ) : (
-            <ul className="flex flex-col gap-2">
-              {branches.data.map((branch) => (
-                <li key={branch.id} className="rounded-lg border p-3">
-                  <Link
-                    to={`/branches/${branch.id}`}
-                    className="font-medium underline-offset-4 hover:underline"
-                  >
-                    {branch.title}
-                  </Link>
-                  <p className="text-muted-foreground text-sm">
-                    {branch.iterationCount}{' '}
-                    {branch.iterationCount === 1 ? 'iteration' : 'iterations'}
-                    {branch.coffee.origin ? ` · ${branch.coffee.origin}` : ''}
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <BranchList branches={branches.data} showOwner={false} />
           ))}
         {branches.status === 'error' && (
           <p role="alert">Your recipes could not be loaded.</p>
+        )}
+      </section>
+
+      <section aria-label="My brews" className="flex flex-col gap-3">
+        <h2 className="text-2xl font-semibold tracking-tight">My brews</h2>
+        {brews.status === 'ready' && (
+          <BrewList
+            brews={brews.data}
+            hide="person"
+            empty="None yet. Use Brew on a recipe to log one."
+            onChanged={() => setBrewsVersion((current) => current + 1)}
+          />
         )}
       </section>
 

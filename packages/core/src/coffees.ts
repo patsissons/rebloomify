@@ -1,0 +1,63 @@
+import { z } from 'zod'
+
+/**
+ * A coffee shared by every recipe made for it: the root that recipes from
+ * xBloom, the community and ReBloomify users all hang from.
+ */
+export const sharedCoffeeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  roaster: z.string().nullable(),
+  roasterRegion: z.string().nullable(),
+  origin: z.string().nullable(),
+  process: z.string().nullable(),
+  varietal: z.string().nullable(),
+  /** 1 (light) to 5 (dark). */
+  roast: z.number().nullable(),
+  /** How many recipes (branches) are attached to this coffee. */
+  recipes: z.number().int().default(0),
+  /** Brews logged across all of its recipes, and their average rating. */
+  brews: z.number().int().default(0),
+  rating: z.number().nullable().default(null),
+})
+export type SharedCoffee = z.infer<typeof sharedCoffeeSchema>
+
+/**
+ * The form of a coffee or roaster name used to tell whether two spellings
+ * mean the same thing: lower case, accents removed, punctuation and extra
+ * spaces dropped. "Café  Granja – La Esperanza" and "cafe granja la
+ * esperanza" compare equal.
+ */
+export function coffeeKey(text: string | null | undefined): string {
+  return (
+    (text ?? '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      // Put back together the marks that are part of a letter in other
+      // scripts (Japanese voicing marks, for one), which are not accents.
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
+      .trim()
+  )
+}
+
+/** "Roaster · Name", or just the name when the roaster is not known. */
+export function coffeeLabel(coffee: {
+  name: string
+  roaster: string | null
+}): string {
+  return coffee.roaster ? `${coffee.roaster} · ${coffee.name}` : coffee.name
+}
+
+const short = z.string().trim().min(1).max(120)
+
+/**
+ * Body of `PUT /api/branches/:id/coffee`: attach a recipe to an existing
+ * coffee, or to a new one made from a name (and roaster).
+ */
+export const attachCoffeeSchema = z.union([
+  z.object({ coffeeId: z.string().min(1) }),
+  z.object({ name: short, roaster: short.nullable().default(null) }),
+])
+export type AttachCoffee = z.infer<typeof attachCoffeeSchema>

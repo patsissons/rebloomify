@@ -13,11 +13,13 @@ After making changes from a prompt and BEFORE committing:
 - Cloudflare config is `apps/web/cloudflare.config.ts` (the `cf` CLI, not Wrangler). After changing it, run `pnpm typecheck`, which regenerates the uncommitted binding types in `apps/web/.cloudflare/types`.
 - Linting is oxlint (`.oxlintrc.json`), not ESLint.
 - The dev server uses port 5173 (`apps/web/vite.config.ts`); `apps/web/playwright.config.ts` must match.
-- Recipes from xBloom-run sources are link-out only: store title, coffee, roaster, tags and the link. Full recipe parameters may be fetched and stored only when a user favourites, brews or remixes that recipe.
+- Recipes from xBloom-run sources are link-out only: store title, coffee, roaster, tags and the link. Full recipe parameters may be fetched and stored only when a user favourites, brews, keeps or remixes that recipe.
 - Database schema changes go through `apps/web/worker/db/schema.ts` and `pnpm --filter @rebloomify/web db:generate`; never edit an applied migration file.
 - E2e tests seed fixture catalogue entries from `apps/web/e2e/fixtures/hub-items.json` and must not call xBloom or depend on a locally synced catalogue.
 - Sign-in goes through the lgtm.page identity broker (`apps/web/worker/auth/oidc.ts`). Tests never contact it: unit tests inject keys and a token endpoint, e2e uses the dev-only `POST /api/dev/login`.
 - New rows get ULID primary keys from `ulid()` in `apps/web/worker/lib/id.ts` (time-sortable text ids), not UUIDs or autoincrement. Ids are not secrets; anything unguessable needs its own random token.
 - E2e recipe records come from `apps/web/e2e/fixtures/share-records.json` via the dev-only fixture fetcher (share ids starting with `TEST`). The local e2e database is not reset between runs, so tests must tolerate data left by earlier runs.
+- A share id of the form `TESTDYN<digits>` (or `TESTDYNX<digits>` for a recipe that names no coffee) makes the fixture fetcher invent a recipe with that number as its xBloom recipe id. Use one with a number of its own when a test needs a recipe that no earlier run has stored.
+- Every recipe (branch) belongs to a shared coffee where one can be worked out; the rules live in `resolveCoffeeId` (`apps/web/worker/coffees/store.ts`). Anything that creates a branch or changes its coffee details must go through it.
 - Tests never contact xBloom's hub: the dev server uses a stand-in (`apps/web/worker/hub/devHubFetcher.ts`) that approves QR logins and records submitted shares at `/api/dev/hub-shares`.
 - Tests never call OpenRouter: the dev server uses a stand-in (`apps/web/worker/ai/devAiFetcher.ts`).
