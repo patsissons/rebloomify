@@ -408,10 +408,15 @@ describe('App', () => {
     render(<App />)
     const cards = await screen.findAllByTestId('recipe-card')
 
-    // No branch yet: nothing to link to.
+    // No branch yet: the control keeps its place but has nothing to open.
     expect(
       within(cards[0]!).queryByRole('link', { name: /iteration/ }),
     ).toBeNull()
+    const none = within(cards[0]!).getByRole('button', {
+      name: 'No iterations yet',
+    })
+    expect(none).toBeDisabled()
+    expect(none).toHaveTextContent('0')
     const link = within(cards[1]!).getByRole('link', {
       name: '4 iterations: view history and remixes',
     })

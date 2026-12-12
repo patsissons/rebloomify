@@ -225,7 +225,8 @@ export function RecipeCard({
             </Link>
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* One row of actions on ReBloomify, then the way out to xBloom. */}
+        <div className="flex items-center gap-2">
           <Button
             variant="ghost"
             size="sm"
@@ -244,7 +245,42 @@ export function RecipeCard({
             />
             <span data-testid="favourite-count">{favouriteCount}</span>
           </Button>
-          <Button variant="outline" size="sm" disabled={busy} onClick={onRemix}>
+          {entry.branchId ? (
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 px-2 tabular-nums"
+            >
+              <Link
+                to={`/branches/${entry.branchId}`}
+                title="See this recipe's iterations and remixes"
+                aria-label={`${entry.iterations} ${entry.iterations === 1 ? 'iteration' : 'iterations'}: view history and remixes`}
+              >
+                <GitBranch aria-hidden="true" />
+                {entry.iterations}
+              </Link>
+            </Button>
+          ) : (
+            // Always in the row so every card lines up; there is nothing
+            // to open until someone favourites, brews or remixes it.
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled
+              aria-label="No iterations yet"
+              className="gap-1.5 px-2 tabular-nums"
+            >
+              <GitBranch aria-hidden="true" />0
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            disabled={busy}
+            onClick={onRemix}
+          >
             Remix
           </Button>
           <BrewDialog
@@ -253,7 +289,7 @@ export function RecipeCard({
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-1.5"
+                className="flex-1 gap-1.5"
                 title="Log that you brewed this recipe"
               >
                 <Coffee aria-hidden="true" /> Brew
@@ -270,35 +306,18 @@ export function RecipeCard({
                 : INGEST_FAILURE_MESSAGES[result.reason]
             }}
           />
-          {entry.branchId && (
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 px-2 tabular-nums"
-            >
-              <Link
-                to={`/branches/${entry.branchId}`}
-                title="See this recipe's iterations and remixes"
-                aria-label={`${entry.iterations} ${entry.iterations === 1 ? 'iteration' : 'iterations'}: view history and remixes`}
-              >
-                <GitBranch aria-hidden="true" />
-                {entry.iterations}
-              </Link>
-            </Button>
-          )}
-          <Button asChild size="sm" className="ml-auto">
-            <a
-              href={entry.shareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open on xBloom"
-              title="Open on xBloom (new window)"
-            >
-              xBloom <ExternalLink aria-hidden="true" />
-            </a>
-          </Button>
         </div>
+        <Button asChild size="sm" className="w-full">
+          <a
+            href={entry.shareUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open on xBloom"
+            title="Open on xBloom (new window)"
+          >
+            xBloom <ExternalLink aria-hidden="true" />
+          </a>
+        </Button>
         <p className="text-muted-foreground text-xs">
           <a
             href={entry.sourceUrl}
