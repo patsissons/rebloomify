@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { BranchList } from '@/branches/BranchList'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { searchBrewables, searchRecipes } from '@/lib/api'
 import { useDebounced } from '@/lib/useDebounced'
@@ -9,17 +10,26 @@ import { BrewableSummary } from './BrewableSearch'
 
 /**
  * ReBlooms: the coffees (and teas) people have saved, brewed or remixed a
- * recipe for here, and those recipes. One search box looks through both.
- * It is not a list of every coffee in the catalogue.
+ * recipe for here. A switch lists those recipes instead; one list shows at
+ * a time and the search box searches whichever it is. It is not a list of
+ * every coffee in the catalogue.
  */
 export function BrewablesPage() {
   const [text, setText] = useState('')
   const settled = useDebounced(text.trim())
-  const brewables = useLoad(`brewables:${settled}`, (signal) =>
-    searchBrewables(settled, signal),
+  // `?show=recipes` opens on the recipes; the choice stays in the address.
+  const [params, setParams] = useSearchParams()
+  const view = params.get('show') === 'recipes' ? 'recipes' : 'reblooms'
+  const setView = (next: 'reblooms' | 'recipes') =>
+    setParams(next === 'recipes' ? { show: 'recipes' } : {}, { replace: true })
+  // Only the list on screen is loaded.
+  const brewables = useLoad(`brewables:${view}:${settled}`, (signal) =>
+    view === 'reblooms'
+      ? searchBrewables(settled, signal)
+      : Promise.resolve([]),
   )
-  const recipes = useLoad(`recipes:${settled}`, (signal) =>
-    searchRecipes(settled, signal),
+  const recipes = useLoad(`recipes:${view}:${settled}`, (signal) =>
+    view === 'recipes' ? searchRecipes(settled, signal) : Promise.resolve([]),
   )
   return (
     <section aria-label="ReBlooms" className="flex flex-col gap-4">
@@ -27,21 +37,42 @@ export function BrewablesPage() {
         <h2 className="text-2xl font-semibold tracking-tight">ReBlooms</h2>
         <p className="text-muted-foreground text-sm">
           The coffees and teas people have saved, brewed or remixed a recipe
-          for, and the recipes themselves.
+          for. Switch to Recipes to search the recipes themselves.
         </p>
       </header>
       <Input
         type="search"
         aria-label="Search ReBlooms"
-        placeholder="Coffee, roaster, recipe or person"
+        placeholder={
+          view === 'reblooms'
+            ? 'Coffee, tea, roaster or growing region'
+            : 'Recipe, person, coffee or roaster'
+        }
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      {/* Next to each other where there is room, so neither list hides
-          the other. */}
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      {/* One list at a time: the coffees and teas, or the recipes. */}
+      <div role="group" aria-label="What to list" className="flex gap-1">
+        {(
+          [
+            ['reblooms', 'Coffees and teas'],
+            ['recipes', 'Recipes'],
+          ] as const
+        ).map(([value, name]) => (
+          <Button
+            key={value}
+            type="button"
+            size="sm"
+            variant={view === value ? 'secondary' : 'ghost'}
+            aria-pressed={view === value}
+            onClick={() => setView(value)}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
+      {view === 'reblooms' && (
         <section aria-label="Coffees and teas" className="flex flex-col gap-2">
-          <h3 className="text-lg font-semibold">Coffees and teas</h3>
           {brewables.status === 'error' && (
             <p role="alert">Coffees could not be loaded.</p>
           )}
@@ -66,8 +97,9 @@ export function BrewablesPage() {
               </ul>
             ))}
         </section>
+      )}
+      {view === 'recipes' && (
         <section aria-label="Recipes" className="flex flex-col gap-2">
-          <h3 className="text-lg font-semibold">Recipes</h3>
           {recipes.status === 'error' && (
             <p role="alert">Recipes could not be loaded.</p>
           )}
@@ -80,7 +112,7 @@ export function BrewablesPage() {
               <BranchList branches={recipes.data} />
             ))}
         </section>
-      </div>
+      )}
     </section>
   )
 }

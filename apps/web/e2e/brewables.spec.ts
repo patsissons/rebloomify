@@ -305,9 +305,15 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   await page.getByLabel('Search ReBlooms').fill(`prueba ${number} tostador`)
   const result = page.getByTestId('brewable')
   await expect(result).toHaveCount(1)
-  // The same search finds the recipes made for it, by coffee and roaster.
-  const matches = page.getByRole('region', { name: 'Recipes' })
-  await expect(matches.getByTestId('branch')).toHaveCount(2)
+  // Switching to Recipes lists the recipes made for it instead: the same
+  // search, one list at a time.
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click()
+  await expect(page).toHaveURL(/show=recipes/)
+  await expect(page.getByTestId('branch')).toHaveCount(2)
+  await expect(page.getByTestId('brewable')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Coffees and teas' }).click()
+  await expect(page.getByTestId('branch')).toHaveCount(0)
+  await expect(result).toHaveCount(1)
   await expect(result).toContainText(`Café Tostador · Finca Prueba ${number}`)
   await expect(result).toContainText('2 recipes')
   await result.click()
@@ -318,6 +324,29 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   const recipes = page.getByRole('region', { name: 'Recipes' })
   await expect(recipes.getByTestId('branch')).toHaveCount(2)
   await expect(recipes).toContainText(`by Test second${number}`)
+
+  // Compare the two from here: pick one, then the other.
+  await recipes.getByRole('button', { name: `Compare First ${number}` }).click()
+  const bar = recipes.getByTestId('compare-bar')
+  await expect(bar).toContainText(
+    `Pick a second recipe to compare with “First ${number}”`,
+  )
+  await expect(
+    bar.getByRole('link', { name: 'find one to compare it with' }),
+  ).toHaveAttribute('href', `/compare?a=recipe:${first.branchId}`)
+  await recipes
+    .getByRole('button', { name: `Compare Second ${number}` })
+    .click()
+  await bar.getByRole('link', { name: 'Compare these two' }).click()
+  await expect(
+    page
+      .getByRole('table', { name: 'Side by side' })
+      .getByRole('columnheader', { name: `Second ${number} · iteration 1` }),
+  ).toBeVisible()
+  await expect(page.getByTestId('difference-count')).toHaveText(
+    'No differences.',
+  )
+  await page.goBack()
 
   // Start a new recipe for it: the coffee is filled in and stays attached.
   await page.getByRole('link', { name: 'New recipe for this coffee' }).click()
@@ -534,7 +563,7 @@ test('search recipes by title, author, coffee or roaster', async ({
   expect((await search('')).length).toBeGreaterThan(0)
 
   // On the page, the recipe links to itself and to its author.
-  await page.goto('/reblooms')
+  await page.goto('/reblooms?show=recipes')
   await page.getByLabel('Search ReBlooms').fill(`zesty ${number}`)
   const found = page
     .getByRole('region', { name: 'Recipes' })
@@ -641,4 +670,54 @@ test('compare iterations side by side, and any two recipes', async ({
   await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
     'Dose',
   )
+})
+
+test('compare a saved recipe with one straight from the xBloom catalogue', async ({
+  page,
+  browser,
+}) => {
+  const number = unique()
+  const UNSAVED = 'Look, do not save'
+  await page.request.post(`/api/dev/login?as=catalogue${number}`)
+  const mine = await createRecipe(page.request, `Mine ${number}`, {
+    name: null,
+  })
+
+  // Search finds recipes in the xBloom catalogue that nobody has saved.
+  await page.goto(`/compare?a=recipe:${mine.branchId}`)
+  await page.getByLabel('Find the second recipe').fill(UNSAVED)
+  const choice = page
+    .getByRole('region', { name: 'xBloom catalogue' })
+    .getByTestId('compare-catalogue-choice')
+    .filter({ hasText: UNSAVED })
+  await choice.click()
+  await expect(page).toHaveURL(/b=entry(:|%3A)\d+/)
+  const table = page.getByRole('table', { name: 'Side by side' })
+  await expect(
+    table.getByRole('columnheader', { name: `${UNSAVED} · xBloom` }),
+  ).toBeVisible()
+  await expect(
+    table.getByRole('columnheader', { name: `Mine ${number} · iteration 1` }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'The second recipe' }),
+  ).toContainText('From xBloom')
+
+  // Comparing it has not saved it on ReBloomify.
+  const found = await (
+    await page.request.get(`/api/catalog?q=${encodeURIComponent(UNSAVED)}`)
+  ).json()
+  expect(found.items[0].branchId).toBeNull()
+
+  // Reading an unsaved xBloom recipe needs an account; the link says so.
+  const visitor = await browser.newContext()
+  const anonymous = await visitor.newPage()
+  await anonymous.goto(page.url())
+  await expect(
+    anonymous.getByRole('region', { name: 'The second recipe' }),
+  ).toContainText('Sign in to compare it')
+  await expect(
+    anonymous.getByRole('region', { name: 'The first recipe' }),
+  ).toContainText(`Mine ${number}`)
+  await visitor.close()
 })
