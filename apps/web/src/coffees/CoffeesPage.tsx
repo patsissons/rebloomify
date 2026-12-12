@@ -19,7 +19,7 @@ export function CoffeesPage() {
         label="Search coffees"
         renderResult={(coffee) => (
           <Link
-            to={`/coffees/${coffee.id}`}
+            to={`/reblooms/${coffee.id}`}
             data-testid="coffee"
             className="hover:bg-accent block rounded-lg border p-3"
           >

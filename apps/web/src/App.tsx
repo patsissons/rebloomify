@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
@@ -85,12 +85,7 @@ function Shell() {
           <Route path="/remix/entry/:entryId" element={<RemixEntryPage />} />
           <Route path="/remix/link" element={<RemixLinkPage />} />
           <Route path="/reblooms" element={<CoffeesPage />} />
-          {/* The page's earlier address. */}
-          <Route
-            path="/coffees"
-            element={<Navigate to="/reblooms" replace />}
-          />
-          <Route path="/coffees/:coffeeId" element={<CoffeePage />} />
+          <Route path="/reblooms/:coffeeId" element={<CoffeePage />} />
           <Route path="/users/:userId" element={<ProfilePage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />

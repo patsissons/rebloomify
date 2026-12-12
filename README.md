@@ -42,7 +42,7 @@ API: `POST /api/share-link/preview`, `POST /api/share-link/import`, `GET /api/ca
 
 ## Coffees
 
-Every recipe belongs to a coffee, and a coffee is shared: one record (`coffees` table) that recipes from xBloom, the community and users all attach to (`branches.coffee_id`). A coffee's page (`/coffees/:id`) lists every recipe made for it with brew counts and ratings, and **ReBlooms** (`/reblooms`) searches them by name, roaster or growing region. ReBlooms lists only coffees that someone has saved, brewed, remixed or written a recipe for, not every coffee in the catalogue; `/coffees` redirects to it.
+Every recipe belongs to a coffee, and a coffee is shared: one record (`coffees` table) that recipes from xBloom, the community and users all attach to (`branches.coffee_id`). A coffee's page (`/reblooms/:id`) lists every recipe made for it with brew counts and ratings, and **ReBlooms** (`/reblooms`) searches them by name, roaster or growing region. ReBlooms lists only coffees that someone has saved, brewed, remixed or written a recipe for, not every coffee in the catalogue.
 
 Which coffee a recipe belongs to is decided by `resolveCoffeeId` in `apps/web/worker/coffees/store.ts`:
 

@@ -166,7 +166,7 @@ function BranchView({
         {branch.coffeeId ? (
           <p className="text-sm">
             <Link
-              to={`/coffees/${branch.coffeeId}`}
+              to={`/reblooms/${branch.coffeeId}`}
               data-testid="coffee-link"
               className="underline"
             >

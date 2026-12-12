@@ -148,7 +148,7 @@ export function CoffeeDetailsFields({
               <p data-testid="linked-coffee" className="text-xs">
                 Kept with the other recipes for{' '}
                 <a
-                  href={`/coffees/${coffeeId}`}
+                  href={`/reblooms/${coffeeId}`}
                   target="_blank"
                   rel="noopener"
                   className="underline"
