@@ -31,6 +31,7 @@ const FIELD_LABELS: Record<string, string> = {
   flowRateMlPerS: 'flow rate',
   pattern: 'pattern',
   pauseS: 'pause',
+  steepS: 'steep time',
   agitateBefore: 'agitate before',
   agitateAfter: 'agitate after',
 }
@@ -76,8 +77,12 @@ function formatValue(field: string, value: unknown): string {
   return `${String(value)}${UNITS[field] ?? ''}`
 }
 
-/** "Bloom" for the first pour, then "Pour 2", "Pour 3"… */
-export function pourName(index: number): string {
+/**
+ * "Bloom" for the first pour, then "Pour 2", "Pour 3"… A tea recipe's pours
+ * are its steeps: "Steep 1", "Steep 2"…
+ */
+export function pourName(index: number, tea = false): string {
+  if (tea) return `Steep ${index + 1}`
   return index === 0 ? 'Bloom' : `Pour ${index + 1}`
 }
 
@@ -88,19 +93,23 @@ export interface DiffLine {
   after?: string
 }
 
-function describeChange(change: FieldChange): DiffLine {
+/** The pause after a tea steep is its steeping time. */
+const fieldName = (field: string, tea: boolean) =>
+  FIELD_LABELS[tea && field === 'pauseS' ? 'steepS' : field] ?? field
+
+function describeChange(change: FieldChange, tea: boolean): DiffLine {
   const pour = /^pours\.(\d+)\.(.+)$/.exec(change.path)
   const field = pour ? pour[2]! : change.path
-  const name = FIELD_LABELS[field] ?? field
+  const name = fieldName(field, tea)
   return {
     kind: 'changed',
-    label: pour ? `${pourName(Number(pour[1]))} ${name}` : name,
+    label: pour ? `${pourName(Number(pour[1]), tea)} ${name}` : name,
     before: formatValue(field, change.before),
     after: formatValue(field, change.after),
   }
 }
 
-export function describePour(pour: Pour): string {
+export function describePour(pour: Pour, tea = false): string {
   const agitation = [
     pour.agitateBefore && 'agitate before',
     pour.agitateAfter && 'agitate after',
@@ -109,37 +118,40 @@ export function describePour(pour: Pour): string {
     `${pour.volumeMl} ml at ${formatTemperature(pour.temperatureC)}`,
     PATTERN_LABELS[pour.pattern].toLowerCase(),
     `${pour.flowRateMlPerS} ml/s`,
-    `pause ${pour.pauseS} s`,
+    `${tea ? 'steep' : 'pause'} ${pour.pauseS} s`,
     ...agitation,
   ].join(', ')
 }
 
-/** A recipe diff as readable lines, in recipe order. */
-export function describeDiff(diff: RecipeDiff): DiffLine[] {
+/**
+ * A recipe diff as readable lines, in recipe order. `tea` words it for a
+ * tea recipe (steeps and steep times).
+ */
+export function describeDiff(diff: RecipeDiff, tea = false): DiffLine[] {
   return [
-    ...diff.changes.map(describeChange),
+    ...diff.changes.map((change) => describeChange(change, tea)),
     ...diff.addedPours.map(({ index, pour }): DiffLine => ({
       kind: 'added',
-      label: pourName(index),
-      after: describePour(pour),
+      label: pourName(index, tea),
+      after: describePour(pour, tea),
     })),
     ...diff.removedPours.map(({ index, pour }): DiffLine => ({
       kind: 'removed',
-      label: pourName(index),
-      before: describePour(pour),
+      label: pourName(index, tea),
+      before: describePour(pour, tea),
     })),
   ]
 }
 
 /** A range issue as a sentence, e.g. "Pour 2 temperature 99 °C (40–95 °C)". */
-export function describeRangeIssue(issue: RangeIssue): string {
+export function describeRangeIssue(issue: RangeIssue, tea = false): string {
   if (issue.path === 'pours') {
-    return `${issue.value} pours (official recipes use at most ${issue.max})`
+    return `${issue.value} ${tea ? 'steeps' : 'pours'} (official recipes use at most ${issue.max})`
   }
   const pour = /^pours\.(\d+)\.(.+)$/.exec(issue.path)
   const field = pour ? pour[2]! : issue.path
-  const name = FIELD_LABELS[field] ?? field
-  const label = pour ? `${pourName(Number(pour[1]))} ${name}` : name
+  const name = fieldName(field, tea)
+  const label = pour ? `${pourName(Number(pour[1]), tea)} ${name}` : name
   const unit = UNITS[field] ?? ''
   const range = issue.step
     ? `steps of ${issue.step}`

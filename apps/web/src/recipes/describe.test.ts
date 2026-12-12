@@ -138,3 +138,45 @@ describe('describeRangeIssue', () => {
     ).toBe('Grinder speed 85 RPM (steps of 10)')
   })
 })
+
+describe('tea wording', () => {
+  const tea: Recipe = {
+    ...base,
+    cupType: 'tea',
+    grindSize: null,
+    rpm: null,
+    pours: [pour(90, 95), pour(90, 95)],
+  }
+
+  it('calls pours steeps and pauses steep times', () => {
+    const longer: Recipe = {
+      ...tea,
+      pours: [{ ...tea.pours[0]!, pauseS: 150 }, tea.pours[1]!, pour(60, 90)],
+    }
+    expect(describeDiff(diffRecipes(tea, longer), true)).toEqual([
+      {
+        kind: 'changed',
+        label: 'Steep 1 steep time',
+        before: '10 s',
+        after: '150 s',
+      },
+      {
+        kind: 'added',
+        label: 'Steep 3',
+        after: '60 ml at 90 °C, circular, 3 ml/s, steep 10 s',
+      },
+    ])
+  })
+
+  it('words range issues for tea', () => {
+    expect(
+      describeRangeIssue({ path: 'pours', value: 6, min: 1, max: 5 }, true),
+    ).toBe('6 steeps (official recipes use at most 5)')
+    expect(
+      describeRangeIssue(
+        { path: 'pours.1.pauseS', value: 400, min: 0, max: 345 },
+        true,
+      ),
+    ).toBe('Steep 2 steep time 400 s (0–345 s)')
+  })
+})

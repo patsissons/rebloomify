@@ -3,9 +3,11 @@ import { RotateCcw, Undo2 } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   INGEST_FAILURE_MESSAGES,
+  isTea,
   isWaterBalanced,
   recipeSchema,
   STARTER_RECIPE,
+  STARTER_TEA_RECIPE,
   studioRangeIssues,
   type Coffee,
   type IngestFailure,
@@ -247,7 +249,8 @@ const NO_COFFEE: Coffee = {
 
 /**
  * Write a recipe from scratch, starting from a sensible default. With
- * `?coffee=<id>` the recipe starts attached to that shared coffee.
+ * `?coffee=<id>` the recipe starts attached to that shared coffee (or tea),
+ * and with `?type=tea` it starts as a tea recipe.
  */
 export function NewRecipePage() {
   const [params] = useSearchParams()
@@ -259,15 +262,24 @@ export function NewRecipePage() {
   // A coffee that cannot be loaded just means starting without one.
   const shared =
     coffee.status === 'ready' ? (coffee.data?.coffee ?? null) : null
+  const tea = shared ? shared.kind === 'tea' : params.get('type') === 'tea'
   return (
     <div className="flex flex-col gap-6">
       {!shared && <ShareLinkStart />}
+      {!shared && (
+        <p className="text-sm">
+          {tea ? 'Making coffee instead? ' : 'Making tea instead? '}
+          <Link to={tea ? '/new' : '/new?type=tea'} className="underline">
+            {tea ? 'Start a coffee recipe' : 'Start a tea recipe'}
+          </Link>
+        </p>
+      )}
       <RemixEditor
-        key={shared?.id ?? 'scratch'}
+        key={`${shared?.id ?? 'scratch'}:${tea ? 'tea' : 'coffee'}`}
         base={{
-          recipe: STARTER_RECIPE,
+          recipe: tea ? STARTER_TEA_RECIPE : STARTER_RECIPE,
           authorName: '',
-          title: shared ? `My ${shared.name}` : 'My recipe',
+          title: shared ? `My ${shared.name}` : tea ? 'My tea' : 'My recipe',
           coffee: shared
             ? {
                 ...NO_COFFEE,
@@ -323,6 +335,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
   const rangeIssues = valid.success ? studioRangeIssues(valid.data) : []
   const balanced = !valid.success || isWaterBalanced(valid.data)
   const scratch = base.from === 'scratch'
+  const tea = isTea(recipe)
   const unchanged = JSON.stringify(recipe) === JSON.stringify(base.recipe)
 
   async function save() {
@@ -384,7 +397,9 @@ function RemixEditor({ base }: { base: RemixBase }) {
       <header className="flex flex-col gap-1">
         <h2 className="text-2xl font-semibold tracking-tight">
           {scratch
-            ? 'New recipe'
+            ? tea
+              ? 'New tea recipe'
+              : 'New recipe'
             : `${ownBranch ? 'New iteration' : 'Remix'}: ${base.title}`}
         </h2>
         <p className="text-muted-foreground text-sm">
@@ -477,6 +492,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
               onPhoto={setPhoto}
               coffeeId={coffeeId}
               onCoffeeId={setCoffeeId}
+              tea={tea}
             />
           )}
           <label className="flex flex-col gap-1 text-sm">
@@ -499,9 +515,13 @@ function RemixEditor({ base }: { base: RemixBase }) {
                 Outside what official xBloom recipes use
               </p>
               <ul className="mt-1 list-disc pl-5">
-                {!balanced && <li>Pours do not add up to dose × ratio</li>}
+                {!balanced && (
+                  <li>
+                    {tea ? 'Steeps' : 'Pours'} do not add up to dose × ratio
+                  </li>
+                )}
                 {rangeIssues.map((issue) => (
-                  <li key={issue.path}>{describeRangeIssue(issue)}</li>
+                  <li key={issue.path}>{describeRangeIssue(issue, tea)}</li>
                 ))}
               </ul>
               <p className="text-muted-foreground mt-1">

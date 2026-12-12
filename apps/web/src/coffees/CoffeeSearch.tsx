@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { coffeeLabel, type SharedCoffee } from '@rebloomify/core'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { searchCoffees } from '@/lib/api'
 import { useDebounced } from '@/lib/useDebounced'
@@ -69,7 +70,10 @@ export function CoffeeSummary({ coffee }: { coffee: SharedCoffee }) {
   const facts = coffeeFacts(coffee)
   return (
     <>
-      <span className="block font-medium">{coffeeLabel(coffee)}</span>
+      <span className="flex flex-wrap items-center gap-2 font-medium">
+        {coffeeLabel(coffee)}
+        {coffee.kind === 'tea' && <Badge variant="secondary">Tea</Badge>}
+      </span>
       <span className="text-muted-foreground block text-sm">
         {plural(coffee.recipes, 'recipe')} · {plural(coffee.brews, 'brew')}
         {facts ? ` · ${facts}` : ''}

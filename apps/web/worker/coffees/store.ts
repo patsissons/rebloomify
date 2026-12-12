@@ -18,7 +18,10 @@ export type CoffeeFacts = Partial<
     | 'varietal'
     | 'roast'
   >
->
+> & {
+  /** Set from the recipe being attached: tea recipes make tea records. */
+  kind?: 'coffee' | 'tea'
+}
 
 interface CoffeeRow {
   id: string
@@ -29,6 +32,7 @@ interface CoffeeRow {
   process: string | null
   varietal: string | null
   roast: number | null
+  kind: 'coffee' | 'tea'
   recipes: number
   brews: number
   rating: number | null
@@ -37,7 +41,7 @@ interface CoffeeRow {
 /** Coffee columns plus how many recipes and brews hang from it. */
 const COFFEE_SELECT = `
   SELECT c.id, c.name, c.roaster, c.roaster_region, c.origin, c.process,
-    c.varietal, c.roast,
+    c.varietal, c.roast, c.kind,
     (SELECT count(*) FROM branches b WHERE b.coffee_id = c.id) AS recipes,
     (SELECT count(*) FROM brews w JOIN branches b ON b.id = w.branch_id
      WHERE b.coffee_id = c.id) AS brews,
@@ -54,6 +58,7 @@ const toCoffee = (row: CoffeeRow): SharedCoffee => ({
   process: row.process,
   varietal: row.varietal,
   roast: row.roast,
+  kind: row.kind,
   recipes: row.recipes,
   brews: row.brews,
   rating: row.rating,
@@ -114,8 +119,8 @@ export async function findOrCreateCoffee(
     .prepare(
       `INSERT OR IGNORE INTO coffees (id, name, name_key, roaster,
          roaster_key, roaster_region, origin, process, varietal, roast,
-         created_by, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)`,
+         created_by, created_at, updated_at, kind)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)`,
     )
     .bind(
       ulid(now),
@@ -130,6 +135,7 @@ export async function findOrCreateCoffee(
       facts.roast ?? null,
       createdBy,
       now,
+      facts.kind ?? 'coffee',
     )
     .run()
   const row = await db
@@ -236,7 +242,11 @@ export async function resolveCoffeeId(
 }
 
 /** The parts of a branch's coffee details that describe the coffee itself. */
-export const coffeeFacts = (coffee: Coffee | CoffeeDetails): CoffeeFacts => ({
+export const coffeeFacts = (
+  coffee: Coffee | CoffeeDetails,
+  kind: 'coffee' | 'tea' = 'coffee',
+): CoffeeFacts => ({
+  kind,
   name: coffee.name,
   roaster: coffee.roaster,
   roasterRegion: coffee.roasterRegion,
@@ -310,6 +320,13 @@ export async function backfillCoffees(
   let attached = 0
   for (const branch of results) {
     const coffee = JSON.parse(branch.coffee) as Coffee
+    const first = await db
+      .prepare(
+        `SELECT json_extract(recipe, '$.cupType') AS cup FROM iterations
+         WHERE branch_id = ?1 ORDER BY id LIMIT 1`,
+      )
+      .bind(branch.id)
+      .first<{ cup: string | null }>()
     const inherited = branch.origin
       ? await db
           .prepare(
@@ -322,7 +339,7 @@ export async function backfillCoffees(
       : null
     const coffeeId = await resolveCoffeeId(db, {
       inherited,
-      facts: coffeeFacts(coffee),
+      facts: coffeeFacts(coffee, first?.cup === 'tea' ? 'tea' : 'coffee'),
       userId: branch.owner_id,
     })
     if (!coffeeId) continue

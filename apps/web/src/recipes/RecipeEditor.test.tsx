@@ -194,4 +194,37 @@ describe('RecipeEditor', () => {
     expect(screen.getByRole('radio', { name: '100 RPM' })).toBeDisabled()
     expect(changes()).toHaveTextContent('55 → off (pre-ground)')
   })
+
+  it('edits a tea recipe as steeps, with tea ranges and no brewer choice', async () => {
+    const tea: Recipe = {
+      ...base,
+      cupType: 'tea',
+      doseG: 5,
+      ratio: 36,
+      grindSize: null,
+      rpm: null,
+      pours: [
+        { ...pour(90), pauseS: 150 },
+        { ...pour(90), pauseS: 60 },
+      ],
+    }
+    render(<Harness start={tea} />)
+
+    expect(screen.getByRole('region', { name: 'Steeps' })).toBeTruthy()
+    expect(screen.queryByRole('radiogroup', { name: 'Brewer' })).toBeNull()
+    expect(screen.getByRole('tab', { name: /^Steep 1:/ })).toBeTruthy()
+    // A steep can be far longer than a coffee pour's pause.
+    const steepTime = screen.getByLabelText('Steep time (s)')
+    expect((steepTime as HTMLInputElement).value).toBe('150')
+    await userEvent.clear(steepTime)
+    await userEvent.type(steepTime, '300')
+    expect(
+      within(screen.getByRole('list', { name: 'Changes' })).getByText(
+        'Steep 1 steep time',
+      ),
+    ).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add steep' }))
+    expect(screen.getByRole('tab', { name: /^Steep 3:/ })).toBeTruthy()
+  })
 })

@@ -14,6 +14,8 @@ export const sharedCoffeeSchema = z.object({
   varietal: z.string().nullable(),
   /** 1 (light) to 5 (dark). */
   roast: z.number().nullable(),
+  /** Tea is kept alongside coffee; this says which one it is. */
+  kind: z.enum(['coffee', 'tea']).default('coffee'),
   /** How many recipes (branches) are attached to this coffee. */
   recipes: z.number().int().default(0),
   /** Brews logged across all of its recipes, and their average rating. */

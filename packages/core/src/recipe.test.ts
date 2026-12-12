@@ -5,7 +5,11 @@ import {
   isWaterBalanced,
   recipeSchema,
   scalePoursTo,
+  isTea,
+  limitsFor,
+  STUDIO_LIMITS,
   studioRangeIssues,
+  TEA_LIMITS,
   targetWaterMl,
   temperatureKind,
   totalPourVolumeMl,
@@ -208,5 +212,49 @@ describe('isWaterBalanced', () => {
     expect(isWaterBalanced(base)).toBe(true)
     expect(isWaterBalanced({ ...base, ratio: 14.5 })).toBe(false)
     expect(isWaterBalanced({ ...base, doseG: 16 })).toBe(false)
+  })
+})
+
+describe('tea recipes', () => {
+  const steep = (pauseS: number) => ({
+    ...base.pours[0]!,
+    volumeMl: 90,
+    temperatureC: 95,
+    pauseS,
+  })
+  const tea = {
+    ...base,
+    cupType: 'tea' as const,
+    doseG: 5,
+    ratio: 36,
+    grindSize: null,
+    rpm: null,
+    pours: [steep(150), steep(60)],
+  }
+
+  it('uses tea ranges for tea and Studio ranges for everything else', () => {
+    expect(isTea(tea)).toBe(true)
+    expect(isTea(base)).toBe(false)
+    expect(limitsFor(tea)).toBe(TEA_LIMITS)
+    expect(limitsFor(base)).toBe(STUDIO_LIMITS)
+  })
+
+  it('accepts long steeps and strong ratios that coffee would flag', () => {
+    expect(studioRangeIssues(tea)).toEqual([])
+    // The same values on a coffee recipe are out of range.
+    expect(
+      studioRangeIssues({ ...tea, cupType: 'omni' }).map((issue) => issue.path),
+    ).toEqual(['ratio', 'pours.0.pauseS', 'pours.1.pauseS'])
+  })
+
+  it('flags more tea, more steeps or more water per steep than xBloom uses', () => {
+    const six = Array.from({ length: 6 }, () => steep(30))
+    expect(
+      studioRangeIssues({
+        ...tea,
+        doseG: 16,
+        pours: [...six.slice(0, 5), { ...steep(30), volumeMl: 121 }],
+      }).map((issue) => issue.path),
+    ).toEqual(['doseG', 'pours.5.volumeMl', 'pours'])
   })
 })

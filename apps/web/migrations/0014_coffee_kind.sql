@@ -1,0 +1,1 @@
+ALTER TABLE `coffees` ADD `kind` text DEFAULT 'coffee' NOT NULL;

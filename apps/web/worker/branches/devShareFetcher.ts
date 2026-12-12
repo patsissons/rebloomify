@@ -4,17 +4,53 @@ const records = fixtures as Record<string, unknown>
 
 /**
  * A recipe record made up for a share id like `TESTDYN1234` (or
- * `TESTDYNX1234` for one that names no coffee). The local e2e database is
+ * `TESTDYNX1234` for one that names no coffee, or `TESTDYNT1234` for a
+ * tea recipe). The local e2e database is
  * not reset between runs, so tests that need a recipe nobody has stored
  * yet ask for one with a number of their own.
  */
 function dynamicRecord(shareId: string): unknown {
-  const match = /^TESTDYN(X?)(\d{1,15})$/.exec(shareId)
+  const match = /^TESTDYN([XT]?)(\d{1,15})$/.exec(shareId)
   if (!match) return null
-  const [, noCoffee, number] = match
+  const [, variant, number] = match
+  const noCoffee = variant === 'X'
   const template = structuredClone(records['TESTAAAA==']) as {
     shareMemberName: string
-    recipeVo: { tableId: number; theName: string; podsVo: unknown }
+    recipeVo: {
+      tableId: number
+      theName: string
+      podsVo: unknown
+      pourList: Record<string, unknown>[]
+      [key: string]: unknown
+    }
+  }
+  if (variant === 'T') {
+    // As xBloom stores tea: the tea brewer, no grinding, two long steeps.
+    template.shareMemberName = 'Tea Author'
+    Object.assign(template.recipeVo, {
+      tableId: Number(number),
+      theName: `Dynamic tea recipe ${number}`,
+      cupType: 4,
+      dose: 5,
+      grandWater: 36,
+      isSetGrinderSize: 2,
+      pourList: [150, 60].map((pausing) => ({
+        ...template.recipeVo.pourList[0],
+        volume: 90,
+        temperature: 95,
+        pausing,
+      })),
+      podsVo: {
+        theName: `Dynamic tea ${number}`,
+        origin: 'Taiwan',
+        process: 'Oxidized',
+        varietal: '',
+        roast: 1,
+        flavor: 'Jasmine',
+        subtitle: 'Leaf Collective',
+      },
+    })
+    return template
   }
   template.shareMemberName = 'Link Author'
   template.recipeVo.tableId = Number(number)

@@ -31,6 +31,13 @@ const FIELDS: {
   { key: 'varietal', label: 'Variety', placeholder: 'e.g. Caturra' },
 ]
 
+/** What the same fields are called for a tea. */
+const TEA_LABELS: Partial<Record<keyof CoffeeDetails, string>> = {
+  name: 'Tea',
+  roaster: 'Producer',
+  roasterRegion: 'Producer location',
+}
+
 /**
  * Coffees already on ReBloomify that look like the one being typed.
  * Picking one keeps the recipe with the others for that coffee, even when
@@ -79,6 +86,7 @@ export function CoffeeDetailsFields({
   onPhoto,
   coffeeId = null,
   onCoffeeId,
+  tea = false,
 }: {
   value: CoffeeDetails
   onChange: (value: CoffeeDetails) => void
@@ -91,10 +99,14 @@ export function CoffeeDetailsFields({
    */
   coffeeId?: string | null
   onCoffeeId?: (coffeeId: string | null) => void
+  /** Word the fields for a tea recipe. */
+  tea?: boolean
 }) {
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm font-medium">About the coffee</legend>
+      <legend className="mb-1 text-sm font-medium">
+        {tea ? 'About the tea' : 'About the coffee'}
+      </legend>
       <BagPhoto
         photo={photo}
         onPhoto={onPhoto}
@@ -109,7 +121,9 @@ export function CoffeeDetailsFields({
       {FIELDS.map(({ key, label, placeholder }) => (
         <div key={key} className="flex flex-col gap-1">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">{label}</span>
+            <span className="text-muted-foreground">
+              {tea ? (TEA_LABELS[key] ?? label) : label}
+            </span>
             <Input
               value={value[key] ?? ''}
               placeholder={placeholder}

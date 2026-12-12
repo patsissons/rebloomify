@@ -1,5 +1,6 @@
 import {
   CUP_TYPE_LABELS,
+  isTea,
   MACHINE_LABELS,
   totalPourVolumeMl,
   type Recipe,
@@ -17,12 +18,13 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 /** A read-only recipe: headline settings and the pour schedule. */
 export function RecipeView({ recipe }: { recipe: Recipe }) {
+  const tea = isTea(recipe)
   return (
     <div className="flex flex-col gap-3">
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Machine" value={MACHINE_LABELS[recipe.machine]} />
         <Stat label="Brewer" value={CUP_TYPE_LABELS[recipe.cupType]} />
-        <Stat label="Dose" value={`${recipe.doseG} g`} />
+        <Stat label={tea ? 'Tea' : 'Dose'} value={`${recipe.doseG} g`} />
         <Stat label="Ratio" value={`1:${recipe.ratio}`} />
         <Stat
           label="Grind"
@@ -50,12 +52,16 @@ export function RecipeView({ recipe }: { recipe: Recipe }) {
         <table className="w-full text-sm tabular-nums">
           <thead className="text-muted-foreground text-left text-xs">
             <tr>
-              <th className="py-1 pr-3 font-normal">Pour</th>
+              <th className="py-1 pr-3 font-normal">
+                {tea ? 'Steep' : 'Pour'}
+              </th>
               <th className="py-1 pr-3 font-normal">Volume</th>
               <th className="py-1 pr-3 font-normal">Temp</th>
               <th className="py-1 pr-3 font-normal">Flow</th>
               <th className="py-1 pr-3 font-normal">Pattern</th>
-              <th className="py-1 pr-3 font-normal">Pause</th>
+              <th className="py-1 pr-3 font-normal">
+                {tea ? 'Steep time' : 'Pause'}
+              </th>
               <th className="py-1 font-normal">Agitate</th>
             </tr>
           </thead>
@@ -64,7 +70,7 @@ export function RecipeView({ recipe }: { recipe: Recipe }) {
               // Pours have no identity beyond their position.
               // eslint-disable-next-line react/no-array-index-key
               <tr key={index} className="border-t">
-                <td className="py-1.5 pr-3">{pourName(index)}</td>
+                <td className="py-1.5 pr-3">{pourName(index, tea)}</td>
                 <td className="py-1.5 pr-3">{pour.volumeMl} ml</td>
                 <td className="py-1.5 pr-3">
                   {formatTemperature(pour.temperatureC)}

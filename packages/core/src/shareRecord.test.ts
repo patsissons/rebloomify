@@ -46,6 +46,55 @@ const record = {
       varietal: ' ',
       roast: 1,
       flavor: 'Blueberry, Jasmine',
+      subtitle: ' Test Roasters ',
+    },
+  },
+}
+
+// Shape of a real tea record: the tea brewer, no grinding, and steeps
+// stored as pours whose pause is the steeping time.
+const teaRecord = {
+  shareMemberName: 'xBloom Official',
+  recipeVo: {
+    ...record.recipeVo,
+    tableId: 461370,
+    theName: 'Jade Oolong',
+    cupType: 4,
+    dose: 5.0,
+    grandWater: 30.0,
+    grinderSize: 50.0,
+    isSetGrinderSize: 2,
+    rpm: 120,
+    pourList: [
+      {
+        theName: 'Bloom',
+        volume: 90.0,
+        temperature: 99.0,
+        flowRate: 3.5,
+        pattern: 3,
+        pausing: 150,
+        isEnableVibrationBefore: 2,
+        isEnableVibrationAfter: 2,
+      },
+      {
+        theName: 'Pour1',
+        volume: 60.0,
+        temperature: 93.0,
+        flowRate: 3.5,
+        pattern: 3,
+        pausing: 60,
+        isEnableVibrationBefore: 2,
+        isEnableVibrationAfter: 2,
+      },
+    ],
+    podsVo: {
+      theName: 'Jade Oolong',
+      origin: 'Taiwan',
+      process: 'Withered · Rolled · Oxidized',
+      varietal: '',
+      roast: 1,
+      flavor: 'Jasmine · Magnolia · Honey',
+      subtitle: 'Oolong Tea Collective',
     },
   },
 }
@@ -67,6 +116,7 @@ describe('mapShareRecord', () => {
           varietal: null,
           roast: 1,
           flavor: 'Blueberry, Jasmine',
+          roaster: 'Test Roasters',
         },
         relatedOfficial: null,
         recipe: {
@@ -146,9 +196,48 @@ describe('mapShareRecord', () => {
     })
   })
 
+  it('maps a tea recipe: steeps are pours, and the grinder is off', () => {
+    const result = mapShareRecord(teaRecord)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.shared.coffee).toMatchObject({
+      name: 'Jade Oolong',
+      roaster: 'Oolong Tea Collective',
+      origin: 'Taiwan',
+      varietal: null,
+    })
+    expect(result.shared.recipe).toMatchObject({
+      cupType: 'tea',
+      doseG: 5,
+      ratio: 30,
+      grindSize: null,
+    })
+    expect(
+      result.shared.recipe.pours.map((pour) => [
+        pour.volumeMl,
+        pour.temperatureC,
+        pour.pauseS,
+      ]),
+    ).toEqual([
+      [90, 99, 150],
+      [60, 93, 60],
+    ])
+  })
+
+  it('leaves the roaster empty when the record does not name one', () => {
+    const result = mapShareRecord({
+      ...record,
+      recipeVo: {
+        ...record.recipeVo,
+        podsVo: { ...record.recipeVo.podsVo, subtitle: '' },
+      },
+    })
+    expect(result.ok && result.shared.coffee.roaster).toBeNull()
+  })
+
   it.each([
     ['malformed', { nope: true }],
-    ['tea-unsupported', { recipeVo: { ...record.recipeVo, cupType: 4 } }],
     ['no-pours', { recipeVo: { ...record.recipeVo, pourList: [] } }],
     [
       'invalid-recipe',

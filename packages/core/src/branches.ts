@@ -191,6 +191,26 @@ export const STARTER_RECIPE: Recipe = {
   })),
 }
 
+/** A sensible starting point for a tea recipe: two steeps in the tea brewer. */
+export const STARTER_TEA_RECIPE: Recipe = {
+  machine: 'studio',
+  cupType: 'tea',
+  doseG: 5,
+  ratio: 36,
+  grindSize: null,
+  rpm: null,
+  bypass: null,
+  pours: [120, 60].map((pauseS) => ({
+    volumeMl: 90,
+    temperatureC: 95,
+    flowRateMlPerS: 3.5,
+    pattern: 'spiral' as const,
+    pauseS,
+    agitateBefore: false,
+    agitateAfter: false,
+  })),
+}
+
 /** Body of `POST /api/branches/:id/iterations`. */
 export const createIterationSchema = z.object({
   recipe: recipeSchema,
@@ -257,7 +277,6 @@ export const ingestFailureSchema = z.enum([
   'not-a-share-link',
   'source-unavailable',
   'malformed',
-  'tea-unsupported',
   'no-pours',
   'invalid-recipe',
 ])
@@ -269,7 +288,6 @@ export const INGEST_FAILURE_MESSAGES: Record<IngestFailure, string> = {
     'That is not an xBloom share link. It should start with https://share-h5.xbloom.com/',
   'source-unavailable': 'xBloom did not respond. Please try again in a moment.',
   malformed: 'xBloom returned something unexpected for this recipe.',
-  'tea-unsupported': 'Tea recipes cannot be remixed yet.',
   'no-pours':
     'xBloom shares this recipe without its pours, so it cannot be loaded.',
   'invalid-recipe': 'This recipe has values ReBloomify cannot represent yet.',

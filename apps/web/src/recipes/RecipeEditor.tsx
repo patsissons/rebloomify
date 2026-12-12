@@ -5,6 +5,8 @@ import {
   CUP_TYPE_LABELS,
   estimateBrewSeconds,
   isWaterBalanced,
+  isTea,
+  limitsFor,
   MAX_EDITOR_POURS,
   ROOM_TEMPERATURE_C,
   scalePoursTo,
@@ -15,9 +17,11 @@ import {
   type Recipe,
 } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
-import { formatTemperature, PATTERN_LABELS, pourName } from './describe'
-
-const LIMITS = STUDIO_LIMITS
+import {
+  formatTemperature,
+  PATTERN_LABELS,
+  pourName as namePour,
+} from './describe'
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value))
@@ -245,7 +249,7 @@ function PatternIcon({ pattern }: { pattern: Pour['pattern'] }) {
 
 /** Cool pours read blue, hot pours read red. */
 function temperatureColour(temperatureC: number): string {
-  const { min, max } = LIMITS.temperatureC
+  const { min, max } = STUDIO_LIMITS.temperatureC
   const heat = clamp((temperatureC - min) / (max - min), 0, 1)
   return `hsl(${Math.round(215 - heat * 205)} 75% 48%)`
 }
@@ -289,6 +293,11 @@ export function RecipeEditor({
   recipe: Recipe
   onChange: (recipe: Recipe) => void
 }) {
+  // Tea uses the same recipe shape with its own ranges and words: each
+  // pour is a steep, and the pause after it is the steeping time.
+  const tea = isTea(recipe)
+  const LIMITS = limitsFor(recipe)
+  const pourName = (index: number) => namePour(index, tea)
   const [selectedIndex, setSelectedIndex] = useState(0)
   const selected = clamp(selectedIndex, 0, recipe.pours.length - 1)
   const pour = recipe.pours[selected]
@@ -329,7 +338,7 @@ export function RecipeEditor({
 
   return (
     <div className="flex flex-col gap-5">
-      <Panel title="Coffee and grind">
+      <Panel title={tea ? 'Tea' : 'Coffee and grind'}>
         <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
           <Dial
             label="Dose"
@@ -371,16 +380,19 @@ export function RecipeEditor({
               }))}
               onChange={(rpm) => set({ rpm })}
             />
-            <Segmented
-              label="Brewer"
-              value={recipe.cupType}
-              options={(['xpod', 'omni', 'other'] as const).map((cup) => ({
-                value: cup,
-                label: CUP_TYPE_LABELS[cup],
-                name: CUP_TYPE_LABELS[cup],
-              }))}
-              onChange={(cupType) => set({ cupType })}
-            />
+            {/* A tea recipe is always for the tea brewer. */}
+            {!tea && (
+              <Segmented
+                label="Brewer"
+                value={recipe.cupType}
+                options={(['xpod', 'omni', 'other'] as const).map((cup) => ({
+                  value: cup,
+                  label: CUP_TYPE_LABELS[cup],
+                  name: CUP_TYPE_LABELS[cup],
+                }))}
+                onChange={(cupType) => set({ cupType })}
+              />
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -393,17 +405,21 @@ export function RecipeEditor({
                   )
                 }
               />
-              Grinder off (pre-ground coffee)
+              {tea
+                ? 'Grinder off (tea is not ground)'
+                : 'Grinder off (pre-ground coffee)'}
             </label>
           </div>
         </div>
       </Panel>
 
-      <Panel title="Pours">
+      <Panel title={tea ? 'Steeps' : 'Pours'}>
         <div className="flex flex-col gap-4">
           <dl className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-lg border px-2 py-2">
-              <dt className="text-muted-foreground text-xs">Water in pours</dt>
+              <dt className="text-muted-foreground text-xs">
+                {tea ? 'Water in steeps' : 'Water in pours'}
+              </dt>
               <dd
                 data-testid="pour-total"
                 className="text-lg font-semibold tabular-nums"
@@ -433,8 +449,8 @@ export function RecipeEditor({
               className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
             >
               <span className="mr-auto">
-                The pours add up to {total} ml, but the dose and ratio call for{' '}
-                {target} ml.
+                The {tea ? 'steeps' : 'pours'} add up to {total} ml, but the
+                dose and ratio call for {target} ml.
               </span>
               <Button
                 type="button"
@@ -444,7 +460,7 @@ export function RecipeEditor({
                   set({ pours: scalePoursTo(recipe.pours, target) })
                 }
               >
-                Scale pours to {target} ml
+                Scale {tea ? 'steeps' : 'pours'} to {target} ml
               </Button>
               {ratioFits && (
                 <Button
@@ -460,7 +476,11 @@ export function RecipeEditor({
           )}
 
           {/* Timeline: each pour's width is its share of the water. */}
-          <div role="tablist" aria-label="Pours" className="flex h-16 gap-1">
+          <div
+            role="tablist"
+            aria-label={tea ? 'Steeps' : 'Pours'}
+            className="flex h-16 gap-1"
+          >
             {recipe.pours.map((item, index) => (
               <button
                 // Pours have no identity beyond their position.
@@ -493,7 +513,9 @@ export function RecipeEditor({
               type="button"
               disabled={!canAdd}
               title={
-                canAdd ? undefined : `At most ${MAX_EDITOR_POURS} pours here`
+                canAdd
+                  ? undefined
+                  : `At most ${MAX_EDITOR_POURS} ${tea ? 'steeps' : 'pours'} here`
               }
               className="hover:bg-accent flex w-20 shrink-0 flex-col items-center justify-center rounded-md rounded-r-lg border border-dashed text-xs disabled:opacity-50"
               onClick={() =>
@@ -511,7 +533,7 @@ export function RecipeEditor({
               }
             >
               <Plus aria-hidden="true" className="size-4" />
-              Add pour
+              {tea ? 'Add steep' : 'Add pour'}
             </button>
           </div>
 
@@ -607,7 +629,7 @@ export function RecipeEditor({
                   onChange={(temperatureC) => setPour({ temperatureC })}
                 />
                 <Dial
-                  label="Pause after"
+                  label={tea ? 'Steep time' : 'Pause after'}
                   unit="s"
                   value={pour.pauseS}
                   min={LIMITS.pauseS.min}

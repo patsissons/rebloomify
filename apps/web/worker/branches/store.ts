@@ -191,9 +191,10 @@ async function ingestShare(
       }
     }
   }
+  const kind = shared.recipe.cupType === 'tea' ? 'tea' : 'coffee'
   const coffeeId = await resolveCoffeeId(db, {
     inherited,
-    facts: shared.coffee,
+    facts: { ...shared.coffee, kind },
     userId: null,
   })
   // A pasted share link may be a recipe the catalogue already lists.
@@ -599,7 +600,10 @@ export async function createBranch(
       coffeeId: inheritedCoffeeId,
       name: coffeeSchema.parse(JSON.parse(inherited)).name,
     },
-    facts: coffeeFacts(coffeeSchema.parse(JSON.parse(coffee))),
+    facts: coffeeFacts(
+      coffeeSchema.parse(JSON.parse(coffee)),
+      input.recipe.cupType === 'tea' ? 'tea' : 'coffee',
+    ),
     userId: user.id,
   })
 
@@ -661,7 +665,9 @@ export async function updateBranch(
 ): Promise<'ok' | 'not-found' | 'forbidden'> {
   const branch = await db
     .prepare(
-      `SELECT owner_id, title, description, coffee, coffee_id
+      `SELECT owner_id, title, description, coffee, coffee_id,
+         (SELECT json_extract(recipe, '$.cupType') FROM iterations
+          WHERE branch_id = branches.id ORDER BY id LIMIT 1) AS cup
        FROM branches WHERE id = ?1`,
     )
     .bind(branchId)
@@ -671,6 +677,7 @@ export async function updateBranch(
       description: string
       coffee: string
       coffee_id: string | null
+      cup: string | null
     }>()
   if (!branch) return 'not-found'
   if (branch.owner_id !== user.id) return 'forbidden'
@@ -686,7 +693,10 @@ export async function updateBranch(
             coffeeId: branch.coffee_id,
             name: coffeeSchema.parse(JSON.parse(branch.coffee)).name,
           },
-          facts: coffeeFacts(coffeeSchema.parse(JSON.parse(coffee))),
+          facts: coffeeFacts(
+            coffeeSchema.parse(JSON.parse(coffee)),
+            branch.cup === 'tea' ? 'tea' : 'coffee',
+          ),
           userId: user.id,
         })
   await db

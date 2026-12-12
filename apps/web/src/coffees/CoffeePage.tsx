@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { formatRating, ROAST_LABELS } from '@rebloomify/core'
 import { BranchList } from '@/branches/BranchList'
 import { BrewList } from '@/brews/BrewList'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { fetchCoffee } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
@@ -36,10 +37,17 @@ export function CoffeePage() {
             Coffees
           </Link>
         </p>
-        <h2 className="text-2xl font-semibold tracking-tight">{coffee.name}</h2>
+        <h2 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
+          {coffee.name}
+          {coffee.kind === 'tea' && <Badge variant="secondary">Tea</Badge>}
+        </h2>
         {(coffee.roaster || coffee.roasterRegion) && (
           <p className="text-sm">
-            Roasted by {coffee.roaster ?? 'an unnamed roaster'}
+            {coffee.kind === 'tea' ? 'From' : 'Roasted by'}{' '}
+            {coffee.roaster ??
+              (coffee.kind === 'tea'
+                ? 'an unnamed producer'
+                : 'an unnamed roaster')}
             {coffee.roasterRegion ? ` · ${coffee.roasterRegion}` : ''}
           </p>
         )}
@@ -52,7 +60,8 @@ export function CoffeePage() {
         </p>
         <Button asChild size="sm" className="self-start">
           <Link to={`/new?coffee=${coffee.id}`}>
-            <Plus aria-hidden="true" /> New recipe for this coffee
+            <Plus aria-hidden="true" /> New recipe for this{' '}
+            {coffee.kind === 'tea' ? 'tea' : 'coffee'}
           </Link>
         </Button>
       </header>

@@ -448,6 +448,7 @@ function EditDetails({
             onPhoto={setPhoto}
             coffeeId={coffeeId}
             onCoffeeId={setCoffeeId}
+            tea={branch.iterations.at(-1)?.recipe.cupType === 'tea'}
           />
           {failed && (
             <p role="alert" className="text-destructive text-sm">

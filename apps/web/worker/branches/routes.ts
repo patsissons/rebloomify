@@ -40,7 +40,6 @@ export const INGEST_STATUS = {
   'not-a-share-link': 400,
   'source-unavailable': 502,
   malformed: 502,
-  'tea-unsupported': 422,
   'no-pours': 422,
   'invalid-recipe': 422,
 } as const

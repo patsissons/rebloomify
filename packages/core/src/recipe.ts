@@ -74,6 +74,18 @@ export type Recipe = z.infer<typeof recipeSchema>
  * rather than assume. The schema above is deliberately looser, so recipes
  * published elsewhere can be stored as they are.
  */
+export interface RecipeLimits {
+  doseG: { min: number; max: number }
+  ratio: { min: number; max: number }
+  grindSize: { min: number; max: number }
+  rpm: { min: number; max: number; step: number }
+  pours: { min: number; max: number }
+  temperatureC: { min: number; max: number }
+  flowRateMlPerS: { min: number; max: number }
+  volumeMl: { min: number; max: number }
+  pauseS: { min: number; max: number }
+}
+
 export const STUDIO_LIMITS = {
   doseG: { min: 1, max: 25 },
   ratio: { min: 5, max: 25 },
@@ -84,7 +96,40 @@ export const STUDIO_LIMITS = {
   flowRateMlPerS: { min: 3, max: 3.5 },
   volumeMl: { min: 1, max: 240 },
   pauseS: { min: 0, max: 59 },
-} as const
+} as const satisfies RecipeLimits
+
+/**
+ * The ranges xBloom's tea recipes use (the tea brewer on the Studio), from
+ * the full records of the 48 tea recipes on its Recipe Hub in December
+ * 2026. xBloom stores a tea recipe exactly like a coffee one: each steep is
+ * a pour, and the pause after it is the steeping time.
+ *
+ * Observed: 3–15 g of tea; ratio 1:15–1:90; the grinder off; 2–5 steeps of
+ * 30–90 ml (the record gives 120 ml as the most one steep can hold);
+ * 50–96 °C or boiling; flow 3.0–3.5 ml/s; steeping 1–345 s. All but two
+ * add up to dose × ratio.
+ */
+export const TEA_LIMITS = {
+  doseG: { min: 1, max: 15 },
+  ratio: { min: 5, max: 90 },
+  grindSize: STUDIO_LIMITS.grindSize,
+  rpm: STUDIO_LIMITS.rpm,
+  pours: { min: 1, max: 5 },
+  temperatureC: STUDIO_LIMITS.temperatureC,
+  flowRateMlPerS: STUDIO_LIMITS.flowRateMlPerS,
+  volumeMl: { min: 1, max: 120 },
+  pauseS: { min: 0, max: 345 },
+} as const satisfies RecipeLimits
+
+/** Whether a recipe is for tea (made in xBloom's tea brewer). */
+export function isTea(recipe: Pick<Recipe, 'cupType'>): boolean {
+  return recipe.cupType === 'tea'
+}
+
+/** The ranges xBloom's own recipes use for this kind of recipe. */
+export function limitsFor(recipe: Pick<Recipe, 'cupType'>): RecipeLimits {
+  return isTea(recipe) ? TEA_LIMITS : STUDIO_LIMITS
+}
 
 /**
  * xBloom has two temperature settings outside the 40–95 °C range: "RT"
@@ -121,7 +166,7 @@ export interface RangeIssue {
 
 /**
  * Every value in the recipe that falls outside what official xBloom recipes
- * use on the Studio. An empty list means it should be possible to recreate
+ * of its kind (coffee or tea) use on the Studio. An empty list means it should be possible to recreate
  * the recipe in the xBloom app as it is.
  */
 export function studioRangeIssues(recipe: Recipe): RangeIssue[] {
@@ -138,7 +183,7 @@ export function studioRangeIssues(recipe: Recipe): RangeIssue[] {
       issues.push({ path, value, ...range, step: range.step })
     }
   }
-  const limits = STUDIO_LIMITS
+  const limits = limitsFor(recipe)
   check('doseG', recipe.doseG, limits.doseG)
   check('ratio', recipe.ratio, limits.ratio)
   check('grindSize', recipe.grindSize, limits.grindSize)

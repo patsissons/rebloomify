@@ -1,9 +1,9 @@
-import { diffRecipes, type Recipe } from '@rebloomify/core'
+import { diffRecipes, isTea, type Recipe } from '@rebloomify/core'
 import { describeDiff } from './describe'
 
 /** What changed between two recipes, as a readable list. */
 export function DiffView({ before, after }: { before: Recipe; after: Recipe }) {
-  const lines = describeDiff(diffRecipes(before, after))
+  const lines = describeDiff(diffRecipes(before, after), isTea(after))
   if (lines.length === 0) {
     return <p className="text-muted-foreground text-sm">No differences.</p>
   }

@@ -410,3 +410,90 @@ test('a recipe from xBloom with no coffee can be attached to one by hand, once',
   expect(theirs.status()).toBe(403)
   await other.close()
 })
+
+test('tea recipes open, remix and save like coffee, worded as steeps', async ({
+  page,
+}) => {
+  await page.request.post('/api/dev/login')
+  const number = unique()
+
+  // A tea recipe from xBloom opens in the editor with its steeps.
+  await page.goto(
+    `/remix/link?url=${encodeURIComponent(shareLink(`TESTDYNT${number}`))}`,
+  )
+  await expect(
+    page.getByRole('heading', {
+      name: `Remix: Dynamic tea recipe ${number}`,
+    }),
+  ).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Steeps' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Steep 1:/ })).toBeVisible()
+  await expect(page.getByLabel('Steep time (s)')).toHaveValue('150')
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('5')
+  // The producer comes from xBloom's record.
+  await expect(page.getByLabel('Producer', { exact: true })).toHaveValue(
+    'Leaf Collective',
+  )
+  // Tea's long steeps and strong ratio are normal, not warnings.
+  await expect(
+    page.getByRole('note', { name: 'xBloom compatibility' }),
+  ).toHaveCount(0)
+
+  await page.getByLabel('Steep time (s)').fill('180')
+  await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
+    'Steep 1 steep time150 s → 180 s',
+  )
+  await page.getByRole('button', { name: 'Save iteration' }).click()
+
+  await expect(
+    page.getByRole('heading', { name: `Dynamic tea recipe ${number} (remix)` }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('columnheader', { name: 'Steep time' }),
+  ).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Steep 1' })).toBeVisible()
+
+  // It is kept with the original under a tea, by its producer.
+  await page.getByTestId('coffee-link').click()
+  await expect(
+    page.getByRole('heading', { name: `Dynamic tea ${number}` }),
+  ).toContainText('Tea')
+  await expect(page.getByText('From Leaf Collective')).toBeVisible()
+  await expect(page.getByTestId('coffee-stats')).toContainText('2 recipes')
+
+  // A new recipe for the tea starts as a tea recipe.
+  await page.getByRole('link', { name: 'New recipe for this tea' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'New tea recipe' }),
+  ).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Steeps' })).toBeVisible()
+})
+
+test('write a tea recipe from scratch', async ({ page }) => {
+  await page.request.post('/api/dev/login')
+  const number = unique()
+  await page.goto('/new')
+  await page.getByRole('link', { name: 'Start a tea recipe' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'New tea recipe' }),
+  ).toBeVisible()
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('5')
+  await expect(page.getByRole('tab', { name: /^Steep/ })).toHaveCount(2)
+
+  await page.getByLabel('Recipe name').fill(`Scratch tea ${number}`)
+  await page
+    .getByRole('textbox', { name: 'Tea', exact: true })
+    .fill(`Scratch leaf ${number}`)
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+  await expect(
+    page.getByRole('heading', { name: `Scratch tea ${number}` }),
+  ).toBeVisible()
+  await expect(page.getByText('Tea brewer')).toBeVisible()
+
+  // Its shared record is marked as a tea.
+  const found = await (
+    await page.request.get(`/api/coffees?q=scratch leaf ${number}`)
+  ).json()
+  expect(found.coffees).toHaveLength(1)
+  expect(found.coffees[0].kind).toBe('tea')
+})

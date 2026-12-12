@@ -153,6 +153,10 @@ export const coffees = sqliteTable(
     process: text('process'),
     varietal: text('varietal'),
     roast: integer('roast'),
+    /** Teas are kept alongside coffees. */
+    kind: text('kind', { enum: ['coffee', 'tea'] })
+      .notNull()
+      .default('coffee'),
     createdBy: text('created_by').references(() => users.id),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),

@@ -63,6 +63,8 @@ const shareRecordSchema = z.object({
         varietal: z.string().nullish(),
         roast: z.number().nullish(),
         flavor: z.string().nullish(),
+        /** The roaster's or tea producer's name, on xBloom's own pods. */
+        subtitle: z.string().nullish(),
       })
       .nullish(),
   }),
@@ -92,6 +94,8 @@ export interface SharedRecipe {
     varietal: string | null
     roast: number | null
     flavor: string | null
+    /** Who roasted (or, for tea, produced) it, when the record says. */
+    roaster: string | null
   }
   /**
    * The official xBloom recipe this one relates to (present on community
@@ -104,8 +108,6 @@ export interface SharedRecipe {
 export type ShareRecordFailure =
   /** The JSON is not a share record. */
   | 'malformed'
-  /** Tea recipes use steeps, which the recipe model does not cover yet. */
-  | 'tea-unsupported'
   /** xBloom returned the recipe without its pours (seen on some links). */
   | 'no-pours'
   /** The values do not form a valid recipe. */
@@ -125,7 +127,6 @@ export function mapShareRecord(
   const vo = parsed.data.recipeVo
 
   const cupType = CUP_TYPES[vo.cupType ?? 0] ?? 'other'
-  if (cupType === 'tea') return { ok: false, reason: 'tea-unsupported' }
   const pours = vo.pourList ?? []
   if (pours.length === 0) return { ok: false, reason: 'no-pours' }
 
@@ -173,6 +174,7 @@ export function mapShareRecord(
         varietal: text(pod?.varietal),
         roast: pod?.roast ?? null,
         flavor: text(pod?.flavor),
+        roaster: text(pod?.subtitle),
       },
       relatedOfficial: related
         ? {

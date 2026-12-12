@@ -23,7 +23,7 @@ The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/
 
 ### Growing regions
 
-Sources describe origin as free text in many spellings and languages. `growingRegions` in `packages/core/src/regions.ts` normalises it to a country (`Ethiopia`) and, where the text names a well-known area, a country and area (`Ethiopia/Guji`). An area always implies its country, a blend yields several countries, and recipes with no origin fall back to their title. Add spellings or areas to the table in that file; a resync applies them. Roaster location is not captured: the sources' recipe lists do not say who roasted the coffee.
+Sources describe origin as free text in many spellings and languages. `growingRegions` in `packages/core/src/regions.ts` normalises it to a country (`Ethiopia`) and, where the text names a well-known area, a country and area (`Ethiopia/Guji`). An area always implies its country, a blend yields several countries, and recipes with no origin fall back to their title. Add spellings or areas to the table in that file; a resync applies them. Roaster location is not captured, and the sources' recipe lists do not say who roasted the coffee (a recipe's full record sometimes does: see Tea, below).
 
 ## Branches and iterations
 
@@ -32,7 +32,7 @@ A branch is a line of recipe iterations for one coffee, and an iteration is an i
 - **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand, when a signed-in user favourites a catalogue recipe, logs a brew of it, or saves a remix of it: the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it. Opening a recipe in the remix editor only fetches it for viewing (`GET /api/catalog/:id/recipe`); nothing is stored unless the remix is saved.
 - **Share links.** A recipe that is not in the catalogue can be started from its xBloom share link: paste it on the **New recipe** page (`/remix/link?url=…`). It follows the same rule as a catalogue recipe. Opening it stores nothing (`POST /api/share-link/preview`); it is stored when the user keeps it as it is (`POST /api/share-link/import`) or saves a remix of it (`fromShareUrl` on `POST /api/branches`). A link to a recipe that is already stored finds that copy.
 - **User branches** are forked from an iteration on another branch, or written from scratch (**New recipe**, `/new`), in which case they are roots with no origin. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
-- **Details** on a user branch are the owner's to fill in: a description, and the coffee's name, roaster, roaster location ("City, Country"), growing region, process and variety. They are set when saving a remix and can be changed later (`PATCH /api/branches/:id`). Roaster details exist only on user branches, because the sources do not say who roasted a coffee.
+- **Details** on a user branch are the owner's to fill in: a description, and the coffee's name, roaster, roaster location ("City, Country"), growing region, process and variety. They are set when saving a remix and can be changed later (`PATCH /api/branches/:id`). Roaster location exists only on user branches; the roaster's name also comes from xBloom's record for its own pods, when a recipe is stored.
 - **Favourites come in two kinds.** A catalogue favourite bookmarks a catalogue recipe and stores it. An iteration favourite marks one exact iteration of any branch (the heart on the branch page); it is counted per iteration and listed on the user's page with a link straight to that iteration (`/branches/:id?iteration=:iterationId`).
 - **Community recipes** that name the official xBloom recipe they relate to become a fork of that recipe's upstream branch. Ones that name nothing are roots of their own.
 - The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's official Studio recipes (list data for all of them, full records for a 600-recipe sample). Temperatures below 40 °C and above 95 °C are xBloom's room-temperature and boiling settings, not errors. Undo (rapid edits count as one step) and Reset sit above Save. Values outside them, or pours that do not add up to dose × ratio exactly, are listed in an "xBloom compatibility" note but can still be saved; what the machine does with them is untested.
@@ -80,7 +80,18 @@ ReBloomify never signs in to xBloom. Step 3 can also be done for the user (`apps
 - Not automated: creating the recipe in the user's xBloom account (step 1). The app's API needs an app session, which is only known to come from an email-and-password sign-in; a test of whether the hub's QR session works there was inconclusive.
 - Bluetooth is unlikely to help with step 1: community tools treat sending a recipe to the machine and syncing recipes to the app account as separate things. To be confirmed on hardware.
 
-Tea recipes cannot be ingested yet (they use steeps, not pours), and some xBloom share links come back without pours; both show a message instead of opening the editor.
+Some xBloom share links come back without pours; those show a message instead of opening the editor.
+
+### Tea
+
+xBloom stores a tea recipe exactly like a coffee one: the brewer is the tea brewer, the grinder is off, each steep is a pour, and the pause after it is the steeping time. So tea uses the same recipe model, branches, brews and remix editor. What differs:
+
+- **Ranges.** `TEA_LIMITS` in `packages/core/src/recipe.ts` comes from the full records of the 48 tea recipes on xBloom's hub (3–15 g of tea, ratio up to 1:90, 2–5 steeps of up to 90 ml, steeping up to 345 s). `limitsFor(recipe)` picks tea or Studio ranges, and the compatibility note uses them.
+- **Words.** For a tea recipe the editor, recipe view and diffs say "Steep 1", "Steep time" and "Tea"; the coffee details read "Tea" and "Producer".
+- **Starting one.** `/new?type=tea` starts from a two-steep default (`STARTER_TEA_RECIPE`).
+- **Shared record.** A tea attaches to a shared record like a coffee does, marked `kind: 'tea'` and shown with a Tea badge under Coffees.
+
+xBloom's recipe records also name the roaster (or tea producer) of its own pods, so a stored xBloom recipe carries the roaster where the record gives one, and its shared coffee is matched on name and roaster. The catalogue list still has no roaster: only the full record does.
 
 ## Recipe photos
 
