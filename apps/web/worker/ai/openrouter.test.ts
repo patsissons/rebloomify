@@ -5,6 +5,8 @@ import {
   AiError,
   checkKey,
   connectUrl,
+  draftPrompt,
+  draftRecipe,
   exchangeCode,
   extractJson,
   scanLabel,
@@ -89,6 +91,113 @@ describe('OpenRouter client (against the stand-in)', () => {
 
     await expect(scanLabel(chatty, 'k', photo)).rejects.toThrow(
       'did not return details',
+    )
+  })
+})
+
+describe('recipe drafts (against the stand-in)', () => {
+  const coffee = {
+    kind: 'coffee' as const,
+    name: 'La Esperanza Lot 12',
+    roaster: 'Bright Side Roasters',
+    origin: 'Huila, Colombia',
+    process: 'Washed',
+    varietal: null,
+  }
+
+  it('asks for a web search and tidies the numbers to fit the machine', async () => {
+    let sent: { plugins?: unknown; model?: string } = {}
+    const spy: typeof fetch = (input, init) => {
+      sent = JSON.parse(String(init?.body)) as typeof sent
+      return devAiFetcher(input, init)
+    }
+    const draft = await draftRecipe(spy, 'dev-openrouter-key', coffee)
+
+    expect(sent.plugins).toEqual([{ id: 'web', max_results: 5 }])
+    expect(draft.recipe).toMatchObject({
+      machine: 'studio',
+      cupType: 'omni',
+      doseG: 16,
+      ratio: 15.5,
+      grindSize: 62,
+      rpm: 100,
+    })
+    // 16 g x 15.5 = 248 ml, shared out in the suggested proportions.
+    expect(draft.recipe.pours.map((pour) => pour.volumeMl)).toEqual([
+      50, 99, 99,
+    ])
+    // 97 C is above the range, which is the machine's boiling setting.
+    expect(draft.recipe.pours.map((pour) => pour.temperatureC)).toEqual([
+      94, 94, 99,
+    ])
+    expect(draft.foundGuidance).toBe(true)
+    expect(draft.notes).toContain('35 second bloom')
+  })
+
+  it('lists the pages the search returned, once each, and only web links', async () => {
+    const draft = await draftRecipe(devAiFetcher, 'dev-openrouter-key', coffee)
+    expect(draft.sources).toEqual([
+      {
+        title: 'La Esperanza brew guide',
+        url: 'https://brightside.example/coffees/la-esperanza',
+      },
+    ])
+  })
+
+  it('falls back to the pages the model names when the search reports none', async () => {
+    const plain = (async () =>
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                doseG: 15,
+                ratio: 16,
+                pours: [{ volumeMl: 240, temperatureC: 92 }],
+                notes: 42,
+                sources: [
+                  { title: '', url: 'https://roaster.example/guide' },
+                  { title: 'Nope', url: 'ftp://roaster.example' },
+                ],
+              }),
+            },
+          },
+        ],
+      })) as unknown as typeof fetch
+    const draft = await draftRecipe(plain, 'k', coffee)
+    expect(draft.sources).toEqual([
+      { title: 'roaster.example', url: 'https://roaster.example/guide' },
+    ])
+    expect(draft.notes).toBe('')
+    expect(draft.foundGuidance).toBe(false)
+  })
+
+  it('drafts tea as steeps with the grinder off', async () => {
+    const draft = await draftRecipe(devAiFetcher, 'dev-openrouter-key', {
+      ...coffee,
+      kind: 'tea',
+    })
+    expect(draft.recipe).toMatchObject({ cupType: 'tea', grindSize: null })
+    expect(draft.recipe.pours).toHaveLength(2)
+  })
+
+  it('fails when the model returns no recipe', async () => {
+    await expect(
+      draftRecipe(devAiFetcher, 'dev-openrouter-key', {
+        ...coffee,
+        name: 'Unsearchable',
+      }),
+    ).rejects.toThrow('did not return a recipe')
+  })
+
+  it('tells the model what is known and what the machine can do', () => {
+    const prompt = draftPrompt(coffee)
+    expect(prompt).toContain('- Name: La Esperanza Lot 12')
+    expect(prompt).toContain('- Roaster: Bright Side Roasters')
+    expect(prompt).not.toContain('Variety')
+    expect(prompt).toContain('Grinder setting 1-80, lower is finer')
+    expect(draftPrompt({ ...coffee, kind: 'tea' })).toContain(
+      'The grinder is not used for tea.',
     )
   })
 })

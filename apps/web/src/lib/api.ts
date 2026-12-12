@@ -18,7 +18,8 @@ import {
   catalogEntrySchema,
   ingestFailureSchema,
   iterationSchema,
-  labelScanSchema,
+  labelScanResultSchema,
+  recipeDraftSchema,
   recipePreviewSchema,
   recipeSchema,
   catalogFacetsSchema,
@@ -51,6 +52,8 @@ import {
   type HubShare,
   type IngestFailure,
   type LabelScan,
+  type DraftRecipeRequest,
+  type RecipeDraft,
   type Iteration,
   type Recipe,
   type RecipePreview,
@@ -395,22 +398,45 @@ export async function disconnectAi(): Promise<void> {
   await send('DELETE', '/api/ai/connect')
 }
 
+type AiProblem = 'not-connected' | 'no-credit' | 'failed'
+
+const aiProblem = (error: unknown): AiProblem =>
+  error instanceof ApiError &&
+  (error.reason === 'not-connected' || error.reason === 'no-credit')
+    ? error.reason
+    : 'failed'
+
 export type LabelScanOutcome =
-  | { ok: true; scan: LabelScan }
-  | { ok: false; reason: 'not-connected' | 'no-credit' | 'failed' }
+  /** `matches` are coffees already on ReBloomify that the bag looks like. */
+  | { ok: true; scan: LabelScan; matches: Brewable[] }
+  | { ok: false; reason: AiProblem }
 
 /** Read a coffee bag photo (a data URL) with the user's own AI account. */
 export async function scanBagLabel(image: string): Promise<LabelScanOutcome> {
   try {
     const body = await send('POST', '/api/ai/scan-label', { image })
-    return { ok: true, scan: labelScanSchema.parse(body) }
+    const { matches, ...scan } = labelScanResultSchema.parse(body)
+    return { ok: true, scan, matches }
   } catch (error) {
-    if (error instanceof ApiError) {
-      if (error.reason === 'not-connected' || error.reason === 'no-credit') {
-        return { ok: false, reason: error.reason }
-      }
-    }
-    return { ok: false, reason: 'failed' }
+    return { ok: false, reason: aiProblem(error) }
+  }
+}
+
+export type RecipeDraftOutcome =
+  { ok: true; draft: RecipeDraft } | { ok: false; reason: AiProblem }
+
+/**
+ * Draft a recipe for a coffee from what a web search finds about it, with
+ * the user's own AI account. Nothing is stored.
+ */
+export async function draftRecipe(
+  coffee: DraftRecipeRequest,
+): Promise<RecipeDraftOutcome> {
+  try {
+    const body = await send('POST', '/api/ai/draft-recipe', coffee)
+    return { ok: true, draft: recipeDraftSchema.parse(body) }
+  } catch (error) {
+    return { ok: false, reason: aiProblem(error) }
   }
 }
 

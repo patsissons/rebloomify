@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest'
+import { draftRecipeRequestSchema, draftToRecipe } from './ai'
+import { isWaterBalanced, studioRangeIssues, totalPourVolumeMl } from './recipe'
+
+const pour = (volumeMl: number, temperatureC: number, extra = {}) => ({
+  volumeMl,
+  temperatureC,
+  ...extra,
+})
+
+describe('draftToRecipe', () => {
+  it('keeps a sensible suggestion as it is', () => {
+    const recipe = draftToRecipe(
+      {
+        doseG: 15,
+        ratio: 16,
+        grindSize: 58,
+        rpm: 90,
+        pours: [
+          pour(45, 93, { pauseS: 30, pattern: 'spiral', agitateAfter: true }),
+          pour(95, 93, { pauseS: 10 }),
+          pour(100, 91),
+        ],
+      },
+      'coffee',
+    )
+    expect(recipe).toMatchObject({
+      machine: 'studio',
+      cupType: 'omni',
+      doseG: 15,
+      ratio: 16,
+      grindSize: 58,
+      rpm: 90,
+      bypass: null,
+    })
+    expect(recipe!.pours).toEqual([
+      {
+        volumeMl: 45,
+        temperatureC: 93,
+        flowRateMlPerS: 3,
+        pattern: 'spiral',
+        pauseS: 30,
+        agitateBefore: false,
+        agitateAfter: true,
+      },
+      expect.objectContaining({
+        volumeMl: 95,
+        pattern: 'circular',
+        pauseS: 10,
+      }),
+      expect.objectContaining({ volumeMl: 100, temperatureC: 91, pauseS: 0 }),
+    ])
+  })
+
+  it('brings everything inside what the Studio uses and balances the water', () => {
+    const recipe = draftToRecipe(
+      {
+        doseG: '18.2',
+        ratio: 16.67,
+        grindSize: 120,
+        rpm: 97,
+        pours: [
+          pour(60, 100, { pauseS: 90, flowRateMlPerS: 6, pattern: 'zigzag' }),
+          pour(140, 30.4),
+          pour(100, 92.6),
+        ],
+      },
+      'coffee',
+    )!
+    expect(recipe.doseG).toBe(18)
+    expect(recipe.ratio).toBe(16.5)
+    expect(recipe.grindSize).toBe(80)
+    expect(recipe.rpm).toBe(100)
+    expect(recipe.pours[0]).toMatchObject({
+      temperatureC: 99,
+      pauseS: 59,
+      flowRateMlPerS: 3.5,
+      pattern: 'circular',
+    })
+    expect(recipe.pours[1]!.temperatureC).toBe(40)
+    expect(recipe.pours[2]!.temperatureC).toBe(93)
+    expect(totalPourVolumeMl(recipe)).toBe(297)
+    expect(isWaterBalanced(recipe)).toBe(true)
+    expect(studioRangeIssues(recipe)).toEqual([])
+  })
+
+  it('makes a tea recipe: no grinder, steeps within the tea brewer', () => {
+    const recipe = draftToRecipe(
+      {
+        doseG: 5,
+        ratio: 36,
+        grindSize: 50,
+        pours: [pour(90, 85, { pauseS: 120 }), pour(90, 85, { pauseS: 400 })],
+      },
+      'tea',
+    )!
+    expect(recipe).toMatchObject({
+      cupType: 'tea',
+      grindSize: null,
+      rpm: null,
+    })
+    expect(recipe.pours.map((steep) => steep.pauseS)).toEqual([120, 345])
+    expect(recipe.pours[0]!.pattern).toBe('spiral')
+    expect(studioRangeIssues(recipe)).toEqual([])
+  })
+
+  it('keeps no more pours than the machine takes', () => {
+    const recipe = draftToRecipe(
+      {
+        doseG: 15,
+        ratio: 16,
+        pours: Array.from({ length: 14 }, () => pour(20, 92)),
+      },
+      'coffee',
+    )!
+    expect(recipe.pours).toHaveLength(9)
+    expect(recipe.grindSize).toBe(55)
+    expect(isWaterBalanced(recipe)).toBe(true)
+  })
+
+  it('rejects what is not a recipe at all', () => {
+    expect(draftToRecipe(null, 'coffee')).toBeNull()
+    expect(draftToRecipe({ doseG: 15, ratio: 16, pours: [] }, 'coffee')).toBe(
+      null,
+    )
+    expect(
+      draftToRecipe(
+        { doseG: 'lots', ratio: 16, pours: [pour(1, 1)] },
+        'coffee',
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('draftRecipeRequestSchema', () => {
+  it('needs a name or a roaster to search for', () => {
+    expect(
+      draftRecipeRequestSchema.safeParse({ origin: 'Kenya' }).success,
+    ).toBe(false)
+    expect(
+      draftRecipeRequestSchema.parse({ roaster: ' Bright Side ', name: '' }),
+    ).toMatchObject({ kind: 'coffee', roaster: 'Bright Side', name: null })
+  })
+})

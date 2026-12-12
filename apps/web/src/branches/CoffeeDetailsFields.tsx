@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   brewableKey,
   brewableLabel,
@@ -104,6 +105,20 @@ export function CoffeeDetailsFields({
   /** Word the fields for a tea recipe. */
   tea?: boolean
 }) {
+  // Coffees already here that the scanned bag looks like.
+  const [scanMatches, setScanMatches] = useState<Brewable[]>([])
+  /** Keep the recipe with a shared coffee: its spelling, blanks filled in. */
+  const pick = (coffee: Brewable) => {
+    onChange({
+      name: coffee.name,
+      roaster: value.roaster || coffee.roaster,
+      roasterRegion: value.roasterRegion || coffee.roasterRegion,
+      origin: value.origin || coffee.origin,
+      process: value.process || coffee.process,
+      varietal: value.varietal || coffee.varietal,
+    })
+    onBrewableId?.(coffee.id)
+  }
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">
@@ -112,14 +127,59 @@ export function CoffeeDetailsFields({
       <BagPhoto
         photo={photo}
         onPhoto={onPhoto}
-        onScan={(scan) => {
+        onScan={(scan, matches) => {
           // Only what the label showed is filled in; the rest is kept.
           const found = Object.fromEntries(
             Object.entries(scan).filter(([, text]) => text !== null),
           )
           onChange({ ...value, ...found })
+          setScanMatches(onBrewableId ? matches : [])
         }}
       />
+      {scanMatches.length > 0 && !brewableId && (
+        <div
+          data-testid="scan-matches"
+          className="flex flex-col gap-2 rounded-lg border p-3 text-sm"
+        >
+          <p className="font-medium">
+            This looks like a {tea ? 'tea' : 'coffee'} already on ReBloomify
+          </p>
+          <ul className="flex flex-col gap-2">
+            {scanMatches.map((coffee) => (
+              <li key={coffee.id} className="flex flex-col gap-1">
+                <span>
+                  {brewableLabel(coffee)}{' '}
+                  <span className="text-muted-foreground">
+                    · {coffee.recipes}{' '}
+                    {coffee.recipes === 1 ? 'recipe' : 'recipes'}
+                  </span>
+                </span>
+                <span className="flex flex-wrap gap-x-3 gap-y-1">
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      pick(coffee)
+                      setScanMatches([])
+                    }}
+                  >
+                    Keep my recipe with it
+                  </button>
+                  {/* A new tab, so the recipe being written is not lost. */}
+                  <a
+                    href={`/reblooms/${coffee.id}`}
+                    target="_blank"
+                    rel="noopener"
+                    className="underline"
+                  >
+                    See its recipes
+                  </a>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {FIELDS.map(({ key, label, placeholder }) => (
         <div key={key} className="flex flex-col gap-1">
           <label className="flex flex-col gap-1 text-sm">
@@ -167,21 +227,7 @@ export function CoffeeDetailsFields({
                 </button>
               </p>
             ) : (
-              <SameBrewable
-                name={value.name ?? ''}
-                onPick={(coffee) => {
-                  // Take the shared spelling, and fill in what is blank.
-                  onChange({
-                    name: coffee.name,
-                    roaster: value.roaster || coffee.roaster,
-                    roasterRegion: value.roasterRegion || coffee.roasterRegion,
-                    origin: value.origin || coffee.origin,
-                    process: value.process || coffee.process,
-                    varietal: value.varietal || coffee.varietal,
-                  })
-                  onBrewableId(coffee.id)
-                }}
-              />
+              <SameBrewable name={value.name ?? ''} onPick={pick} />
             ))}
         </div>
       ))}

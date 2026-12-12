@@ -34,6 +34,7 @@ import { DiffView } from '@/recipes/DiffView'
 import { RecipeEditor } from '@/recipes/RecipeEditor'
 import { signInUrl, useSession } from '@/session/SessionContext'
 import { CoffeeDetailsFields } from './CoffeeDetailsFields'
+import { DraftRecipe } from './DraftRecipe'
 
 /** What the editor starts from, whichever way it was opened. */
 interface RemixBase {
@@ -493,6 +494,14 @@ function RemixEditor({ base }: { base: RemixBase }) {
               brewableId={brewableId}
               onBrewableId={setBrewableId}
               tea={tea}
+            />
+          )}
+          {!ownBranch && user && (
+            <DraftRecipe
+              coffee={coffee}
+              tea={tea}
+              // Its own step, so Undo brings back the recipe it replaced.
+              onDraft={(draft) => setRecipe(draft, { separate: true })}
             />
           )}
           <label className="flex flex-col gap-1 text-sm">

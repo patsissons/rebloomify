@@ -131,14 +131,20 @@ A recipe (branch) can carry one photo, normally of the coffee bag. It is added i
 - **Stored in R2** (`MEDIA` bucket, `apps/web/worker/media`): `PUT`/`DELETE /api/branches/:id/photo` (owner only), served from `/api/media/…` with a long cache lifetime. The server accepts only real JPEG, PNG or WebP data up to 2 MB, judged by the bytes rather than the claimed type.
 - **Needs R2.** Without the bucket bound (`REBLOOMIFY_MEDIA=off`, see Deploying), `/api/media` reports uploads as unavailable and the form says the photo will not be kept.
 
-## Bag scanning (AI, bring your own key)
+## Bag scanning and recipe drafts (AI, bring your own key)
 
-The coffee details on a recipe can be filled in from a photo of the bag (`apps/web/worker/ai`, `apps/web/src/branches/ScanBag.tsx`).
+The coffee details on a recipe can be filled in from a photo of the bag, and a recipe can be drafted from the roaster's brewing advice (`apps/web/worker/ai`, `apps/web/src/branches/ScanBag.tsx`).
 
 - AI runs on each user's own provider account; ReBloomify pays for no AI usage. Providers are connector modules: described in `AI_PROVIDERS` (`packages/core/src/ai.ts`) and implemented behind the `AiProvider` interface in `apps/web/worker/ai/providers.ts`. OpenRouter is the first. A user has one connected provider at a time.
 - Connecting happens on the **Settings** page (`/settings`, "AI connections"): either approve access at the provider (OAuth PKCE: `GET /api/ai/connect/:provider`, then `/api/ai/callback`) or paste an existing API key (`PUT /api/ai/key`), which is checked with the provider before it is saved.
 - The key is stored encrypted under the same Worker secret as hub sessions (`HUB_SESSION_KEY`) and is deleted on disconnect or when OpenRouter rejects it.
 - `POST /api/ai/scan-label` takes a downscaled photo (data URL), sends it to a small vision model (`LABEL_SCAN_MODEL`) and returns coffee name, roaster, roaster location, growing region, process and variety. Fields the bag does not show come back null and are left as they were. Scanning reads the same photo that is saved with the recipe.
+- **Matching a scanned bag.** The scan reply also lists up to three coffees already on ReBloomify that the bag looks like (`matches`, from `matchBrewables`): the one with exactly that name and roaster first, under any spelling it has had, then similar names. The form offers to keep the recipe with one of them, or to open its recipes instead of writing a new one.
+- **Drafting a recipe** (`POST /api/ai/draft-recipe`, `apps/web/src/branches/DraftRecipe.tsx`). Given a coffee's name or roaster, a model (`RECIPE_DRAFT_MODEL`) searches the web for brewing advice, the roaster's own page first, and replies with a recipe, a few sentences on where the numbers came from and whether the roaster's own advice was found. `draftToRecipe` in `packages/core/src/ai.ts` then brings every number inside the ranges xBloom's own recipes use and scales the pours to add up to dose × ratio, so a draft never triggers the compatibility note. The draft replaces the recipe in the editor as one undoable step; nothing is stored until the user saves. It works for tea too.
+  - The sources shown are the pages the search actually returned (OpenRouter's `url_citation` annotations), not the ones the model names, which are only a fallback. Only `http(s)` links are kept.
+  - The search is OpenRouter's `web` plugin on the chat completions API, five results a draft. A draft costs the user roughly one to three US cents: the search (about $0.007 with the default engine) plus the model's tokens.
+  - OpenRouter's newest documentation steers towards a beta `openrouter:web_search` tool on its Responses API and calls the plugin deprecated. The plugin is used because it is the stable, documented form for chat completions; the call is isolated in `draftRecipe` (`apps/web/worker/ai/openrouter.ts`) for when that changes.
+  - Not yet checked against the real OpenRouter: the draft has only run against the stand-in.
 - Tests use a stand-in for OpenRouter (`worker/ai/devAiFetcher.ts`).
 
 ## Sign-in

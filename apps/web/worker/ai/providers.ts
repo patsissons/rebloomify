@@ -1,4 +1,9 @@
-import type { AiProviderId, LabelScan } from '@rebloomify/core'
+import type {
+  AiProviderId,
+  DraftRecipeRequest,
+  LabelScan,
+  RecipeDraft,
+} from '@rebloomify/core'
 import * as openrouter from './openrouter'
 
 /**
@@ -17,6 +22,12 @@ export interface AiProvider {
     apiKey: string,
     imageDataUrl: string,
   ): Promise<LabelScan>
+  /** Draft a recipe from a web search about the coffee. Throws AiError. */
+  draftRecipe(
+    fetcher: typeof fetch,
+    apiKey: string,
+    input: DraftRecipeRequest,
+  ): Promise<RecipeDraft>
   /** Present when the provider has a "connect your account" approval flow. */
   oauth?: {
     connectUrl(callbackUrl: string, codeChallenge: string): string
@@ -32,6 +43,7 @@ export const PROVIDERS: Record<AiProviderId, AiProvider> = {
   openrouter: {
     checkKey: openrouter.checkKey,
     scanLabel: openrouter.scanLabel,
+    draftRecipe: openrouter.draftRecipe,
     oauth: {
       connectUrl: openrouter.connectUrl,
       exchangeCode: openrouter.exchangeCode,

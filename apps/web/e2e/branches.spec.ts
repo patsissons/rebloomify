@@ -886,3 +886,123 @@ test('add a bag photo by dropping or pasting, scaled down before it is saved', a
   expect(stored.headers()['content-type']).toBe('image/jpeg')
   expect((await stored.body()).length).toBeLessThan(400_000)
 })
+
+test('a scanned bag is matched to its coffee, and a recipe is drafted from the roaster’s advice', async ({
+  page,
+  browser,
+}) => {
+  await page.request.post('/api/dev/login?as=drafter')
+  // Signed in but with no AI connection: drafting is refused and not offered.
+  await page.request.delete('/api/ai/connect')
+  const coffee = {
+    name: 'La Esperanza Lot 12',
+    roaster: 'Bright Side Roasters',
+  }
+  expect(
+    (
+      await page.request.post('/api/ai/draft-recipe', { data: coffee })
+    ).status(),
+  ).toBe(409)
+  await page.goto('/new')
+  await expect(page.getByLabel('Recipe name')).toBeVisible()
+  await expect(page.getByTestId('draft-recipe')).toHaveCount(0)
+
+  const connected = await page.request.put('/api/ai/key', {
+    data: { provider: 'openrouter', key: 'dev-openrouter-key' },
+  })
+  expect(connected.ok()).toBe(true)
+  // The coffee on the fixture bag is already on ReBloomify.
+  const seeded = await page.request.post('/api/ai/draft-recipe', {
+    data: { ...coffee, kind: 'coffee' },
+  })
+  expect(seeded.ok()).toBe(true)
+  const made = await page.request.post('/api/branches', {
+    data: {
+      title: `Seed ${Date.now()}`,
+      recipe: (await seeded.json()).recipe,
+      coffee: { ...coffee, roasterRegion: null, origin: null },
+    },
+  })
+  expect(made.status()).toBe(201)
+
+  // Nothing to search for yet: the button waits for a name.
+  await page.goto('/new')
+  const draft = page.getByTestId('draft-recipe')
+  await expect(
+    draft.getByRole('button', { name: 'Draft a recipe for this coffee' }),
+  ).toBeDisabled()
+  await expect(draft).toContainText(
+    'Fill in the coffee’s name or roaster first',
+  )
+
+  // Scanning the bag finds the coffee that is already here.
+  await page
+    .getByLabel('Photo of the coffee bag')
+    .setInputFiles('e2e/fixtures/bag.png')
+  await page
+    .getByRole('button', { name: 'Fill in details from the photo' })
+    .click()
+  const matches = page.getByTestId('scan-matches')
+  await expect(matches).toContainText(
+    'This looks like a coffee already on ReBloomify',
+  )
+  await expect(matches).toContainText(
+    /Bright Side Roasters · La Esperanza Lot 12 · \d+ recipes?/,
+  )
+  await expect(
+    matches.getByRole('link', { name: 'See its recipes' }).first(),
+  ).toHaveAttribute('href', /^\/reblooms\//)
+  await matches
+    .getByRole('button', { name: 'Keep my recipe with it' })
+    .first()
+    .click()
+  await expect(page.getByTestId('linked-coffee')).toBeVisible()
+  await expect(matches).toHaveCount(0)
+
+  // Draft a recipe: the suggestion is tidied to fit the machine, replaces
+  // the recipe in the editor and says where it came from.
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await draft
+    .getByRole('button', { name: 'Draft a recipe for this coffee' })
+    .click()
+  await expect(draft.getByRole('status')).toContainText(
+    'Drafted from the roaster’s advice. Check it before saving',
+  )
+  await expect(draft.getByRole('status')).toContainText('35 second bloom')
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('16')
+  await expect(page.getByLabel('Grind', { exact: true })).toHaveValue('62')
+  const sources = draft.getByRole('list', { name: 'Sources' })
+  await expect(sources.getByRole('listitem')).toHaveCount(1)
+  await expect(
+    sources.getByRole('link', { name: 'La Esperanza brew guide' }),
+  ).toHaveAttribute('href', 'https://brightside.example/coffees/la-esperanza')
+  // The pours add up, so there is nothing to warn about.
+  await expect(
+    page.getByRole('note', { name: 'xBloom compatibility' }),
+  ).toHaveCount(0)
+
+  // Undo brings back the recipe the draft replaced.
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+
+  // A coffee the model finds nothing usable for is a failure, said plainly.
+  await page.getByLabel('Coffee', { exact: true }).fill('Unsearchable')
+  await draft
+    .getByRole('button', { name: 'Draft a recipe for this coffee' })
+    .click()
+  await expect(draft.getByRole('alert')).toContainText(
+    'A recipe could not be drafted',
+  )
+
+  // Drafting needs an account and something to search for.
+  expect(
+    (await page.request.post('/api/ai/draft-recipe', { data: {} })).status(),
+  ).toBe(400)
+  const visitor = await browser.newContext()
+  expect(
+    (
+      await visitor.request.post('/api/ai/draft-recipe', { data: coffee })
+    ).status(),
+  ).toBe(401)
+  await visitor.close()
+})

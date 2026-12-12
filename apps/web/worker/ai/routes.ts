@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import {
   aiProviderIdSchema,
+  draftRecipeRequestSchema,
   saveAiKeySchema,
   scanLabelRequestSchema,
   type AiProviderId,
@@ -12,6 +13,7 @@ import {
   SESSION_COOKIE,
   type SessionUser,
 } from '../auth/sessions'
+import { matchBrewables } from '../brewables/store'
 import { seal, unseal } from '../hub/crypto'
 import { AiError } from './openrouter'
 import { PROVIDERS } from './providers'
@@ -64,6 +66,39 @@ export function aiRoutes(
     c.env.DB.prepare('DELETE FROM ai_keys WHERE user_id = ?1')
       .bind(userId)
       .run()
+
+  /** The user's connected provider and decrypted key, if they have one. */
+  const connected = async (c: Context<Bindings>, userId: string) => {
+    const row = await c.env.DB.prepare(
+      'SELECT provider, key_cipher, key_nonce FROM ai_keys WHERE user_id = ?1',
+    )
+      .bind(userId)
+      .first<{ provider: string; key_cipher: string; key_nonce: string }>()
+    const provider = aiProviderIdSchema.safeParse(row?.provider)
+    if (!row || !provider.success) return null
+    const key = await unseal(secretKey(c.env)!, {
+      cipher: row.key_cipher,
+      nonce: row.key_nonce,
+    })
+    return key ? { provider: provider.data, key } : null
+  }
+
+  /** Turn a provider failure into the reply the app understands. */
+  const failure = async (
+    c: Context<Bindings>,
+    userId: string,
+    error: unknown,
+    fallback: 'scan-failed' | 'draft-failed',
+  ) => {
+    if (!(error instanceof AiError)) throw error
+    if (error.status === 401 || error.status === 403) {
+      // The key was revoked or has expired: forget it.
+      await forget(c, userId)
+      return c.json({ error: 'not-connected' }, 409)
+    }
+    if (error.status === 402) return c.json({ error: 'no-credit' }, 402)
+    return c.json({ error: fallback }, 502)
+  }
 
   routes.use('/ai/*', async (c, next) => {
     if (!secretKey(c.env)) return c.notFound()
@@ -175,40 +210,49 @@ export function aiRoutes(
     )
     if (!body.success) return c.json({ error: 'invalid-image' }, 400)
 
-    const row = await c.env.DB.prepare(
-      'SELECT provider, key_cipher, key_nonce FROM ai_keys WHERE user_id = ?1',
-    )
-      .bind(user.id)
-      .first<{ provider: string; key_cipher: string; key_nonce: string }>()
-    const provider = aiProviderIdSchema.safeParse(row?.provider)
-    const key =
-      row && provider.success
-        ? await unseal(secretKey(c.env)!, {
-            cipher: row.key_cipher,
-            nonce: row.key_nonce,
-          })
-        : null
-    if (!key || !provider.success) {
-      return c.json({ error: 'not-connected' }, 409)
+    const connection = await connected(c, user.id)
+    if (!connection) return c.json({ error: 'not-connected' }, 409)
+    try {
+      const scan = await PROVIDERS[connection.provider].scanLabel(
+        aiFetcher,
+        connection.key,
+        body.data.image,
+      )
+      // Coffees already here that the bag looks like, so the recipe can be
+      // kept with them (or one of their recipes used instead).
+      const matches = scan.name
+        ? await matchBrewables(c.env.DB, scan.name, scan.roaster)
+        : []
+      return c.json({ ...scan, matches })
+    } catch (error) {
+      return failure(c, user.id, error, 'scan-failed')
     }
+  })
 
+  /**
+   * Draft a recipe for a coffee from what a web search finds about it
+   * (the roaster's own brewing advice above all). Nothing is stored: the
+   * draft goes into the editor for the user to check and save.
+   */
+  routes.post('/ai/draft-recipe', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const body = draftRecipeRequestSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'invalid-coffee' }, 400)
+    const connection = await connected(c, user.id)
+    if (!connection) return c.json({ error: 'not-connected' }, 409)
     try {
       return c.json(
-        await PROVIDERS[provider.data].scanLabel(
+        await PROVIDERS[connection.provider].draftRecipe(
           aiFetcher,
-          key,
-          body.data.image,
+          connection.key,
+          body.data,
         ),
       )
     } catch (error) {
-      if (!(error instanceof AiError)) throw error
-      if (error.status === 401 || error.status === 403) {
-        // The key was revoked or has expired: forget it.
-        await forget(c, user.id)
-        return c.json({ error: 'not-connected' }, 409)
-      }
-      if (error.status === 402) return c.json({ error: 'no-credit' }, 402)
-      return c.json({ error: 'scan-failed' }, 502)
+      return failure(c, user.id, error, 'draft-failed')
     }
   })
 

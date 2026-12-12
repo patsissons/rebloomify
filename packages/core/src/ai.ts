@@ -1,4 +1,15 @@
 import { z } from 'zod'
+import { brewableSchema } from './brewables'
+import {
+  BOILING_TEMPERATURE_C,
+  pourPatternSchema,
+  recipeSchema,
+  scalePoursTo,
+  STUDIO_LIMITS,
+  TEA_LIMITS,
+  type Pour,
+  type Recipe,
+} from './recipe'
 
 const field = z
   .string()
@@ -22,6 +33,15 @@ export const labelScanSchema = z.object({
   varietal: field,
 })
 export type LabelScan = z.infer<typeof labelScanSchema>
+
+/**
+ * Reply of `POST /api/ai/scan-label`: what the bag says, and the coffees
+ * already on ReBloomify that it looks like (best match first).
+ */
+export const labelScanResultSchema = labelScanSchema.extend({
+  matches: z.array(brewableSchema).default([]),
+})
+export type LabelScanResult = z.infer<typeof labelScanResultSchema>
 
 /**
  * AI connector modules. Each is a provider a user can connect with their
@@ -84,3 +104,133 @@ export const scanLabelRequestSchema = z.object({
 /** Photo uploads: types accepted and the size limit after downscaling. */
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const PHOTO_MAX_BYTES = 2_000_000
+
+const draftDetail = z
+  .string()
+  .trim()
+  .max(120)
+  .nullish()
+  .transform((value) => value || null)
+
+/**
+ * Body of `POST /api/ai/draft-recipe`: the coffee or tea to draft a recipe
+ * for. It needs at least a name or a roaster to search for.
+ */
+export const draftRecipeRequestSchema = z
+  .object({
+    kind: z.enum(['coffee', 'tea']).default('coffee'),
+    name: draftDetail,
+    roaster: draftDetail,
+    origin: draftDetail,
+    process: draftDetail,
+    varietal: draftDetail,
+  })
+  .refine((body) => body.name !== null || body.roaster !== null, {
+    message: 'Give a name or a roaster',
+  })
+export type DraftRecipeRequest = z.infer<typeof draftRecipeRequestSchema>
+
+/** A page the draft was based on. */
+export const draftSourceSchema = z.object({
+  title: z.string(),
+  url: z.string().url(),
+})
+export type DraftSource = z.infer<typeof draftSourceSchema>
+
+/**
+ * A recipe drafted by a model from what it found on the web about the
+ * coffee (the roaster's own brewing advice above all). A starting point
+ * for the editor: people check and change it before saving.
+ */
+export const recipeDraftSchema = z.object({
+  recipe: recipeSchema,
+  /** Why these numbers, in a few sentences. */
+  notes: z.string(),
+  /** Whether the roaster's own advice for this coffee was found. */
+  foundGuidance: z.boolean(),
+  sources: z.array(draftSourceSchema),
+})
+export type RecipeDraft = z.infer<typeof recipeDraftSchema>
+
+const number = z.coerce.number().refine(Number.isFinite)
+
+/** What the model is asked for. Deliberately loose: `draftToRecipe` tidies it. */
+const rawDraftSchema = z.object({
+  doseG: number,
+  ratio: number,
+  grindSize: number.nullish(),
+  rpm: number.nullish(),
+  pours: z
+    .array(
+      z.object({
+        volumeMl: number,
+        temperatureC: number,
+        pauseS: number.nullish(),
+        flowRateMlPerS: number.nullish(),
+        pattern: z.string().nullish(),
+        agitateBefore: z.boolean().nullish(),
+        agitateAfter: z.boolean().nullish(),
+      }),
+    )
+    .min(1),
+})
+
+const clamp = (value: number, range: { min: number; max: number }) =>
+  Math.min(range.max, Math.max(range.min, value))
+
+/**
+ * Turn a model's suggested numbers into a recipe the Studio can run: every
+ * value is brought inside the ranges xBloom's own recipes use and onto its
+ * steps, and the pours are scaled to add up to dose × ratio exactly. Null
+ * when the suggestion is not usable at all.
+ */
+export function draftToRecipe(
+  raw: unknown,
+  kind: 'coffee' | 'tea',
+): Recipe | null {
+  const parsed = rawDraftSchema.safeParse(raw)
+  if (!parsed.success) return null
+  const tea = kind === 'tea'
+  const limits = tea ? TEA_LIMITS : STUDIO_LIMITS
+  const draft = parsed.data
+  // Half grams and half ratios, as the editor's dials step.
+  const doseG = clamp(Math.round(draft.doseG * 2) / 2, limits.doseG)
+  const ratio = clamp(Math.round(draft.ratio * 2) / 2, limits.ratio)
+  const pours: Pour[] = draft.pours.slice(0, limits.pours.max).map((pour) => {
+    const pattern = pourPatternSchema.safeParse(pour.pattern)
+    return {
+      volumeMl: clamp(Math.round(pour.volumeMl), limits.volumeMl),
+      // Above the range is xBloom's "boiling" setting, not a temperature.
+      temperatureC:
+        pour.temperatureC > limits.temperatureC.max
+          ? BOILING_TEMPERATURE_C
+          : Math.max(limits.temperatureC.min, Math.round(pour.temperatureC)),
+      flowRateMlPerS: clamp(
+        Math.round((pour.flowRateMlPerS ?? limits.flowRateMlPerS.min) * 10) /
+          10,
+        limits.flowRateMlPerS,
+      ),
+      pattern: pattern.success ? pattern.data : tea ? 'spiral' : 'circular',
+      pauseS: clamp(Math.round(pour.pauseS ?? 0), limits.pauseS),
+      agitateBefore: pour.agitateBefore ?? false,
+      agitateAfter: pour.agitateAfter ?? false,
+    }
+  })
+  const { rpm } = limits
+  const recipe = recipeSchema.safeParse({
+    machine: 'studio',
+    cupType: tea ? 'tea' : 'omni',
+    doseG,
+    ratio,
+    // Tea is not ground.
+    grindSize: tea
+      ? null
+      : clamp(Math.round(draft.grindSize ?? 55), limits.grindSize),
+    rpm: tea
+      ? null
+      : clamp(Math.round((draft.rpm ?? 100) / rpm.step) * rpm.step, rpm),
+    bypass: null,
+    pours: scalePoursTo(pours, Math.round(doseG * ratio)),
+  })
+  return recipe.success ? recipe.data : null
+}

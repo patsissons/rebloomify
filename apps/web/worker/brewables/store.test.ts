@@ -8,6 +8,7 @@ import {
   findOrCreateBrewable,
   getBrewable,
   listBrewableChanges,
+  matchBrewables,
   mergeBrewable,
   redirectedBrewableId,
   revertBrewableChange,
@@ -232,5 +233,40 @@ describe('revertBrewableChange', () => {
       ok: false,
       reason: 'not-found',
     })
+  })
+})
+
+describe('matchBrewables', () => {
+  it('puts the exact coffee first, then ones with a similar name', async () => {
+    const other = await findOrCreateBrewable(
+      db,
+      { name: 'La Esperanza Lot 12', roaster: 'Someone Else' },
+      null,
+    )
+    const exact = await findOrCreateBrewable(
+      db,
+      { name: 'La Esperanza Lot 12', roaster: 'Bright Side Roasters' },
+      null,
+    )
+    await findOrCreateBrewable(db, { name: 'Kenya AA' }, null)
+
+    const matches = await matchBrewables(
+      db,
+      'la esperanza — lot 12',
+      'BRIGHT SIDE roasters',
+    )
+    expect(matches.map((match) => match.id)).toEqual([exact, other])
+  })
+
+  it('finds a coffee under a name it used to have', async () => {
+    const id = await findOrCreateBrewable(db, { name: 'Guij Natural' }, userId)
+    await editBrewable(db, userId, id, details({}))
+    const matches = await matchBrewables(db, 'Guij Natural', null)
+    expect(matches.map((match) => match.name)).toEqual(['Guji Natural'])
+  })
+
+  it('finds nothing for a name with no letters, or an unknown coffee', async () => {
+    expect(await matchBrewables(db, '—', null)).toEqual([])
+    expect(await matchBrewables(db, 'Nothing like it', null)).toEqual([])
   })
 })

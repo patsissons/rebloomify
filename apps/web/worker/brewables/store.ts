@@ -111,6 +111,37 @@ export async function searchBrewables(
 }
 
 /**
+ * Coffees that a name (and roaster) read from a bag most likely mean: the
+ * one with exactly that name and roaster first (under any spelling it has
+ * had), then others whose name or roaster contains every word of the name.
+ */
+export async function matchBrewables(
+  db: D1Database,
+  name: string,
+  roaster: string | null,
+  limit = 3,
+): Promise<Brewable[]> {
+  const nameKey = brewableKey(name)
+  if (!nameKey) return []
+  const exact = await db
+    .prepare(
+      `SELECT id FROM brewables WHERE name_key = ?1 AND roaster_key = ?2
+       UNION ALL
+       SELECT brewable_id FROM brewable_aliases
+       WHERE name_key = ?1 AND roaster_key = ?2
+       LIMIT 1`,
+    )
+    .bind(nameKey, brewableKey(roaster))
+    .first<{ id: string }>()
+  const first = exact ? await getBrewable(db, exact.id) : null
+  const similar = await searchBrewables(db, name, limit + 1)
+  return [
+    ...(first ? [first] : []),
+    ...similar.filter((brewable) => brewable.id !== first?.id),
+  ].slice(0, limit)
+}
+
+/**
  * The coffee with this name and roaster, created if it is not there yet.
  * Two spellings that normalise the same are the same coffee.
  */
