@@ -721,3 +721,46 @@ test('compare a saved recipe with one straight from the xBloom catalogue', async
   ).toContainText(`Mine ${number}`)
   await visitor.close()
 })
+
+test('pick two recipes to compare from their cards on the home page', async ({
+  page,
+}) => {
+  await page.request.post('/api/dev/login')
+  await page.goto(`/?q=${encodeURIComponent('Look, do not save')}`)
+  const card = (title: string) =>
+    page.getByTestId('recipe-card').filter({ hasText: title })
+  await card('Look, do not save')
+    .getByRole('button', { name: 'Compare Look, do not save' })
+    .click()
+  const bar = page.getByTestId('compare-bar')
+  await expect(bar).toContainText(
+    'Pick a second recipe to compare with “Look, do not save”',
+  )
+
+  // The pick is kept while searching for the other recipe.
+  await page.getByLabel('Search recipes').fill('Guji Natural')
+  const second = card('Guji Natural')
+  await expect(second).toBeVisible()
+  await expect(bar).toBeVisible()
+  await second.getByRole('button', { name: /^Compare / }).click()
+  await expect(
+    second.getByRole('button', { name: /^Compare / }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await bar.getByRole('link', { name: 'Compare these two' }).click()
+
+  const table = page.getByRole('table', { name: 'Side by side' })
+  await expect(
+    table.getByRole('columnheader', { name: /^Look, do not save/ }),
+  ).toBeVisible()
+  await expect(
+    table.getByRole('columnheader', { name: /Guji Natural/ }),
+  ).toBeVisible()
+
+  // Cancelling clears the pick.
+  await page.goto('/')
+  const any = page.getByTestId('recipe-card').first()
+  await any.getByRole('button', { name: /^Compare / }).click()
+  await expect(bar).toBeVisible()
+  await bar.getByRole('button', { name: 'Cancel' }).click()
+  await expect(bar).toHaveCount(0)
+})

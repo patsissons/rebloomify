@@ -1,5 +1,11 @@
 import { useState } from 'react'
-import { Coffee, ExternalLink, GitBranch, Heart } from 'lucide-react'
+import {
+  Coffee,
+  ExternalLink,
+  GitBranch,
+  GitCompareArrows,
+  Heart,
+} from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import {
   CUP_TYPE_LABELS,
@@ -96,12 +102,18 @@ export function RecipeCard({
   entry,
   onTag,
   onFilter,
+  compare,
 }: {
   entry: CatalogEntry
   /** Called when a tag on the card is clicked, to filter by it. */
   onTag?: (tag: string) => void
   /** Called when a machine, brewer or published badge is clicked. */
   onFilter?: (key: 'machine' | 'cupType' | 'author', value: string) => void
+  /**
+   * Shows a Compare button for picking this recipe as one of two to
+   * compare. The page holds the picks, since they outlast a search.
+   */
+  compare?: { picked: boolean; disabled: boolean; onToggle: () => void }
 }) {
   const { user, favourites, toggleFavourite } = useSession()
   const navigate = useNavigate()
@@ -225,7 +237,8 @@ export function RecipeCard({
             </Link>
           </p>
         )}
-        {/* One row of actions on ReBloomify, then the way out to xBloom. */}
+        {/* One row of actions on ReBloomify, then the way out to xBloom
+            and the pick for comparing. */}
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
@@ -307,17 +320,34 @@ export function RecipeCard({
             }}
           />
         </div>
-        <Button asChild size="sm" className="w-full">
-          <a
-            href={entry.shareUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open on xBloom"
-            title="Open on xBloom (new window)"
-          >
-            xBloom <ExternalLink aria-hidden="true" />
-          </a>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button asChild size="sm" className="flex-1">
+            <a
+              href={entry.shareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open on xBloom"
+              title="Open on xBloom (new window)"
+            >
+              xBloom <ExternalLink aria-hidden="true" />
+            </a>
+          </Button>
+          {compare && (
+            <Button
+              type="button"
+              variant={compare.picked ? 'secondary' : 'outline'}
+              size="sm"
+              className="gap-1.5"
+              aria-pressed={compare.picked}
+              aria-label={`Compare ${entry.title}`}
+              title="Pick this recipe to compare with another"
+              disabled={compare.disabled}
+              onClick={compare.onToggle}
+            >
+              <GitCompareArrows aria-hidden="true" /> Compare
+            </Button>
+          )}
+        </div>
         <p className="text-muted-foreground text-xs">
           <a
             href={entry.sourceUrl}

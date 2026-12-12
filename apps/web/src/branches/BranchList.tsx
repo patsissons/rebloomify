@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { formatRating, type BranchSummary } from '@rebloomify/core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CompareBar } from './CompareBar'
 
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`
@@ -35,42 +36,13 @@ export function BranchList({
     )
   return (
     <div className="flex flex-col gap-2">
-      {picked.length > 0 && (
-        <div
-          role="status"
-          data-testid="compare-bar"
-          className="bg-accent flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"
-        >
-          {picked.length === 1 ? (
-            <>
-              <span>
-                Pick a second recipe to compare with “{picked[0]!.title}”, or
-              </span>
-              <Button asChild size="sm" variant="outline">
-                <Link to={`/compare?a=recipe:${picked[0]!.id}`}>
-                  find one to compare it with
-                </Link>
-              </Button>
-            </>
-          ) : (
-            <>
-              <span>
-                “{picked[0]!.title}” and “{picked[1]!.title}”
-              </span>
-              <Button asChild size="sm">
-                <Link
-                  to={`/compare?a=recipe:${picked[0]!.id}&b=recipe:${picked[1]!.id}`}
-                >
-                  <GitCompareArrows aria-hidden="true" /> Compare these two
-                </Link>
-              </Button>
-            </>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => setPickedIds([])}>
-            Cancel
-          </Button>
-        </div>
-      )}
+      <CompareBar
+        picks={picked.map((branch) => ({
+          title: branch.title,
+          spec: `recipe:${branch.id}`,
+        }))}
+        onCancel={() => setPickedIds([])}
+      />
       <ul className="flex flex-col gap-2">
         {branches.map((branch) => {
           const isPicked = picked.some((item) => item.id === branch.id)

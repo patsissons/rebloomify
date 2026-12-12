@@ -5,11 +5,13 @@ import {
   CUP_TYPE_LABELS,
   MACHINE_LABELS,
   type CatalogFacets,
+  type CatalogEntry,
   type CatalogPage,
 } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { fetchCatalog, fetchCatalogFacets } from '@/lib/api'
+import { CompareBar, type ComparePick } from '@/branches/CompareBar'
 import { RecipeCard } from './RecipeCard'
 import { TagFilterBar } from './TagFilterBar'
 import { removeTag, setTag, type TagMode } from './tagFilters'
@@ -70,6 +72,26 @@ export function CataloguePage() {
   const [facets, setFacets] = useState<CatalogFacets | null>(null)
   const [results, setResults] = useState<Results | null>(null)
   const search = toSearch(params)
+  // Recipes picked for comparing. Kept here, with what the compare page
+  // needs to name them, so a pick survives searching for the second one.
+  const [picks, setPicks] = useState<(ComparePick & { id: number })[]>([])
+  const togglePick = (entry: CatalogEntry) =>
+    setPicks((current) =>
+      current.some((pick) => pick.id === entry.id)
+        ? current.filter((pick) => pick.id !== entry.id)
+        : [
+            ...current,
+            {
+              id: entry.id,
+              title: entry.title,
+              // A recipe someone has saved is compared as saved, with its
+              // history; otherwise it is read from xBloom when compared.
+              spec: entry.branchId
+                ? `recipe:${entry.branchId}`
+                : `entry:${entry.id}`,
+            },
+          ].slice(0, 2),
+    )
 
   // Debounce typing before it becomes a query.
   useEffect(() => {
@@ -207,6 +229,14 @@ export function CataloguePage() {
               entry={entry}
               onTag={(tag) => onSetTag(tag, 'include')}
               onFilter={(key, value) => update({ [key]: value })}
+              compare={{
+                picked: picks.some((pick) => pick.id === entry.id),
+                // Two at a time: with two picked, the rest wait.
+                disabled:
+                  picks.length >= 2 &&
+                  !picks.some((pick) => pick.id === entry.id),
+                onToggle: () => togglePick(entry),
+              }}
             />
           ))}
         </div>
@@ -241,6 +271,12 @@ export function CataloguePage() {
           </Button>
         </nav>
       )}
+      {/* Stays in view while searching for the second recipe. */}
+      <CompareBar
+        picks={picks}
+        onCancel={() => setPicks([])}
+        className="sticky bottom-3 z-10 shadow-lg"
+      />
     </section>
   )
 }

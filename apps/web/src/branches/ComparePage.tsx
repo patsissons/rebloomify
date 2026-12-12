@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import type { BranchDetail, Iteration, Recipe } from '@rebloomify/core'
+import {
+  INGEST_FAILURE_MESSAGES,
+  type BranchDetail,
+  type Iteration,
+  type Recipe,
+} from '@rebloomify/core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -33,7 +38,10 @@ interface Loaded {
 }
 
 type SideResult =
-  { ok: true; loaded: Loaded } | { ok: false; reason: 'sign-in' | 'failed' }
+  | { ok: true; loaded: Loaded }
+  | { ok: false; reason: 'sign-in' }
+  /** `message` says why, when xBloom's recipe cannot be used here. */
+  | { ok: false; reason: 'failed'; message?: string }
 
 async function savedSide(
   branchId: string,
@@ -77,9 +85,13 @@ async function loadSide(
     }
     const result = await fetchEntryRecipe(entryId, signal)
     if (!result.ok) {
+      if (result.reason === 'sign-in') return { ok: false, reason: 'sign-in' }
       return {
         ok: false,
-        reason: result.reason === 'sign-in' ? 'sign-in' : 'failed',
+        reason: 'failed',
+        ...(result.reason === 'unknown'
+          ? {}
+          : { message: INGEST_FAILURE_MESSAGES[result.reason] }),
       }
     }
     const { preview } = result
@@ -261,7 +273,11 @@ function Slot({
       {spec &&
         (failed || (result && !result.ok && result.reason === 'failed')) && (
           <>
-            <p role="alert">That recipe could not be opened.</p>
+            <p role="alert">
+              {(result && !result.ok && result.reason === 'failed'
+                ? result.message
+                : undefined) ?? 'That recipe could not be opened.'}
+            </p>
             <div>{another}</div>
           </>
         )}
