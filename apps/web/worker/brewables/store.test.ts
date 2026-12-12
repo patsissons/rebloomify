@@ -121,6 +121,34 @@ describe('editBrewable', () => {
 })
 
 describe('mergeBrewable', () => {
+  it('needs the person merging to have added one of the two', async () => {
+    const sam = await testUser(db, 'Sam')
+    const kim = await testUser(db, 'Kim')
+    const alexA = (await recipeFor('Alex A')).brewableId
+    const alexB = (await recipeFor('Alex B')).brewableId
+    const samA = await findOrCreateBrewable(db, { name: 'Sam A' }, sam)
+    const samB = await findOrCreateBrewable(db, { name: 'Sam B' }, sam)
+    expect((await getBrewable(db, samA))?.createdBy).toBe(sam)
+    expect((await getBrewable(db, samA))?.createdByName).toBe('Sam')
+
+    // Kim added neither.
+    expect(await mergeBrewable(db, kim, alexA, samA)).toEqual({
+      ok: false,
+      reason: 'forbidden',
+    })
+    expect(await getBrewable(db, alexA)).not.toBeNull()
+    // Sam added one side, whichever side it is.
+    expect(await mergeBrewable(db, sam, samA, alexA)).toEqual({ ok: true })
+    expect(await mergeBrewable(db, sam, alexB, samB)).toEqual({ ok: true })
+    // What is left keeps the person who added it, and an operator can
+    // merge any two.
+    expect((await getBrewable(db, alexA))?.createdBy).toBe(userId)
+    expect(await mergeBrewable(db, kim, alexA, samB)).toMatchObject({
+      reason: 'forbidden',
+    })
+    expect(await mergeBrewable(db, null, alexA, samB)).toEqual({ ok: true })
+  })
+
   it('moves the recipes, fills in blanks and leaves a forwarding address', async () => {
     const kept = await recipeFor('Guji Natural', 'Bright Side')
     const merged = await recipeFor('Guji Natural Lot 4')
@@ -164,9 +192,9 @@ describe('mergeBrewable', () => {
   })
 
   it('follows a chain of merges to the last coffee', async () => {
-    const a = await findOrCreateBrewable(db, { name: 'A' }, null)
-    const b = await findOrCreateBrewable(db, { name: 'B' }, null)
-    const c = await findOrCreateBrewable(db, { name: 'C' }, null)
+    const a = await findOrCreateBrewable(db, { name: 'A' }, userId)
+    const b = await findOrCreateBrewable(db, { name: 'B' }, userId)
+    const c = await findOrCreateBrewable(db, { name: 'C' }, userId)
     await mergeBrewable(db, userId, a, b)
     await mergeBrewable(db, userId, b, c)
     expect(await redirectedBrewableId(db, a)).toBe(c)

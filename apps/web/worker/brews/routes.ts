@@ -303,7 +303,11 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     if (result.ok) return c.json({ brewableId: body.data.intoId })
     return c.json(
       { error: result.reason },
-      result.reason === 'not-found' ? 404 : 400,
+      result.reason === 'not-found'
+        ? 404
+        : result.reason === 'forbidden'
+          ? 403
+          : 400,
     )
   })
 

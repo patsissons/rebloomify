@@ -74,6 +74,17 @@ export function BrewablePage() {
           </p>
         )}
         {facts && <p className="text-muted-foreground text-sm">{facts}</p>}
+        {brewable.createdBy && (
+          <p data-testid="brewable-added-by" className="text-sm">
+            Added by{' '}
+            <Link
+              to={`/users/${brewable.createdBy}`}
+              className="underline-offset-4 hover:underline"
+            >
+              {brewable.createdByName ?? 'someone'}
+            </Link>
+          </p>
+        )}
         <p data-testid="brewable-stats" className="text-sm">
           {brewable.recipes} {brewable.recipes === 1 ? 'recipe' : 'recipes'} ·{' '}
           {brewable.brews} {brewable.brews === 1 ? 'brew' : 'brews'}
@@ -96,6 +107,7 @@ export function BrewablePage() {
               />
               <MergeBrewable
                 brewable={brewable}
+                viewerId={user.id}
                 onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
               />
             </>

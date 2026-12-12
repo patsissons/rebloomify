@@ -19,13 +19,17 @@ import { BrewableSearch, BrewableSummary } from './BrewableSearch'
  */
 export function MergeBrewable({
   brewable,
+  viewerId,
   onMerged,
 }: {
   brewable: Brewable
+  /** The signed-in person: they can only merge a coffee they added. */
+  viewerId: string
   /** Called with the coffee this one was merged into. */
   onMerged: (intoId: string) => void
 }) {
   const what = brewable.kind === 'tea' ? 'tea' : 'coffee'
+  const mine = brewable.createdBy === viewerId
   const [open, setOpen] = useState(false)
   const [target, setTarget] = useState<Brewable | null>(null)
   const [busy, setBusy] = useState(false)
@@ -53,6 +57,8 @@ export function MergeBrewable({
           <DialogDescription>
             For when the same {what} is listed twice. Its recipes move to the
             one you pick, and this page will lead there.
+            {!mine &&
+              ` You did not add this ${what}, so you can only merge it into one you added.`}
           </DialogDescription>
         </DialogHeader>
         {target ? (
@@ -102,9 +108,11 @@ export function MergeBrewable({
           <BrewableSearch
             label={`Find the ${what} to merge into`}
             renderResult={(found) =>
-              // Not itself, and a tea is never merged with a coffee.
+              // Not itself, a tea is never merged with a coffee, and one
+              // of the two must have been added by the person merging.
               found.id === brewable.id ||
-              found.kind !== brewable.kind ? null : (
+              found.kind !== brewable.kind ||
+              (!mine && found.createdBy !== viewerId) ? null : (
                 <button
                   type="button"
                   className="hover:bg-accent w-full rounded-lg border p-3 text-left"

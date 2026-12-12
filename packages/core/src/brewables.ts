@@ -22,6 +22,12 @@ export const brewableSchema = z.object({
   /** Brews logged across all of its recipes, and their average rating. */
   brews: z.number().int().default(0),
   rating: z.number().nullable().default(null),
+  /**
+   * Who added it (the first person to save a recipe for it), when known.
+   * Only they can merge it with another.
+   */
+  createdBy: z.string().nullable().default(null),
+  createdByName: z.string().nullable().default(null),
 })
 export type Brewable = z.infer<typeof brewableSchema>
 

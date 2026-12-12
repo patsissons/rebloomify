@@ -169,6 +169,8 @@ describe('brewablePage and notFoundPage', () => {
         recipes: 2,
         brews: 1,
         rating: 4.25,
+        createdBy: null,
+        createdByName: null,
       },
       [],
     )

@@ -15,7 +15,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { editBrewable, mergeBrewable } from '@/lib/api'
+import { ApiError, editBrewable, mergeBrewable } from '@/lib/api'
 
 type TextField = Exclude<keyof Details, 'roast'>
 
@@ -51,7 +51,10 @@ export function EditBrewable({
   const [details, setDetails] = useState<Details>(brewable)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<
-    { kind: 'failed' } | { kind: 'duplicate'; brewableId: string } | null
+    | { kind: 'failed' }
+    | { kind: 'forbidden' }
+    | { kind: 'duplicate'; brewableId: string }
+    | null
   >(null)
 
   return (
@@ -153,6 +156,11 @@ export function EditBrewable({
               That could not be saved. Please try again.
             </p>
           )}
+          {problem?.kind === 'forbidden' && (
+            <p role="alert" className="text-destructive text-sm">
+              Only the person who added one of the two can merge them.
+            </p>
+          )}
           {problem?.kind === 'duplicate' && (
             <div role="alert" className="flex flex-col gap-2 text-sm">
               <p>
@@ -178,8 +186,13 @@ export function EditBrewable({
                     await mergeBrewable(brewable.id, problem.brewableId)
                     setOpen(false)
                     onMerged(problem.brewableId)
-                  } catch {
-                    setProblem({ kind: 'failed' })
+                  } catch (error) {
+                    setProblem({
+                      kind:
+                        error instanceof ApiError && error.status === 403
+                          ? 'forbidden'
+                          : 'failed',
+                    })
                   } finally {
                     setBusy(false)
                   }

@@ -820,6 +820,65 @@ test('anyone signed in can correct a shared coffee, and the change is recorded',
   expect(again.brewableId).toBe(made.brewableId)
 })
 
+test('only someone who added one of two coffees can merge them', async ({
+  page,
+  browser,
+}) => {
+  const number = unique()
+  await page.request.post(`/api/dev/login?as=adder${number}`)
+  const first = await createRecipe(page.request, `Owned ${number}`, {
+    name: `Owned coffee ${number}`,
+  })
+  const second = await createRecipe(page.request, `Owned too ${number}`, {
+    name: `Owned coffee two ${number}`,
+  })
+  await page.goto(`/reblooms/${first.brewableId}`)
+  await expect(page.getByTestId('brewable-added-by')).toHaveText(
+    `Added by Test adder${number}`,
+  )
+
+  // Someone who added neither is refused, and is offered neither to pick.
+  const stranger = await browser.newContext()
+  await stranger.request.post(`/api/dev/login?as=outsider${number}`)
+  expect(
+    (
+      await stranger.request.post(`/api/reblooms/${first.brewableId}/merge`, {
+        data: { intoId: second.brewableId },
+      })
+    ).status(),
+  ).toBe(403)
+  const theirs = await createRecipe(stranger.request, `Mine ${number}`, {
+    name: `Owned coffee mine ${number}`,
+  })
+  const strangerPage = await stranger.newPage()
+  await strangerPage.goto(`/reblooms/${first.brewableId}`)
+  await strangerPage.getByRole('button', { name: 'Merge into another' }).click()
+  const dialog = strangerPage.getByRole('dialog', {
+    name: 'Merge into another coffee',
+  })
+  await expect(dialog).toContainText(
+    'You did not add this coffee, so you can only merge it into one you added.',
+  )
+  await dialog
+    .getByLabel('Find the coffee to merge into')
+    .fill(`Owned coffee ${number}`)
+  // Only the one they added themselves is offered.
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  await expect(dialog.getByRole('listitem')).toContainText(
+    `Owned coffee mine ${number}`,
+  )
+
+  // Having added one side is enough.
+  expect(
+    (
+      await stranger.request.post(`/api/reblooms/${theirs.brewableId}/merge`, {
+        data: { intoId: second.brewableId },
+      })
+    ).status(),
+  ).toBe(200)
+  await stranger.close()
+})
+
 test('merge a coffee that is listed twice; its recipes and its address move', async ({
   page,
 }) => {

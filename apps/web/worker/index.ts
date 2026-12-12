@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { catalogQuerySchema } from '@rebloomify/core'
+import { catalogQuerySchema, mergeBrewableSchema } from '@rebloomify/core'
 import { devAiFetcher } from './ai/devAiFetcher'
 import { aiRoutes } from './ai/routes'
 import { auth, setSessionCookie } from './auth/routes'
@@ -9,7 +9,11 @@ import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
 import { brewRoutes } from './brews/routes'
 import { deleteBrew, deleteComment } from './brews/store'
-import { backfillBrewables, revertBrewableChange } from './brewables/store'
+import {
+  backfillBrewables,
+  mergeBrewable,
+  revertBrewableChange,
+} from './brewables/store'
 import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
 import { hubRoutes } from './hub/routes'
 import { mediaRoutes } from './media/routes'
@@ -104,6 +108,26 @@ app.post('/admin/brewable-changes/:id/revert', async (c) => {
   return c.json(
     { error: result.reason },
     result.reason === 'not-found' ? 404 : 409,
+  )
+})
+
+// Merge one shared coffee into another on someone's behalf: people can
+// only merge a coffee they added themselves.
+app.post('/admin/reblooms/:id/merge', async (c) => {
+  const body = mergeBrewableSchema.safeParse(
+    await c.req.json().catch(() => null),
+  )
+  if (!body.success) return c.json({ error: 'Invalid merge' }, 400)
+  const result = await mergeBrewable(
+    c.env.DB,
+    null,
+    c.req.param('id'),
+    body.data.intoId,
+  )
+  if (result.ok) return c.json({ brewableId: body.data.intoId })
+  return c.json(
+    { error: result.reason },
+    result.reason === 'not-found' ? 404 : 400,
   )
 })
 

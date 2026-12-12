@@ -43,12 +43,15 @@ interface BrewableRow {
   recipes: number
   brews: number
   rating: number | null
+  created_by: string | null
+  created_by_name: string | null
 }
 
 /** Coffee columns plus how many recipes and brews hang from it. */
 const BREWABLE_SELECT = `
   SELECT c.id, c.name, c.roaster, c.roaster_region, c.origin, c.process,
-    c.varietal, c.roast, c.kind,
+    c.varietal, c.roast, c.kind, c.created_by,
+    (SELECT u.name FROM users u WHERE u.id = c.created_by) AS created_by_name,
     (SELECT count(*) FROM branches b WHERE b.brewable_id = c.id) AS recipes,
     (SELECT count(*) FROM brews w JOIN branches b ON b.id = w.branch_id
      WHERE b.brewable_id = c.id) AS brews,
@@ -69,6 +72,8 @@ const toBrewable = (row: BrewableRow): Brewable => ({
   recipes: row.recipes,
   brews: row.brews,
   rating: row.rating,
+  createdBy: row.created_by,
+  createdByName: row.created_by_name,
 })
 
 export async function getBrewable(
@@ -548,12 +553,19 @@ export async function editBrewable(
 }
 
 export type MergeResult =
-  { ok: true } | { ok: false; reason: 'not-found' | 'same' | 'kind-mismatch' }
+  | { ok: true }
+  | {
+      ok: false
+      reason: 'not-found' | 'same' | 'kind-mismatch' | 'forbidden'
+    }
 
 /**
  * Merge one shared coffee into another: every recipe moves to `intoId`,
  * which also takes any details it was missing, and the merged record is
  * removed. Its page address and its spelling keep leading to `intoId`.
+ *
+ * Only someone who added one of the two can merge them. A null `userId` is
+ * an operator, who can merge any two.
  */
 export async function mergeBrewable(
   db: D1Database,
@@ -568,6 +580,13 @@ export async function mergeBrewable(
   ])
   if (!from || !into) return { ok: false, reason: 'not-found' }
   if (from.kind !== into.kind) return { ok: false, reason: 'kind-mismatch' }
+  if (
+    userId !== null &&
+    from.created_by !== userId &&
+    into.created_by !== userId
+  ) {
+    return { ok: false, reason: 'forbidden' }
+  }
   const { results: moved } = await db
     .prepare('SELECT id FROM branches WHERE brewable_id = ?1')
     .bind(fromId)
