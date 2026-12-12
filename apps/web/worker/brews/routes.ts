@@ -106,7 +106,7 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     return c.json({ user, branches, brews })
   })
 
-  routes.get('/coffees', async (c) =>
+  routes.get('/reblooms', async (c) =>
     c.json({
       coffees: await searchCoffees(
         c.env.DB,
@@ -115,7 +115,7 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     }),
   )
 
-  routes.get('/coffees/:id', async (c) => {
+  routes.get('/reblooms/:id', async (c) => {
     const coffee = await getCoffee(c.env.DB, c.req.param('id'))
     if (!coffee) return c.json({ error: 'not-found' }, 404)
     const [branches, brews] = await Promise.all([

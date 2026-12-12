@@ -532,7 +532,7 @@ export async function searchCoffees(
   signal?: AbortSignal,
 ): Promise<SharedCoffee[]> {
   const body = await getJson(
-    `/api/coffees?q=${encodeURIComponent(text)}`,
+    `/api/reblooms?q=${encodeURIComponent(text)}`,
     signal,
   )
   return z.object({ coffees: z.array(sharedCoffeeSchema) }).parse(body).coffees
@@ -543,7 +543,7 @@ export async function fetchCoffee(
   signal?: AbortSignal,
 ): Promise<CoffeeDetail> {
   return coffeeDetailSchema.parse(
-    await getJson(`/api/coffees/${encodeURIComponent(id)}`, signal),
+    await getJson(`/api/reblooms/${encodeURIComponent(id)}`, signal),
   )
 }
 

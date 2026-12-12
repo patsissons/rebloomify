@@ -81,7 +81,7 @@ test('brews, share links and attaching coffees need an account', async ({
     ).status(),
   ).toBe(401)
   // Anyone can read coffees and profiles.
-  expect((await request.get('/api/coffees')).status()).toBe(200)
+  expect((await request.get('/api/reblooms')).status()).toBe(200)
   expect((await request.get('/api/users/nobody')).status()).toBe(404)
 })
 
@@ -492,7 +492,7 @@ test('write a tea recipe from scratch', async ({ page }) => {
 
   // Its shared record is marked as a tea.
   const found = await (
-    await page.request.get(`/api/coffees?q=scratch leaf ${number}`)
+    await page.request.get(`/api/reblooms?q=scratch leaf ${number}`)
   ).json()
   expect(found.coffees).toHaveLength(1)
   expect(found.coffees[0].kind).toBe('tea')
