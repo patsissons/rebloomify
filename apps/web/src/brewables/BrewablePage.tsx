@@ -40,7 +40,8 @@ export function BrewablePage() {
   if (loaded.status === 'error') {
     return <p role="alert">That coffee could not be found.</p>
   }
-  const { brewable, branches, brews, changes } = loaded.data
+  const { brewable, branches, brews, changes, stats } = loaded.data
+  const rated = stats.ratings.reduce((sum, count) => sum + count, 0)
   const facts = [
     brewableFacts(brewable),
     brewable.roast !== null && ROAST_LABELS[brewable.roast]
@@ -101,6 +102,47 @@ export function BrewablePage() {
           )}
         </div>
       </header>
+      {brewable.brews > 0 && (
+        <section
+          aria-label="Brewing in numbers"
+          className="flex flex-col gap-3"
+        >
+          <h3 className="text-lg font-semibold tracking-tight">
+            Brewing in numbers
+          </h3>
+          <p data-testid="brewable-brewers" className="text-sm">
+            Brewed {brewable.brews === 1 ? 'once' : `${brewable.brews} times`}{' '}
+            by {stats.brewers === 1 ? '1 person' : `${stats.brewers} people`}
+            {rated > 0 && ` · ${rated} rated`}
+          </p>
+          {rated > 0 && (
+            <ol
+              aria-label="Ratings"
+              className="flex max-w-sm flex-col gap-1 text-sm"
+            >
+              {[5, 4, 3, 2, 1].map((score) => {
+                const count = stats.ratings[score - 1] ?? 0
+                return (
+                  <li
+                    key={score}
+                    aria-label={`${score} out of 5: ${count}`}
+                    className="flex items-center gap-2"
+                  >
+                    <span className="w-3 text-right">{score}</span>
+                    <span className="bg-muted h-2 flex-1 overflow-hidden rounded-full">
+                      <span
+                        className="block h-full rounded-full bg-amber-500"
+                        style={{ width: `${(count / rated) * 100}%` }}
+                      />
+                    </span>
+                    <span className="text-muted-foreground w-6">{count}</span>
+                  </li>
+                )
+              })}
+            </ol>
+          )}
+        </section>
+      )}
       <section aria-label="Recipes" className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold tracking-tight">Recipes</h3>
         <BranchList branches={branches} />

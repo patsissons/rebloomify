@@ -309,8 +309,8 @@ export function RecipeCard({
                 <Coffee aria-hidden="true" /> Brew
               </Button>
             }
-            onLog={async (brew) => {
-              const result = await logEntryBrew(entry.id, brew)
+            onLog={async (brew, photo) => {
+              const result = await logEntryBrew(entry.id, brew, photo)
               if (result.ok) {
                 setBrewedBranch(result.branchId)
                 return null

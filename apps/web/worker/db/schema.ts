@@ -387,6 +387,8 @@ export const brews = sqliteTable(
     /** 1 (poor) to 5 (excellent); null when not rated. */
     rating: integer('rating'),
     notes: text('notes').notNull().default(''),
+    /** Object key of the brew's photo (the cup) in the MEDIA bucket. */
+    photoKey: text('photo_key'),
     brewedAt: integer('brewed_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (table) => [
@@ -394,6 +396,57 @@ export const brews = sqliteTable(
     index('brews_iteration').on(table.iterationId),
     index('brews_branch').on(table.branchId, table.id),
   ],
+)
+
+/** One person following another, to see their brews in the feed. */
+export const follows = sqliteTable(
+  'follows',
+  {
+    followerId: text('follower_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    followedId: text('followed_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.followerId, table.followedId] }),
+    index('follows_followed').on(table.followedId),
+  ],
+)
+
+export const brewLikes = sqliteTable(
+  'brew_likes',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    brewId: text('brew_id')
+      .notNull()
+      .references(() => brews.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.brewId] }),
+    index('brew_likes_brew').on(table.brewId),
+  ],
+)
+
+export const brewComments = sqliteTable(
+  'brew_comments',
+  {
+    id: text('id').primaryKey(),
+    brewId: text('brew_id')
+      .notNull()
+      .references(() => brews.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [index('brew_comments_brew').on(table.brewId, table.id)],
 )
 
 export type CatalogEntryRow = typeof catalogEntries.$inferSelect

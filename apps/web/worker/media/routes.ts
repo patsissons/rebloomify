@@ -76,6 +76,29 @@ export function mediaRoutes() {
     return { branch }
   }
 
+  /**
+   * Read an uploaded image from the request and store it under `folder`.
+   * Resolves to the new object's key, or to the refusal to send back.
+   */
+  const storeUpload = async (
+    c: Context<Bindings>,
+    media: R2Bucket,
+    folder: string,
+  ): Promise<{ key: string } | { error: Response }> => {
+    // The body is read before any refusal: answering while the client is
+    // still sending can drop the connection instead of delivering the reply.
+    // (The platform itself caps request bodies, so this is bounded.)
+    const bytes = new Uint8Array(await c.req.arrayBuffer())
+    if (bytes.length > PHOTO_MAX_BYTES) {
+      return { error: c.json({ error: 'too-large' }, 413) }
+    }
+    const type = sniffImageType(bytes)
+    if (!type) return { error: c.json({ error: 'not-an-image' }, 415) }
+    const key = `${folder}/${ulid()}.${EXTENSIONS[type]}`
+    await media.put(key, bytes, { httpMetadata: { contentType: type } })
+    return { key }
+  }
+
   /** Set (or replace) a branch's photo. The body is the image itself. */
   routes.put('/branches/:id/photo', async (c) => {
     const media = bucket(c)
@@ -85,24 +108,38 @@ export function mediaRoutes() {
     const found = await owned(c, user)
     if (found.error) return found.error
 
-    // The body is read before any refusal: answering while the client is
-    // still sending can drop the connection instead of delivering the reply.
-    // (The platform itself caps request bodies, so this is bounded.)
-    const bytes = new Uint8Array(await c.req.arrayBuffer())
-    if (bytes.length > PHOTO_MAX_BYTES)
-      return c.json({ error: 'too-large' }, 413)
-    const type = sniffImageType(bytes)
-    if (!type) return c.json({ error: 'not-an-image' }, 415)
-
-    const key = `branches/${c.req.param('id')}/${ulid()}.${EXTENSIONS[type]}`
-    await media.put(key, bytes, { httpMetadata: { contentType: type } })
+    const stored = await storeUpload(c, media, `branches/${c.req.param('id')}`)
+    if ('error' in stored) return stored.error
     await c.env.DB.prepare(
       'UPDATE branches SET photo_key = ?2, updated_at = ?3 WHERE id = ?1',
     )
-      .bind(c.req.param('id'), key, Date.now())
+      .bind(c.req.param('id'), stored.key, Date.now())
       .run()
     if (found.branch.photo_key) await media.delete(found.branch.photo_key)
-    return c.json({ photoUrl: `/api/media/${key}` })
+    return c.json({ photoUrl: `/api/media/${stored.key}` })
+  })
+
+  /** Set (or replace) the photo of one of the user's own brews. */
+  routes.put('/brews/:id/photo', async (c) => {
+    const media = bucket(c)
+    if (!media) return c.json({ error: 'photos-unavailable' }, 503)
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const brew = await c.env.DB.prepare(
+      'SELECT user_id, photo_key FROM brews WHERE id = ?1',
+    )
+      .bind(c.req.param('id'))
+      .first<{ user_id: string; photo_key: string | null }>()
+    if (!brew) return c.json({ error: 'not-found' }, 404)
+    if (brew.user_id !== user.id) return c.json({ error: 'forbidden' }, 403)
+
+    const stored = await storeUpload(c, media, `brews/${c.req.param('id')}`)
+    if ('error' in stored) return stored.error
+    await c.env.DB.prepare('UPDATE brews SET photo_key = ?2 WHERE id = ?1')
+      .bind(c.req.param('id'), stored.key)
+      .run()
+    if (brew.photo_key) await media.delete(brew.photo_key)
+    return c.json({ photoUrl: `/api/media/${stored.key}` })
   })
 
   routes.delete('/branches/:id/photo', async (c) => {

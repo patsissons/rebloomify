@@ -263,8 +263,8 @@ function BranchView({
                       <CoffeeIcon aria-hidden="true" /> Log a brew
                     </Button>
                   }
-                  onLog={async (brew) => {
-                    await logIterationBrew(selected.id, brew)
+                  onLog={async (brew, photo) => {
+                    await logIterationBrew(selected.id, brew, photo)
                     onChanged()
                     return null
                   }}

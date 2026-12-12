@@ -1,7 +1,10 @@
 import { z } from 'zod'
 import {
   branchDetailSchema,
+  brewCommentSchema,
+  brewDetailSchema,
   brewSchema,
+  feedPageSchema,
   brewableDetailSchema,
   profileSchema,
   brewableSchema,
@@ -25,6 +28,10 @@ import {
   type AttachBrewable,
   type EditBrewable,
   type Brew,
+  type BrewComment,
+  type BrewDetail,
+  type FeedPage,
+  type FeedScope,
   type BrewableDetail,
   type LogBrew,
   type Profile,
@@ -417,17 +424,14 @@ export async function fetchPhotoUploads(
 }
 
 /** Save a photo (a data URL) as a branch's photo. */
-export async function uploadBranchPhoto(
+export function uploadBranchPhoto(
   branchId: string,
   dataUrl: string,
 ): Promise<void> {
-  // Turn the data URL back into the image's bytes.
-  const blob = await (await fetch(dataUrl)).blob()
-  const response = await fetch(
+  return putPhoto(
     `/api/branches/${encodeURIComponent(branchId)}/photo`,
-    { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob },
+    dataUrl,
   )
-  if (!response.ok) throw new ApiError(response.status, null)
 }
 
 export async function removeBranchPhoto(branchId: string): Promise<void> {
@@ -470,17 +474,43 @@ export async function importShareLink(shareUrl: string): Promise<string> {
 
 const loggedBrewSchema = z.object({ brewId: z.string(), branchId: z.string() })
 
+/** Send a photo (a data URL) as the body of a PUT. */
+async function putPhoto(path: string, dataUrl: string): Promise<void> {
+  // Turn the data URL back into the image's bytes.
+  const blob = await (await fetch(dataUrl)).blob()
+  const response = await fetch(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': blob.type },
+    body: blob,
+  })
+  if (!response.ok) throw new ApiError(response.status, null)
+}
+
+/**
+ * Add the photo to a brew that has just been logged. The brew is already
+ * saved, so a photo that fails to upload does not undo it.
+ */
+const addBrewPhoto = (brewId: string, photo: string | null | undefined) =>
+  photo
+    ? putPhoto(`/api/brews/${encodeURIComponent(brewId)}/photo`, photo).catch(
+        () => {},
+      )
+    : Promise.resolve()
+
 /** Log a brew of one exact iteration; resolves to the recipe's branch id. */
 export async function logIterationBrew(
   iterationId: string,
   brew: LogBrew,
+  photo?: string | null,
 ): Promise<string> {
   const body = await send(
     'POST',
     `/api/iterations/${encodeURIComponent(iterationId)}/brews`,
     brew,
   )
-  return loggedBrewSchema.parse(body).branchId
+  const logged = loggedBrewSchema.parse(body)
+  await addBrewPhoto(logged.brewId, photo)
+  return logged.branchId
 }
 
 export type EntryBrewOutcome =
@@ -491,10 +521,13 @@ export type EntryBrewOutcome =
 export async function logEntryBrew(
   entryId: number,
   brew: LogBrew,
+  photo?: string | null,
 ): Promise<EntryBrewOutcome> {
   try {
     const body = await send('POST', `/api/catalog/${entryId}/brews`, brew)
-    return { ok: true, branchId: loggedBrewSchema.parse(body).branchId }
+    const logged = loggedBrewSchema.parse(body)
+    await addBrewPhoto(logged.brewId, photo)
+    return { ok: true, branchId: logged.branchId }
   } catch (error) {
     return { ok: false, reason: ingestFailure(error) }
   }
@@ -602,4 +635,58 @@ export async function mergeBrewable(id: string, intoId: string): Promise<void> {
   await send('POST', `/api/reblooms/${encodeURIComponent(id)}/merge`, {
     intoId,
   })
+}
+
+/** One page of the feed, newest first; `before` continues from a page. */
+export async function fetchFeed(
+  scope: FeedScope,
+  before: string | null,
+  signal?: AbortSignal,
+): Promise<FeedPage> {
+  const query = new URLSearchParams({ scope, ...(before ? { before } : {}) })
+  return feedPageSchema.parse(await getJson(`/api/feed?${query}`, signal))
+}
+
+export async function fetchBrew(
+  brewId: string,
+  signal?: AbortSignal,
+): Promise<BrewDetail> {
+  return brewDetailSchema.parse(
+    await getJson(`/api/brews/${encodeURIComponent(brewId)}`, signal),
+  )
+}
+
+export async function setBrewLike(
+  brewId: string,
+  liked: boolean,
+): Promise<void> {
+  await send(
+    liked ? 'PUT' : 'DELETE',
+    `/api/brews/${encodeURIComponent(brewId)}/like`,
+  )
+}
+
+export async function postComment(
+  brewId: string,
+  body: string,
+): Promise<BrewComment> {
+  return brewCommentSchema.parse(
+    await send('POST', `/api/brews/${encodeURIComponent(brewId)}/comments`, {
+      body,
+    }),
+  )
+}
+
+export async function deleteComment(commentId: string): Promise<void> {
+  await send('DELETE', `/api/comments/${encodeURIComponent(commentId)}`)
+}
+
+export async function setFollow(
+  userId: string,
+  following: boolean,
+): Promise<void> {
+  await send(
+    following ? 'PUT' : 'DELETE',
+    `/api/users/${encodeURIComponent(userId)}/follow`,
+  )
 }

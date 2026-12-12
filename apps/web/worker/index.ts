@@ -8,6 +8,7 @@ import { createSession, upsertUser } from './auth/sessions'
 import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
 import { brewRoutes } from './brews/routes'
+import { deleteBrew, deleteComment } from './brews/store'
 import { backfillBrewables, revertBrewableChange } from './brewables/store'
 import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
 import { hubRoutes } from './hub/routes'
@@ -105,6 +106,21 @@ app.post('/admin/brewable-changes/:id/revert', async (c) => {
     result.reason === 'not-found' ? 404 : 409,
   )
 })
+
+// Take down a brew (with its photo, likes and comments) or one comment.
+app.delete('/admin/brews/:id', async (c) => {
+  const removed = await deleteBrew(c.env.DB, null, c.req.param('id'))
+  if (!removed) return c.json({ error: 'not-found' }, 404)
+  if (removed.photoKey) {
+    await (c.env as Partial<Env>).MEDIA?.delete(removed.photoKey)
+  }
+  return c.json({ ok: true })
+})
+app.delete('/admin/comments/:id', async (c) =>
+  (await deleteComment(c.env.DB, null, c.req.param('id')))
+    ? c.json({ ok: true })
+    : c.json({ error: 'not-found' }, 404),
+)
 
 if (import.meta.env.DEV) {
   // Local development and e2e only: load hub-shaped items without calling

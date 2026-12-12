@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createBranchSchema, STARTER_RECIPE } from './branches'
-import { formatRating, logBrewSchema } from './brews'
+import {
+  brewSchema,
+  feedScopeSchema,
+  formatRating,
+  logBrewSchema,
+  postCommentSchema,
+  profileSchema,
+} from './brews'
 import {
   attachBrewableSchema,
   brewableKey,
@@ -151,5 +158,52 @@ describe('describeBrewableChange', () => {
         mergedName: 'Kenya AA',
       }),
     ).toBe('Alex merged “Kenya AA” into this')
+  })
+})
+
+describe('feed schemas', () => {
+  it('needs a comment to say something, within a limit', () => {
+    expect(postCommentSchema.parse({ body: '  Nice one  ' }).body).toBe(
+      'Nice one',
+    )
+    expect(postCommentSchema.safeParse({ body: '   ' }).success).toBe(false)
+    expect(
+      postCommentSchema.safeParse({ body: 'x'.repeat(1001) }).success,
+    ).toBe(false)
+  })
+
+  it('knows two feeds', () => {
+    expect(feedScopeSchema.safeParse('following').success).toBe(true)
+    expect(feedScopeSchema.safeParse('mine').success).toBe(false)
+  })
+
+  it('reads brews and profiles sent without the newer details', () => {
+    const brew = brewSchema.parse({
+      id: 'w',
+      iterationId: 'i',
+      branchId: 'b',
+      branchTitle: 'Recipe',
+      number: 1,
+      userId: 'u',
+      userName: 'Alex',
+      userPicture: null,
+      rating: null,
+      notes: '',
+      brewedAt: 0,
+    })
+    expect(brew).toMatchObject({
+      photoUrl: null,
+      likes: 0,
+      comments: 0,
+      liked: false,
+      headline: '',
+    })
+    const profile = profileSchema.parse({
+      user: { id: 'u', name: 'Alex', picture: null, joinedAt: 0 },
+      branches: [],
+      brews: [],
+    })
+    expect(profile.followerCount).toBe(0)
+    expect(profile.stats.top).toEqual([])
   })
 })

@@ -3,8 +3,10 @@ import { getCookie } from 'hono/cookie'
 import {
   attachBrewableSchema,
   editBrewableSchema,
+  feedScopeSchema,
   logBrewSchema,
   mergeBrewableSchema,
+  postCommentSchema,
 } from '@rebloomify/core'
 import {
   getSessionUser,
@@ -26,13 +28,29 @@ import {
   redirectedBrewableId,
   searchBrewables,
 } from '../brewables/store'
-import { deleteBrew, getPublicUser, listBrews, logBrew } from './store'
+import {
+  addComment,
+  deleteBrew,
+  deleteComment,
+  getBrew,
+  getBrewableStats,
+  getFollows,
+  getPublicUser,
+  getUserStats,
+  listBrews,
+  listComments,
+  listFeed,
+  logBrew,
+  setBrewLike,
+  setFollow,
+} from './store'
 
 type Bindings = { Bindings: Env }
 
 /**
- * Brew logging, shared coffees and public profiles. `shareFetcher` is how a
- * catalogue recipe is fetched from xBloom the first time it is brewed.
+ * Brew logging, the feed (likes, comments, follows), shared coffees and
+ * public profiles. `shareFetcher` is how a catalogue recipe is fetched from
+ * xBloom the first time it is brewed.
  */
 export function brewRoutes(shareFetcher: typeof fetch = fetch) {
   const routes = new Hono<Bindings>()
@@ -88,31 +106,132 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
   routes.delete('/brews/:id', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
-    const removed = await deleteBrew(c.env.DB, user, c.req.param('id'))
+    const removed = await deleteBrew(c.env.DB, user.id, c.req.param('id'))
+    if (!removed) return c.json({ error: 'not-found' }, 404)
+    if (removed.photoKey) {
+      await (c.env as Partial<Env>).MEDIA?.delete(removed.photoKey)
+    }
+    return c.json({ ok: true })
+  })
+
+  /** One brew with its comments. */
+  routes.get('/brews/:id', async (c) => {
+    const viewer = await currentUser(c)
+    const brew = await getBrew(c.env.DB, c.req.param('id'), viewer?.id)
+    if (!brew) return c.json({ error: 'not-found' }, 404)
+    return c.json({ brew, comments: await listComments(c.env.DB, brew.id) })
+  })
+
+  /**
+   * The feed, newest first. `scope=following` is the brews of the people
+   * the viewer follows (and their own), so it needs an account.
+   */
+  routes.get('/feed', async (c) => {
+    const scope = feedScopeSchema.safeParse(c.req.query('scope') ?? 'everyone')
+    if (!scope.success) return c.json({ error: 'Invalid scope' }, 400)
+    const viewer = await currentUser(c)
+    if (scope.data === 'following' && !viewer) return signInRequired(c)
+    return c.json(
+      await listFeed(c.env.DB, {
+        scope: scope.data,
+        viewerId: viewer?.id ?? null,
+        before: c.req.query('before')?.slice(0, 40) || null,
+      }),
+    )
+  })
+
+  const like = (liked: boolean) => async (c: Context<Bindings>) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const found = await setBrewLike(
+      c.env.DB,
+      user.id,
+      c.req.param('id')!,
+      liked,
+    )
+    return found ? c.json({ liked }) : c.json({ error: 'not-found' }, 404)
+  }
+  routes.put('/brews/:id/like', like(true))
+  routes.delete('/brews/:id/like', like(false))
+
+  routes.post('/brews/:id/comments', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = postCommentSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid comment' }, 400)
+    const comment = await addComment(
+      c.env.DB,
+      user,
+      c.req.param('id'),
+      body.data.body,
+    )
+    return comment ? c.json(comment, 201) : c.json({ error: 'not-found' }, 404)
+  })
+
+  /** Its author can remove a comment, and so can the brew's owner. */
+  routes.delete('/comments/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const removed = await deleteComment(c.env.DB, user.id, c.req.param('id'))
     return removed ? c.json({ ok: true }) : c.json({ error: 'not-found' }, 404)
   })
+
+  const follow = (following: boolean) => async (c: Context<Bindings>) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const result = await setFollow(
+      c.env.DB,
+      user.id,
+      c.req.param('id')!,
+      following,
+    )
+    if (result === 'ok') return c.json({ following })
+    return c.json({ error: result }, result === 'self' ? 400 : 404)
+  }
+  routes.put('/users/:id/follow', follow(true))
+  routes.delete('/users/:id/follow', follow(false))
 
   routes.get('/me/brews', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
-    return c.json({ brews: await listBrews(c.env.DB, { userId: user.id }) })
+    return c.json({
+      brews: await listBrews(
+        c.env.DB,
+        { userId: user.id },
+        { viewerId: user.id },
+      ),
+    })
   })
 
-  routes.get('/branches/:id/brews', async (c) =>
-    c.json({
-      brews: await listBrews(c.env.DB, { branchId: c.req.param('id') }),
-    }),
-  )
+  routes.get('/branches/:id/brews', async (c) => {
+    const viewer = await currentUser(c)
+    return c.json({
+      brews: await listBrews(
+        c.env.DB,
+        { branchId: c.req.param('id') },
+        { viewerId: viewer?.id },
+      ),
+    })
+  })
 
   /** A person's public page. */
   routes.get('/users/:id', async (c) => {
     const user = await getPublicUser(c.env.DB, c.req.param('id'))
     if (!user) return c.json({ error: 'not-found' }, 404)
-    const [branches, brews] = await Promise.all([
+    const viewer = await currentUser(c)
+    const [branches, brews, stats, follows] = await Promise.all([
       listBranchesForUser(c.env.DB, user.id),
-      listBrews(c.env.DB, { userId: user.id }, 30),
+      listBrews(
+        c.env.DB,
+        { userId: user.id },
+        { limit: 30, viewerId: viewer?.id },
+      ),
+      getUserStats(c.env.DB, user.id),
+      getFollows(c.env.DB, user.id, viewer?.id ?? null),
     ])
-    return c.json({ user, branches, brews })
+    return c.json({ user, branches, brews, stats, ...follows })
   })
 
   routes.get('/reblooms', async (c) =>
@@ -133,12 +252,18 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     const id = (await redirectedBrewableId(c.env.DB, asked)) ?? asked
     const brewable = await getBrewable(c.env.DB, id)
     if (!brewable) return c.json({ error: 'not-found' }, 404)
-    const [branches, brews, changes] = await Promise.all([
+    const viewer = await currentUser(c)
+    const [branches, brews, changes, stats] = await Promise.all([
       listBranchesForBrewable(c.env.DB, brewable.id),
-      listBrews(c.env.DB, { brewableId: brewable.id }, 30),
+      listBrews(
+        c.env.DB,
+        { brewableId: brewable.id },
+        { limit: 30, viewerId: viewer?.id },
+      ),
       listBrewableChanges(c.env.DB, brewable.id),
+      getBrewableStats(c.env.DB, brewable.id),
     ])
-    return c.json({ brewable, branches, brews, changes })
+    return c.json({ brewable, branches, brews, changes, stats })
   })
 
   /** Correct a shared coffee's details. Open to anyone signed in. */

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { diffRecipes } from './diff'
 import type { Recipe } from './recipe'
-import { compareRecipes, describeDiff, describeRangeIssue } from './describe'
+import {
+  compareRecipes,
+  describeDiff,
+  describeRangeIssue,
+  recipeHeadline,
+} from './describe'
 
 const pour = (volumeMl: number, temperatureC: number) => ({
   volumeMl,
@@ -239,5 +244,26 @@ describe('compareRecipes', () => {
     expect(rows.map((row) => row.group)).toContain('Steep 1')
     expect(rows.map((row) => row.label)).toContain('Steep time')
     expect(rows.map((row) => row.label)).toContain('Tea')
+  })
+})
+
+describe('recipeHeadline', () => {
+  it("puts a recipe's main numbers in one line", () => {
+    expect(recipeHeadline(base)).toBe(
+      '15 g, 1:16, grind 55, 240 ml of water, 3 pours',
+    )
+  })
+
+  it('leaves out the grind when the grinder is off, and counts steeps for tea', () => {
+    expect(
+      recipeHeadline({
+        ...base,
+        cupType: 'tea',
+        doseG: 5,
+        ratio: 18,
+        grindSize: null,
+        pours: [pour(90, 95)],
+      }),
+    ).toBe('5 g, 1:18, 90 ml of water, 1 steep')
   })
 })

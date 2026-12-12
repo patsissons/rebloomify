@@ -14,6 +14,8 @@ import {
 } from './branches/RemixPage'
 import { BrewablePage } from './brewables/BrewablePage'
 import { BrewablesPage } from './brewables/BrewablesPage'
+import { BrewPage } from './feed/BrewPage'
+import { FeedPage } from './feed/FeedPage'
 import { ProfilePage } from './profiles/ProfilePage'
 import { CataloguePage } from './catalog/CataloguePage'
 import { SessionProvider } from './session/SessionContext'
@@ -66,6 +68,9 @@ function Shell() {
           <Button asChild variant="ghost" size="sm">
             <Link to="/reblooms">ReBlooms</Link>
           </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/feed">Feed</Link>
+          </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/new">
               <Plus aria-hidden="true" /> New recipe
@@ -89,6 +94,8 @@ function Shell() {
           <Route path="/reblooms" element={<BrewablesPage />} />
           <Route path="/reblooms/:brewableId" element={<BrewablePage />} />
           <Route path="/users/:userId" element={<ProfilePage />} />
+          <Route path="/feed" element={<FeedPage />} />
+          <Route path="/brews/:brewId" element={<BrewPage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />
           <Route path="/compare" element={<ComparePage />} />

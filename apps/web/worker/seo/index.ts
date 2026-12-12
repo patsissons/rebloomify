@@ -5,10 +5,12 @@ import {
   redirectedBrewableId,
   searchBrewables,
 } from '../brewables/store'
-import { getPublicUser } from '../brews/store'
+import { getBrew, getPublicUser, listComments, listFeed } from '../brews/store'
 import {
   branchPage,
+  brewPage,
   brewablePage,
+  feedPage,
   notFoundPage,
   privatePage,
   profilePage,
@@ -37,13 +39,27 @@ export async function pageFor(
     ])
     return rebloomsPage(brewables, branches)
   }
-  const match = /^\/(branches|reblooms|users)\/([^/]+)\/?$/.exec(pathname)
+  if (/^\/feed\/?$/.test(pathname)) {
+    const { brews } = await listFeed(db, {
+      scope: 'everyone',
+      viewerId: null,
+      limit: 50,
+    })
+    return feedPage(brews)
+  }
+  const match = /^\/(branches|reblooms|users|brews)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return null
   const [, kind, rawId] = match
   const id = decodeURIComponent(rawId!)
   if (kind === 'branches') {
     const branch = await getBranchDetail(db, id)
     return branch ? branchPage(branch) : notFoundPage(pathname, 'recipe')
+  }
+  if (kind === 'brews') {
+    const brew = await getBrew(db, id)
+    return brew
+      ? brewPage(brew, await listComments(db, id))
+      : notFoundPage(pathname, 'brew')
   }
   if (kind === 'reblooms') {
     const brewable = await getBrewable(db, id)
@@ -189,6 +205,7 @@ export async function sitemap(db: D1Database): Promise<string> {
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     entry('/'),
     entry('/reblooms'),
+    entry('/feed'),
     ...brewables!.results
       .filter(safe)
       .map((row) => entry(`/reblooms/${row.id}`, row.changed)),

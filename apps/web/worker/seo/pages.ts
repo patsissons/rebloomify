@@ -6,9 +6,12 @@ import {
   isTea,
   MACHINE_LABELS,
   pourName,
+  recipeHeadline,
   totalPourVolumeMl,
   type BranchDetail,
   type BranchSummary,
+  type Brew,
+  type BrewComment,
   type Brewable,
   type Profile,
   type Recipe,
@@ -63,20 +66,6 @@ const plural = (count: number, word: string) =>
 
 const link = (href: string, text: string) =>
   `<a href="${escapeHtml(href)}">${escapeHtml(text)}</a>`
-
-/** A recipe's headline numbers in one line: "15 g, 1:16, grind 55, …". */
-function recipeLine(recipe: Recipe): string {
-  const tea = isTea(recipe)
-  return [
-    `${recipe.doseG} g`,
-    `1:${recipe.ratio}`,
-    recipe.grindSize === null ? null : `grind ${recipe.grindSize}`,
-    `${totalPourVolumeMl(recipe)} ml of water`,
-    plural(recipe.pours.length, tea ? 'steep' : 'pour'),
-  ]
-    .filter(Boolean)
-    .join(', ')
-}
 
 function recipeHtml(recipe: Recipe): string {
   const tea = isTea(recipe)
@@ -142,7 +131,7 @@ export function branchPage(branch: BranchDetail): PageMeta {
   const by = branch.ownerName ?? latest?.authorName ?? 'xBloom'
   const generated = [
     `${tea ? 'Tea' : 'Coffee'} recipe for the xBloom Studio${of ? `, for ${of}` : ''}`,
-    latest ? recipeLine(latest.recipe) : null,
+    latest ? recipeHeadline(latest.recipe) : null,
     `By ${by}`,
   ]
     .filter(Boolean)
@@ -175,7 +164,7 @@ export function branchPage(branch: BranchDetail): PageMeta {
           .map(
             (item) =>
               `<li>${escapeHtml(
-                `${item.authorName}: ${item.message || recipeLine(item.recipe)}`,
+                `${item.authorName}: ${item.message || recipeHeadline(item.recipe)}`,
               )}</li>`,
           )
           .join('')}</ol>`
@@ -301,6 +290,73 @@ export function rebloomsPage(
             .join('')}</ul>`,
       `<h2>Recipes</h2>${branchListHtml(branches)}`,
     ].join(''),
+  }
+}
+
+/** "Alex brewed Recipe (iteration 2)", linked, with the rating and notes. */
+function brewHtml(brew: Brew): string {
+  return (
+    `${link(`/users/${brew.userId}`, brew.userName)} brewed ` +
+    link(
+      `/branches/${brew.branchId}`,
+      `${brew.branchTitle} (iteration ${brew.number})`,
+    ) +
+    escapeHtml(
+      [
+        brew.rating === null ? '' : `, rated ${brew.rating} of 5`,
+        brew.notes ? `: ${brew.notes}` : '',
+      ].join(''),
+    )
+  )
+}
+
+/** One brew: who brewed what, how it went, and what people said. */
+export function brewPage(brew: Brew, comments: BrewComment[]): PageMeta {
+  const what = `${brew.branchTitle} (iteration ${brew.number})`
+  return {
+    title: `${brew.userName} brewed ${brew.branchTitle} | ${SITE}`,
+    description: summarise(
+      [
+        `${brew.userName} brewed ${what}`,
+        brew.rating === null ? '' : `, rated ${brew.rating} of 5`,
+        `. ${brew.headline}.`,
+        brew.notes ? ` ${brew.notes}` : '',
+      ].join(''),
+    ),
+    path: `/brews/${brew.id}`,
+    image: brew.photoUrl,
+    type: 'article',
+    body: [
+      `<h1>${escapeHtml(`${brew.userName} brewed ${brew.branchTitle}`)}</h1>`,
+      `<p>${brewHtml(brew)}</p>`,
+      `<p>${escapeHtml(brew.headline)}</p>`,
+      brew.brewableId && brew.brewableLabel
+        ? `<p>${link(`/reblooms/${brew.brewableId}`, brew.brewableLabel)}</p>`
+        : '',
+      comments.length === 0
+        ? ''
+        : `<h2>Comments</h2><ul>${comments
+            .map(
+              (comment) =>
+                `<li>${escapeHtml(`${comment.userName}: ${comment.body}`)}</li>`,
+            )
+            .join('')}</ul>`,
+    ].join(''),
+  }
+}
+
+/** The feed: the latest brews. */
+export function feedPage(brews: Brew[]): PageMeta {
+  return {
+    title: `Feed — what xBloom owners are brewing | ${SITE}`,
+    description:
+      'The latest brews logged by xBloom owners: the recipe, the rating and tasting notes. Brew the same recipe or remix it.',
+    path: '/feed',
+    body:
+      '<h1>Feed</h1>' +
+      (brews.length === 0
+        ? '<p>Nobody has logged a brew yet.</p>'
+        : `<ul>${brews.map((brew) => `<li>${brewHtml(brew)}</li>`).join('')}</ul>`),
   }
 }
 

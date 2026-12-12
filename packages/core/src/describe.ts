@@ -1,6 +1,7 @@
 import { CUP_TYPE_LABELS, MACHINE_LABELS } from './catalog'
 import type { FieldChange, RecipeDiff } from './diff'
 import {
+  isTea,
   temperatureKind,
   totalPourVolumeMl,
   type Pour,
@@ -227,4 +228,19 @@ export function compareRecipes(
     field('Agitate', agitation)
   }
   return rows
+}
+
+/** A recipe's headline numbers in one line: "15 g, 1:16, grind 55, …". */
+export function recipeHeadline(recipe: Recipe): string {
+  const steps = recipe.pours.length
+  const step = isTea(recipe) ? 'steep' : 'pour'
+  return [
+    `${recipe.doseG} g`,
+    `1:${recipe.ratio}`,
+    recipe.grindSize === null ? null : `grind ${recipe.grindSize}`,
+    `${totalPourVolumeMl(recipe)} ml of water`,
+    `${steps} ${step}${steps === 1 ? '' : 's'}`,
+  ]
+    .filter(Boolean)
+    .join(', ')
 }

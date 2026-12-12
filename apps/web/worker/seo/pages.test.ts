@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { BranchDetail, Recipe } from '@rebloomify/core'
 import {
   branchPage,
+  brewPage,
   brewablePage,
+  feedPage,
   escapeHtml,
   notFoundPage,
   summarise,
@@ -179,5 +181,58 @@ describe('brewablePage and notFoundPage', () => {
       status: 404,
       noindex: true,
     })
+  })
+})
+
+describe('brewPage and feedPage', () => {
+  const brew = {
+    id: 'w1',
+    iterationId: 'i1',
+    branchId: 'b1',
+    branchTitle: 'Juicy & <bright>',
+    number: 2,
+    userId: 'u1',
+    userName: 'Ada <script>',
+    userPicture: null,
+    rating: 4,
+    notes: 'Peach & "cream"',
+    brewedAt: 0,
+    photoUrl: '/api/media/brews/w1/p.jpg',
+    headline: '15 g, 1:16, grind 55, 240 ml of water, 2 pours',
+    brewableId: 'c1',
+    brewableLabel: 'Roaster · Guji <b>',
+    likes: 0,
+    comments: 1,
+    liked: false,
+  }
+  const comment = {
+    id: 'm1',
+    brewId: 'w1',
+    userId: 'u2',
+    userName: 'Bo',
+    userPicture: null,
+    body: '<img onerror=x>',
+    createdAt: 0,
+  }
+
+  it('describes a brew with every piece of text escaped', () => {
+    const page = brewPage(brew, [comment])
+    expect(page.title).toBe('Ada <script> brewed Juicy & <bright> | ReBloomify')
+    expect(page.path).toBe('/brews/w1')
+    expect(page.image).toBe('/api/media/brews/w1/p.jpg')
+    expect(page.description).toContain('rated 4 of 5')
+    expect(page.body).toContain('Ada &lt;script&gt;')
+    expect(page.body).toContain('Peach &amp; &quot;cream&quot;')
+    expect(page.body).toContain('Roaster · Guji &lt;b&gt;')
+    expect(page.body).toContain('Bo: &lt;img onerror=x&gt;')
+    expect(page.body).not.toContain('<script>')
+    expect(page.body).not.toContain('<img')
+  })
+
+  it('lists the latest brews on the feed, or says there are none', () => {
+    expect(feedPage([brew]).body).toContain(
+      '<a href="/branches/b1">Juicy &amp; &lt;bright&gt; (iteration 2)</a>',
+    )
+    expect(feedPage([]).body).toContain('Nobody has logged a brew yet.')
   })
 })

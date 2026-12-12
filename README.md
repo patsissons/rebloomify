@@ -76,11 +76,24 @@ API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `PATCH /api/reblooms/:id`,
 
 ## Brews and profiles
 
-A brew records that someone brewed one exact iteration, with an optional rating (1 to 5) and tasting notes (`brews` table). **Brew** on a catalogue card logs one for that recipe, which stores the recipe if it was not stored yet; **Log a brew** on a recipe's page logs one for the selected iteration. Brews are public, like recipes: they show on the recipe's page, the coffee's page, the brewer's own page (where they can be removed) and the brewer's public profile. Iterations, recipes and coffees show their brew count and average rating.
+A brew records that someone brewed one exact iteration, with an optional rating (1 to 5), tasting notes and a photo of the cup (`brews` table). **Brew** on a catalogue card logs one for that recipe, which stores the recipe if it was not stored yet; **Log a brew** on a recipe's page logs one for the selected iteration. Brews are public, like recipes: they show on the recipe's page, the coffee's page, the brewer's own page (where they can be removed), the brewer's public profile and the feed. Iterations, recipes and coffees show their brew count and average rating.
 
-A public profile (`/users/:id`) shows a person's name, picture, recipes and recent brews. It never includes their email address.
+A public profile (`/users/:id`) shows a person's name, picture, recipes, recent brews, followers and brewing numbers. It never includes their email address.
 
 API: `POST /api/iterations/:id/brews`, `POST /api/catalog/:id/brews`, `DELETE /api/brews/:id`, `GET /api/me/brews`, `GET /api/branches/:id/brews`, `GET /api/users/:id`.
+
+## The feed
+
+Every brew is a post (`BrewPost` in `apps/web/src/brews/BrewList.tsx`): who brewed which iteration of which recipe, the recipe's numbers in one line (`recipeHeadline` in core), the coffee, the rating, notes and photo.
+
+- **Feed** (`/feed`) lists brews newest first, 20 at a time (`GET /api/feed?scope=everyone|following&before=<brew id>`). **Everyone** is public. **Following** (`/feed?show=following`) is the brews of the people you follow plus your own, and needs an account.
+- **Likes**: `PUT`/`DELETE /api/brews/:id/like`. One like per person per brew.
+- **Comments** live on the brew's own page (`/brews/:id`, `GET /api/brews/:id`): `POST /api/brews/:id/comments` (1 to 1,000 characters), `DELETE /api/comments/:id`. A comment can be removed by whoever wrote it or by the person whose brew it is on.
+- **Follows**: `PUT`/`DELETE /api/users/:id/follow`, from the **Follow** button on a profile. Nobody can follow themselves.
+- **Brew this** on a post logs your own brew of that exact iteration; **Remix this** opens that iteration in the remix editor.
+- **Brew photos** are processed and stored like recipe photos (see Recipe photos): `PUT /api/brews/:id/photo`, brewer only. Removing a brew removes its photo, likes and comments.
+- **Numbers.** A profile shows how many brews, recipes and coffees, the average rating given and the coffees brewed most (`getUserStats`). A coffee's page shows how many people brewed it and how the ratings are spread (`getBrewableStats`).
+- **Taking things down.** An operator can remove any brew or comment: `DELETE /api/admin/brews/:id` and `DELETE /api/admin/comments/:id` (same token as the other admin routes).
 
 ### Publishing to xBloom
 
@@ -192,8 +205,8 @@ REBLOOMIFY_MEDIA=off pnpm run deploy
 
 The site is a single-page app, so on its own every address would send the same HTML. For the public pages the Worker fills that HTML in before sending it (`apps/web/worker/seo`):
 
-- **Recipes** (`/branches/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
-- A recipe, coffee or person that does not exist answers 404 and is marked `noindex`.
+- **Recipes** (`/branches/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id`), **brews** (`/brews/:id`), the **feed** (`/feed`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
+- A recipe, coffee, brew or person that does not exist answers 404 and is marked `noindex`.
 - Personal pages and tools (`/me`, `/settings`, `/new`, `/remix/*`, `/compare`) are marked `noindex`.
 - `/sitemap.xml` lists every recipe, coffee and profile; `/robots.txt` points at it and keeps crawlers out of `/api/` (photos excepted).
 
