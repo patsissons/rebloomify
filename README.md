@@ -55,13 +55,24 @@ Which coffee a recipe belongs to is decided by `resolveBrewableId` in `apps/web/
 3. Otherwise a named coffee is matched on its name and roaster, and created if it is new. Matching ignores case, accents, punctuation and spacing (`brewableKey` in `packages/core/src/brewables.ts`). The same name from a different roaster is a different coffee.
 4. A recipe with no coffee name is left unattached. If it has an owner, they attach it by editing its details. If it came from xBloom it has no owner, so any signed-in user can attach it (`PUT /api/branches/:id/brewable`), but only while it has no coffee.
 
-A shared coffee learns from the recipes attached to it: blanks (roaster, location, origin, process, variety, roast) are filled in from them, and nothing already recorded is overwritten. There is no editing of a shared coffee yet.
+A shared coffee learns from the recipes attached to it: blanks (roaster, location, origin, process, variety, roast) are filled in from them, and nothing already recorded is overwritten.
+
+### Correcting and merging coffees
+
+A shared coffee belongs to everyone, so anyone signed in can correct it from its page:
+
+- **Edit details** changes its name, roaster, roaster location, growing region, process, variety and roast (`PATCH /api/reblooms/:id`). Changing the name or roaster to those of another coffee is refused (409 with that coffee's id), and the page offers to merge instead.
+- **Merge into another** is for one coffee listed twice (`POST /api/reblooms/:id/merge` with `intoId`). Every recipe moves to the other coffee, which takes any details it was missing, and the merged record is removed. A tea cannot be merged with a coffee.
+- **Old spellings and addresses keep working.** The name and roaster a coffee had before a correction, and those of a coffee merged away, are kept as aliases (`brewable_aliases`), so a recipe arriving under them attaches to the corrected coffee instead of recreating the old one. A merged coffee's page (`/reblooms/:id`) redirects to the coffee it was merged into (`brewable_redirects`).
+- **Every change is recorded** with who made it and what was there before (`brewable_changes`), and listed on the coffee's page under **Changes**. An operator can put one back, whether an edit or a merge: `POST /api/admin/brewable-changes/:id/revert` (same token as the other admin routes; 409 if the old name is in use again).
+
+Recipes keep their own copy of the coffee details (what their author typed), which these corrections do not change.
 
 Recipes stored before shared coffees existed are attached by `POST /api/admin/backfill-brewables` (safe to repeat).
 
 ReBlooms lists one thing at a time: the coffees and teas, or (with the **Recipes** switch, `/reblooms?show=recipes`) the stored recipes themselves. The search box searches whichever is showing. Recipe search (`searchBranches` in `apps/web/worker/branches/store.ts`) needs every word typed to appear in a recipe's title, its author's name, or its coffee's name or roaster. Coffee and roaster names match without accents or punctuation; titles and people's names match as written.
 
-API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `GET /api/recipes?q=`, `PUT /api/branches/:id/brewable`.
+API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `PATCH /api/reblooms/:id`, `POST /api/reblooms/:id/merge`, `GET /api/recipes?q=`, `PUT /api/branches/:id/brewable`.
 
 ## Brews and profiles
 

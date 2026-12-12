@@ -1,6 +1,11 @@
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { attachBrewableSchema, logBrewSchema } from '@rebloomify/core'
+import {
+  attachBrewableSchema,
+  editBrewableSchema,
+  logBrewSchema,
+  mergeBrewableSchema,
+} from '@rebloomify/core'
 import {
   getSessionUser,
   SESSION_COOKIE,
@@ -14,7 +19,11 @@ import {
 } from '../branches/store'
 import {
   attachBranchToBrewable,
+  editBrewable,
   getBrewable,
+  listBrewableChanges,
+  mergeBrewable,
+  redirectedBrewableId,
   searchBrewables,
 } from '../brewables/store'
 import { deleteBrew, getPublicUser, listBrews, logBrew } from './store'
@@ -115,14 +124,62 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     }),
   )
 
+  /**
+   * A coffee that was merged into another answers with the one it was
+   * merged into (whose id differs from the one asked for).
+   */
   routes.get('/reblooms/:id', async (c) => {
-    const brewable = await getBrewable(c.env.DB, c.req.param('id'))
+    const asked = c.req.param('id')
+    const id = (await redirectedBrewableId(c.env.DB, asked)) ?? asked
+    const brewable = await getBrewable(c.env.DB, id)
     if (!brewable) return c.json({ error: 'not-found' }, 404)
-    const [branches, brews] = await Promise.all([
+    const [branches, brews, changes] = await Promise.all([
       listBranchesForBrewable(c.env.DB, brewable.id),
       listBrews(c.env.DB, { brewableId: brewable.id }, 30),
+      listBrewableChanges(c.env.DB, brewable.id),
     ])
-    return c.json({ brewable, branches, brews })
+    return c.json({ brewable, branches, brews, changes })
+  })
+
+  /** Correct a shared coffee's details. Open to anyone signed in. */
+  routes.patch('/reblooms/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = editBrewableSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid details' }, 400)
+    const result = await editBrewable(
+      c.env.DB,
+      user.id,
+      c.req.param('id'),
+      body.data,
+    )
+    if (result.ok) return c.json({ ok: true })
+    return result.reason === 'duplicate'
+      ? c.json({ error: 'duplicate', brewableId: result.brewableId }, 409)
+      : c.json({ error: 'not-found' }, 404)
+  })
+
+  /** Merge a shared coffee into another one. Open to anyone signed in. */
+  routes.post('/reblooms/:id/merge', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = mergeBrewableSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid merge' }, 400)
+    const result = await mergeBrewable(
+      c.env.DB,
+      user.id,
+      c.req.param('id'),
+      body.data.intoId,
+    )
+    if (result.ok) return c.json({ brewableId: body.data.intoId })
+    return c.json(
+      { error: result.reason },
+      result.reason === 'not-found' ? 404 : 400,
+    )
   })
 
   /** Attach a recipe to a coffee by hand. */

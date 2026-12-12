@@ -55,9 +55,11 @@ export function BrewableSearch({
           </p>
         ) : (
           <ul aria-label="Coffees" className="flex flex-col gap-2">
-            {found.data.map((brewable) => (
-              <li key={brewable.id}>{renderResult(brewable)}</li>
-            ))}
+            {found.data.map((brewable) => {
+              // A picker may leave some out (returning nothing for them).
+              const result = renderResult(brewable)
+              return result ? <li key={brewable.id}>{result}</li> : null
+            })}
           </ul>
         ))}
       {children?.(text.trim())}

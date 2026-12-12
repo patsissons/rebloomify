@@ -3,6 +3,8 @@ import {
   type Coffee,
   type CoffeeDetails,
   type Brewable,
+  type BrewableChange,
+  type EditBrewable,
 } from '@rebloomify/core'
 import { ulid } from '../lib/id'
 
@@ -119,6 +121,19 @@ export async function findOrCreateBrewable(
 ): Promise<string> {
   const nameKey = brewableKey(facts.name)
   const roasterKey = brewableKey(facts.roaster)
+  // A spelling that was corrected, or belonged to a coffee since merged
+  // into another, leads to the record that replaced it.
+  const known = await db
+    .prepare(
+      `SELECT id FROM brewables WHERE name_key = ?1 AND roaster_key = ?2
+       UNION ALL
+       SELECT brewable_id FROM brewable_aliases
+       WHERE name_key = ?1 AND roaster_key = ?2
+       LIMIT 1`,
+    )
+    .bind(nameKey, roasterKey)
+    .first<{ id: string }>()
+  if (known) return known.id
   const now = Date.now()
   await db
     .prepare(
@@ -359,4 +374,408 @@ export async function backfillBrewables(
     attached += 1
   }
   return { checked: results.length, attached }
+}
+
+/** The brewable a merged-away id now points to, if it was merged. */
+export async function redirectedBrewableId(
+  db: D1Database,
+  id: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT to_id FROM brewable_redirects WHERE from_id = ?1')
+    .bind(id)
+    .first<{ to_id: string }>()
+  return row?.to_id ?? null
+}
+
+/** The whole stored record, as kept in the change log. */
+interface StoredBrewable {
+  id: string
+  name: string
+  name_key: string
+  roaster: string | null
+  roaster_key: string
+  roaster_region: string | null
+  origin: string | null
+  process: string | null
+  varietal: string | null
+  roast: number | null
+  kind: 'coffee' | 'tea'
+  created_by: string | null
+  created_at: number
+  updated_at: number
+}
+
+const storedBrewable = (db: D1Database, id: string) =>
+  db
+    .prepare('SELECT * FROM brewables WHERE id = ?1')
+    .bind(id)
+    .first<StoredBrewable>()
+
+const editable = (row: StoredBrewable): EditBrewable => ({
+  name: row.name,
+  roaster: row.roaster,
+  roasterRegion: row.roaster_region,
+  origin: row.origin,
+  process: row.process,
+  varietal: row.varietal,
+  roast: row.roast,
+})
+
+export type EditResult =
+  | { ok: true }
+  | { ok: false; reason: 'not-found' }
+  /** Another coffee already has that name and roaster. */
+  | { ok: false; reason: 'duplicate'; brewableId: string }
+
+/**
+ * Correct a shared coffee's details. Anyone signed in may; what it said
+ * before is kept in the change log. The old name and roaster stay known as
+ * an alias, so recipes that arrive under them still attach here.
+ */
+export async function editBrewable(
+  db: D1Database,
+  userId: string | null,
+  id: string,
+  input: EditBrewable,
+): Promise<EditResult> {
+  const row = await storedBrewable(db, id)
+  if (!row) return { ok: false, reason: 'not-found' }
+  const nameKey = brewableKey(input.name)
+  const roasterKey = brewableKey(input.roaster)
+  if (!nameKey) return { ok: false, reason: 'not-found' }
+  const renamed = nameKey !== row.name_key || roasterKey !== row.roaster_key
+  if (renamed) {
+    const other = await db
+      .prepare(
+        `SELECT id FROM brewables
+         WHERE name_key = ?1 AND roaster_key = ?2 AND id != ?3`,
+      )
+      .bind(nameKey, roasterKey, id)
+      .first<{ id: string }>()
+    if (other) return { ok: false, reason: 'duplicate', brewableId: other.id }
+  }
+  const before = editable(row)
+  const fields = (Object.keys(before) as (keyof EditBrewable)[]).filter(
+    (key) => (before[key] ?? null) !== (input[key] ?? null),
+  )
+  if (fields.length === 0) return { ok: true }
+  const now = Date.now()
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE brewables SET name = ?2, name_key = ?3, roaster = ?4,
+           roaster_key = ?5, roaster_region = ?6, origin = ?7, process = ?8,
+           varietal = ?9, roast = ?10, updated_at = ?11
+         WHERE id = ?1`,
+      )
+      .bind(
+        id,
+        input.name,
+        nameKey,
+        input.roaster,
+        roasterKey,
+        input.roasterRegion,
+        input.origin,
+        input.process,
+        input.varietal,
+        input.roast,
+        now,
+      ),
+    // The new spelling is this coffee's own now, whatever it pointed to.
+    db
+      .prepare(
+        'DELETE FROM brewable_aliases WHERE name_key = ?1 AND roaster_key = ?2',
+      )
+      .bind(nameKey, roasterKey),
+    ...(renamed
+      ? [
+          db
+            .prepare(
+              `INSERT OR REPLACE INTO brewable_aliases
+                 (name_key, roaster_key, brewable_id) VALUES (?1, ?2, ?3)`,
+            )
+            .bind(row.name_key, row.roaster_key, id),
+        ]
+      : []),
+    db
+      .prepare(
+        `INSERT INTO brewable_changes
+           (id, brewable_id, user_id, kind, before, fields, created_at)
+         VALUES (?1, ?2, ?3, 'edit', ?4, ?5, ?6)`,
+      )
+      .bind(
+        ulid(now),
+        id,
+        userId,
+        JSON.stringify(before),
+        JSON.stringify(fields),
+        now,
+      ),
+  ])
+  return { ok: true }
+}
+
+export type MergeResult =
+  { ok: true } | { ok: false; reason: 'not-found' | 'same' | 'kind-mismatch' }
+
+/**
+ * Merge one shared coffee into another: every recipe moves to `intoId`,
+ * which also takes any details it was missing, and the merged record is
+ * removed. Its page address and its spelling keep leading to `intoId`.
+ */
+export async function mergeBrewable(
+  db: D1Database,
+  userId: string | null,
+  fromId: string,
+  intoId: string,
+): Promise<MergeResult> {
+  if (fromId === intoId) return { ok: false, reason: 'same' }
+  const [from, into] = await Promise.all([
+    storedBrewable(db, fromId),
+    storedBrewable(db, intoId),
+  ])
+  if (!from || !into) return { ok: false, reason: 'not-found' }
+  if (from.kind !== into.kind) return { ok: false, reason: 'kind-mismatch' }
+  const { results: moved } = await db
+    .prepare('SELECT id FROM branches WHERE brewable_id = ?1')
+    .bind(fromId)
+    .all<{ id: string }>()
+  const now = Date.now()
+  await db.batch([
+    db
+      .prepare('UPDATE branches SET brewable_id = ?2 WHERE brewable_id = ?1')
+      .bind(fromId, intoId),
+    db
+      .prepare(
+        `UPDATE brewables SET
+           roaster_region = coalesce(roaster_region, ?2),
+           origin = coalesce(origin, ?3),
+           process = coalesce(process, ?4),
+           varietal = coalesce(varietal, ?5),
+           roast = coalesce(roast, ?6),
+           updated_at = ?7
+         WHERE id = ?1`,
+      )
+      .bind(
+        intoId,
+        from.roaster_region,
+        from.origin,
+        from.process,
+        from.varietal,
+        from.roast,
+        now,
+      ),
+    // Everything that led to the merged coffee now leads to the other one.
+    db
+      .prepare(
+        'UPDATE brewable_aliases SET brewable_id = ?2 WHERE brewable_id = ?1',
+      )
+      .bind(fromId, intoId),
+    db
+      .prepare('UPDATE brewable_redirects SET to_id = ?2 WHERE to_id = ?1')
+      .bind(fromId, intoId),
+    db
+      .prepare(
+        'UPDATE brewable_changes SET brewable_id = ?2 WHERE brewable_id = ?1',
+      )
+      .bind(fromId, intoId),
+    db.prepare('DELETE FROM brewables WHERE id = ?1').bind(fromId),
+    db
+      .prepare(
+        `INSERT OR REPLACE INTO brewable_aliases
+           (name_key, roaster_key, brewable_id) VALUES (?1, ?2, ?3)`,
+      )
+      .bind(from.name_key, from.roaster_key, intoId),
+    db
+      .prepare(
+        'INSERT OR REPLACE INTO brewable_redirects (from_id, to_id) VALUES (?1, ?2)',
+      )
+      .bind(fromId, intoId),
+    db
+      .prepare(
+        `INSERT INTO brewable_changes
+           (id, brewable_id, user_id, kind, before, fields, created_at)
+         VALUES (?1, ?2, ?3, 'merge', ?4, '[]', ?5)`,
+      )
+      .bind(
+        ulid(now),
+        intoId,
+        userId,
+        JSON.stringify({ row: from, branchIds: moved.map((row) => row.id) }),
+        now,
+      ),
+  ])
+  return { ok: true }
+}
+
+/** The latest corrections to a coffee, newest first. */
+export async function listBrewableChanges(
+  db: D1Database,
+  brewableId: string,
+  limit = 20,
+): Promise<BrewableChange[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT h.id, h.kind, h.user_id, h.fields, h.created_at,
+         coalesce(u.name, 'Someone') AS user_name,
+         CASE WHEN h.kind = 'merge'
+           THEN json_extract(h.before, '$.row.name') END AS merged_name
+       FROM brewable_changes h LEFT JOIN users u ON u.id = h.user_id
+       WHERE h.brewable_id = ?1 AND h.reverted_at IS NULL
+       ORDER BY h.id DESC LIMIT ${Math.min(limit, 100)}`,
+    )
+    .bind(brewableId)
+    .all<{
+      id: string
+      kind: 'edit' | 'merge'
+      user_id: string | null
+      fields: string
+      created_at: number
+      user_name: string
+      merged_name: string | null
+    }>()
+  return results.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    userId: row.user_id,
+    userName: row.user_name,
+    createdAt: row.created_at,
+    fields: JSON.parse(row.fields) as string[],
+    mergedName: row.merged_name,
+  }))
+}
+
+export type RevertResult =
+  | { ok: true; brewableId: string }
+  | { ok: false; reason: 'not-found' | 'already-reverted' | 'conflict' }
+
+/**
+ * Put one change back (operators only). An edit gets its earlier details
+ * again. A merge is undone: the merged record returns under its old id
+ * and takes back the recipes that moved with it and are still there.
+ */
+export async function revertBrewableChange(
+  db: D1Database,
+  changeId: string,
+): Promise<RevertResult> {
+  const change = await db
+    .prepare(
+      `SELECT brewable_id, kind, before, reverted_at FROM brewable_changes
+       WHERE id = ?1`,
+    )
+    .bind(changeId)
+    .first<{
+      brewable_id: string
+      kind: 'edit' | 'merge'
+      before: string
+      reverted_at: number | null
+    }>()
+  if (!change) return { ok: false, reason: 'not-found' }
+  if (change.reverted_at !== null) {
+    return { ok: false, reason: 'already-reverted' }
+  }
+  const now = Date.now()
+  const mark = db
+    .prepare('UPDATE brewable_changes SET reverted_at = ?2 WHERE id = ?1')
+    .bind(changeId, now)
+
+  if (change.kind === 'edit') {
+    const before = JSON.parse(change.before) as EditBrewable
+    const nameKey = brewableKey(before.name)
+    const roasterKey = brewableKey(before.roaster)
+    const taken = await db
+      .prepare(
+        `SELECT id FROM brewables
+         WHERE name_key = ?1 AND roaster_key = ?2 AND id != ?3`,
+      )
+      .bind(nameKey, roasterKey, change.brewable_id)
+      .first<{ id: string }>()
+    if (taken) return { ok: false, reason: 'conflict' }
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE brewables SET name = ?2, name_key = ?3, roaster = ?4,
+             roaster_key = ?5, roaster_region = ?6, origin = ?7,
+             process = ?8, varietal = ?9, roast = ?10, updated_at = ?11
+           WHERE id = ?1`,
+        )
+        .bind(
+          change.brewable_id,
+          before.name,
+          nameKey,
+          before.roaster,
+          roasterKey,
+          before.roasterRegion,
+          before.origin,
+          before.process,
+          before.varietal,
+          before.roast,
+          now,
+        ),
+      db
+        .prepare(
+          'DELETE FROM brewable_aliases WHERE name_key = ?1 AND roaster_key = ?2',
+        )
+        .bind(nameKey, roasterKey),
+      mark,
+    ])
+    return { ok: true, brewableId: change.brewable_id }
+  }
+
+  const { row, branchIds } = JSON.parse(change.before) as {
+    row: StoredBrewable
+    branchIds: string[]
+  }
+  const taken = await db
+    .prepare(
+      `SELECT id FROM brewables
+       WHERE id = ?1 OR (name_key = ?2 AND roaster_key = ?3)`,
+    )
+    .bind(row.id, row.name_key, row.roaster_key)
+    .first<{ id: string }>()
+  if (taken) return { ok: false, reason: 'conflict' }
+  await db.batch([
+    db
+      .prepare(
+        'DELETE FROM brewable_aliases WHERE name_key = ?1 AND roaster_key = ?2',
+      )
+      .bind(row.name_key, row.roaster_key),
+    db
+      .prepare('DELETE FROM brewable_redirects WHERE from_id = ?1')
+      .bind(row.id),
+    db
+      .prepare(
+        `INSERT INTO brewables (id, name, name_key, roaster, roaster_key,
+           roaster_region, origin, process, varietal, roast, kind,
+           created_by, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+      )
+      .bind(
+        row.id,
+        row.name,
+        row.name_key,
+        row.roaster,
+        row.roaster_key,
+        row.roaster_region,
+        row.origin,
+        row.process,
+        row.varietal,
+        row.roast,
+        row.kind,
+        row.created_by,
+        row.created_at,
+        now,
+      ),
+    // Only recipes still where the merge put them go back.
+    ...branchIds.map((branchId) =>
+      db
+        .prepare(
+          'UPDATE branches SET brewable_id = ?2 WHERE id = ?1 AND brewable_id = ?3',
+        )
+        .bind(branchId, row.id, change.brewable_id),
+    ),
+    mark,
+  ])
+  return { ok: true, brewableId: row.id }
 }

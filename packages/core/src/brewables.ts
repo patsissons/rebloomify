@@ -66,3 +66,70 @@ export const attachBrewableSchema = z.union([
   z.object({ name: short, roaster: short.nullable().default(null) }),
 ])
 export type AttachBrewable = z.infer<typeof attachBrewableSchema>
+
+const detail = z
+  .string()
+  .trim()
+  .max(120)
+  .nullable()
+  .transform((value) => value || null)
+
+/**
+ * Body of `PATCH /api/reblooms/:id`: the corrected details of a shared
+ * coffee or tea. Every field is sent; a blank one is cleared.
+ */
+export const editBrewableSchema = z.object({
+  name: short,
+  roaster: detail,
+  roasterRegion: detail,
+  origin: detail,
+  process: detail,
+  varietal: detail,
+  /** 1 (light) to 5 (dark). */
+  roast: z.number().int().min(1).max(5).nullable(),
+})
+export type EditBrewable = z.infer<typeof editBrewableSchema>
+
+/** Body of `POST /api/reblooms/:id/merge`: the coffee to merge into. */
+export const mergeBrewableSchema = z.object({ intoId: z.string().min(1) })
+
+/** The details of a shared coffee that people can correct, with their names on screen. */
+export const BREWABLE_FIELD_LABELS: Record<keyof EditBrewable, string> = {
+  name: 'name',
+  roaster: 'roaster',
+  roasterRegion: 'roaster location',
+  origin: 'growing region',
+  process: 'process',
+  varietal: 'variety',
+  roast: 'roast',
+}
+
+/** One correction to a shared coffee: who changed what, or merged what in. */
+export const brewableChangeSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['edit', 'merge']),
+  userId: z.string().nullable(),
+  userName: z.string(),
+  createdAt: z.number(),
+  /** For an edit: which details changed (keys of `EditBrewable`). */
+  fields: z.array(z.string()).default([]),
+  /** For a merge: the name of the coffee that was merged into this one. */
+  mergedName: z.string().nullable().default(null),
+})
+export type BrewableChange = z.infer<typeof brewableChangeSchema>
+
+/** "Alex changed the roaster and growing region" / "Alex merged X into this". */
+export function describeBrewableChange(change: BrewableChange): string {
+  if (change.kind === 'merge') {
+    return `${change.userName} merged “${change.mergedName ?? 'another entry'}” into this`
+  }
+  const labels = change.fields.map(
+    (field) => BREWABLE_FIELD_LABELS[field as keyof EditBrewable] ?? field,
+  )
+  if (labels.length === 0) return `${change.userName} edited the details`
+  const list =
+    labels.length === 1
+      ? labels[0]
+      : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+  return `${change.userName} changed the ${list}`
+}

@@ -1,6 +1,10 @@
 import { getBranchDetail, searchBranches } from '../branches/store'
 import { listBranchesForBrewable, listBranchesForUser } from '../branches/store'
-import { getBrewable, searchBrewables } from '../brewables/store'
+import {
+  getBrewable,
+  redirectedBrewableId,
+  searchBrewables,
+} from '../brewables/store'
 import { getPublicUser } from '../brews/store'
 import {
   branchPage,
@@ -43,7 +47,13 @@ export async function pageFor(
   }
   if (kind === 'reblooms') {
     const brewable = await getBrewable(db, id)
-    if (!brewable) return notFoundPage(pathname, 'coffee')
+    if (!brewable) {
+      // A coffee merged into another has moved to that one's address.
+      const moved = await redirectedBrewableId(db, id)
+      return moved
+        ? { ...privatePage(pathname), redirect: `/reblooms/${moved}` }
+        : notFoundPage(pathname, 'coffee')
+    }
     return brewablePage(brewable, await listBranchesForBrewable(db, id))
   }
   const user = await getPublicUser(db, id)

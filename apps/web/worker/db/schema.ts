@@ -168,6 +168,73 @@ export const brewables = sqliteTable(
 )
 
 /**
+ * Other spellings of a brewable: its name and roaster before a correction,
+ * and those of any brewable merged into it. A recipe that arrives under an
+ * old spelling attaches to the corrected record instead of recreating the
+ * one that was fixed.
+ */
+export const brewableAliases = sqliteTable(
+  'brewable_aliases',
+  {
+    nameKey: text('name_key').notNull(),
+    roasterKey: text('roaster_key').notNull().default(''),
+    brewableId: text('brewable_id')
+      .notNull()
+      .references(() => brewables.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.nameKey, table.roasterKey] }),
+    index('brewable_aliases_brewable').on(table.brewableId),
+  ],
+)
+
+/** Where the page of a brewable that was merged away now lives. */
+export const brewableRedirects = sqliteTable(
+  'brewable_redirects',
+  {
+    fromId: text('from_id').primaryKey(),
+    toId: text('to_id')
+      .notNull()
+      .references(() => brewables.id, { onDelete: 'cascade' }),
+  },
+  (table) => [index('brewable_redirects_to').on(table.toId)],
+)
+
+/**
+ * Every correction to a brewable: who did it and what it was before, so a
+ * mistaken or malicious change can be seen and put back.
+ *
+ * `before` is the details before an edit (JSON). For a merge it is
+ * `{ row, branchIds }`: the whole record that was merged away and the
+ * recipes that moved with it.
+ */
+export const brewableChanges = sqliteTable(
+  'brewable_changes',
+  {
+    id: text('id').primaryKey(),
+    brewableId: text('brewable_id')
+      .notNull()
+      .references(() => brewables.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    kind: text('kind', { enum: ['edit', 'merge'] }).notNull(),
+    before: text('before', { mode: 'json' }).notNull(),
+    /** Names of the details an edit changed (JSON array). */
+    fields: text('fields', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    /** Set once an operator has put the change back. */
+    revertedAt: integer('reverted_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('brewable_changes_brewable').on(table.brewableId, table.id),
+  ],
+)
+
+/**
  * A line of recipe iterations for one coffee.
  *
  * - Upstream branch (`ownerId` null): a recipe exactly as published at its

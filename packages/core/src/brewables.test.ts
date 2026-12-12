@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createBranchSchema, STARTER_RECIPE } from './branches'
 import { formatRating, logBrewSchema } from './brews'
-import { attachBrewableSchema, brewableKey, brewableLabel } from './brewables'
+import {
+  attachBrewableSchema,
+  brewableKey,
+  brewableLabel,
+  describeBrewableChange,
+  editBrewableSchema,
+} from './brewables'
 
 describe('brewableKey', () => {
   it('treats spellings that differ only in case, accents and punctuation as the same', () => {
@@ -82,5 +88,68 @@ describe('createBranchSchema', () => {
         fromShareUrl: 'https://share-h5.xbloom.com/?id=abc',
       }).success,
     ).toBe(false)
+  })
+})
+
+describe('editBrewableSchema', () => {
+  it('trims text, clears blanks and needs a name', () => {
+    const details = {
+      name: ' Guji Natural ',
+      roaster: '  ',
+      roasterRegion: null,
+      origin: 'Guji, Ethiopia',
+      process: null,
+      varietal: null,
+      roast: 2,
+    }
+    expect(editBrewableSchema.parse(details)).toMatchObject({
+      name: 'Guji Natural',
+      roaster: null,
+      origin: 'Guji, Ethiopia',
+      roast: 2,
+    })
+    expect(
+      editBrewableSchema.safeParse({ ...details, name: ' ' }).success,
+    ).toBe(false)
+    expect(editBrewableSchema.safeParse({ ...details, roast: 6 }).success).toBe(
+      false,
+    )
+  })
+})
+
+describe('describeBrewableChange', () => {
+  const change = {
+    id: '1',
+    userId: 'u',
+    userName: 'Alex',
+    createdAt: 0,
+    mergedName: null,
+  }
+
+  it('names what an edit changed', () => {
+    expect(
+      describeBrewableChange({ ...change, kind: 'edit', fields: ['roaster'] }),
+    ).toBe('Alex changed the roaster')
+    expect(
+      describeBrewableChange({
+        ...change,
+        kind: 'edit',
+        fields: ['name', 'roasterRegion', 'origin'],
+      }),
+    ).toBe('Alex changed the name, roaster location and growing region')
+    expect(
+      describeBrewableChange({ ...change, kind: 'edit', fields: [] }),
+    ).toBe('Alex edited the details')
+  })
+
+  it('names what was merged in', () => {
+    expect(
+      describeBrewableChange({
+        ...change,
+        kind: 'merge',
+        fields: [],
+        mergedName: 'Kenya AA',
+      }),
+    ).toBe('Alex merged “Kenya AA” into this')
   })
 })

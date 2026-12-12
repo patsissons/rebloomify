@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { branchSummarySchema } from './branches'
-import { brewableSchema } from './brewables'
+import { brewableChangeSchema, brewableSchema } from './brewables'
 
 /** Body of the "log a brew" requests: how it went. Both parts optional. */
 export const logBrewSchema = z.object({
@@ -45,6 +45,8 @@ export const brewableDetailSchema = z.object({
   brewable: brewableSchema,
   branches: z.array(branchSummarySchema),
   brews: z.array(brewSchema),
+  /** The latest corrections made to it, newest first. */
+  changes: z.array(brewableChangeSchema).default([]),
 })
 export type BrewableDetail = z.infer<typeof brewableDetailSchema>
 

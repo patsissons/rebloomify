@@ -8,7 +8,7 @@ import { createSession, upsertUser } from './auth/sessions'
 import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
 import { brewRoutes } from './brews/routes'
-import { backfillBrewables } from './brewables/store'
+import { backfillBrewables, revertBrewableChange } from './brewables/store'
 import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
 import { hubRoutes } from './hub/routes'
 import { mediaRoutes } from './media/routes'
@@ -96,6 +96,16 @@ app.post('/admin/backfill-brewables', async (c) =>
   c.json(await backfillBrewables(c.env.DB)),
 )
 
+// Put back one correction to a shared coffee (an edit or a merge).
+app.post('/admin/brewable-changes/:id/revert', async (c) => {
+  const result = await revertBrewableChange(c.env.DB, c.req.param('id'))
+  if (result.ok) return c.json(result)
+  return c.json(
+    { error: result.reason },
+    result.reason === 'not-found' ? 404 : 409,
+  )
+})
+
 if (import.meta.env.DEV) {
   // Local development and e2e only: load hub-shaped items without calling
   // xBloom. Goes through the same mapper and upsert as the real sync.
@@ -177,6 +187,12 @@ export default {
     // and content, for search engines and link previews (see worker/seo).
     const page = await pageFor(env.DB, pathname).catch(() => null)
     if (!page) return env.ASSETS.fetch(request)
+    if (page.redirect) {
+      return Response.redirect(
+        new URL(page.redirect, request.url).toString(),
+        301,
+      )
+    }
     // Ask for the app's HTML afresh: a "not modified" answer has no body
     // to put the page into.
     const headers = new Headers(request.headers)

@@ -1,0 +1,236 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it } from 'vitest'
+import { STARTER_RECIPE, type EditBrewable } from '@rebloomify/core'
+import { createBranch, getBranchSummary } from '../branches/store'
+import { testDatabase, testUser } from '../testing/d1'
+import {
+  editBrewable,
+  findOrCreateBrewable,
+  getBrewable,
+  listBrewableChanges,
+  mergeBrewable,
+  redirectedBrewableId,
+  revertBrewableChange,
+} from './store'
+
+let db: D1Database
+let userId: string
+
+beforeEach(async () => {
+  db = await testDatabase()
+  userId = await testUser(db, 'Alex')
+})
+
+const details = (changes: Partial<EditBrewable>): EditBrewable => ({
+  name: 'Guji Natural',
+  roaster: null,
+  roasterRegion: null,
+  origin: null,
+  process: null,
+  varietal: null,
+  roast: null,
+  ...changes,
+})
+
+async function recipeFor(name: string, roaster: string | null = null) {
+  const made = await createBranch(
+    db,
+    { id: userId, name: 'Alex', picture: null, provider: 'dev' },
+    {
+      title: `Recipe for ${name}`,
+      recipe: STARTER_RECIPE,
+      message: '',
+      description: '',
+      coffee: {
+        name,
+        roaster,
+        roasterRegion: null,
+        origin: null,
+        process: null,
+        varietal: null,
+      },
+    },
+  )
+  const branch = await getBranchSummary(db, made!.branchId)
+  return { branchId: made!.branchId, brewableId: branch!.brewableId! }
+}
+
+describe('editBrewable', () => {
+  it('changes the details and records who changed what', async () => {
+    const id = await findOrCreateBrewable(db, { name: 'Guij Natural' }, userId)
+    const result = await editBrewable(
+      db,
+      userId,
+      id,
+      details({ origin: 'Guji, Ethiopia', roast: 2 }),
+    )
+    expect(result).toEqual({ ok: true })
+    expect(await getBrewable(db, id)).toMatchObject({
+      name: 'Guji Natural',
+      origin: 'Guji, Ethiopia',
+      roast: 2,
+    })
+    const changes = await listBrewableChanges(db, id)
+    expect(changes).toHaveLength(1)
+    expect(changes[0]).toMatchObject({
+      kind: 'edit',
+      userName: 'Alex',
+      fields: ['name', 'origin', 'roast'],
+    })
+  })
+
+  it('keeps the old spelling leading to the corrected coffee', async () => {
+    const id = await findOrCreateBrewable(db, { name: 'Guij Natural' }, userId)
+    await editBrewable(db, userId, id, details({}))
+    expect(await findOrCreateBrewable(db, { name: 'guij natural' }, null)).toBe(
+      id,
+    )
+    expect(await findOrCreateBrewable(db, { name: 'Guji Natural' }, null)).toBe(
+      id,
+    )
+  })
+
+  it('records nothing when nothing changed', async () => {
+    const id = await findOrCreateBrewable(db, { name: 'Guji Natural' }, userId)
+    expect(await editBrewable(db, userId, id, details({}))).toEqual({
+      ok: true,
+    })
+    expect(await listBrewableChanges(db, id)).toEqual([])
+  })
+
+  it('refuses a name and roaster another coffee already has', async () => {
+    const first = await findOrCreateBrewable(db, { name: 'Guji Natural' }, null)
+    const second = await findOrCreateBrewable(db, { name: 'Guji Nat' }, null)
+    expect(await editBrewable(db, userId, second, details({}))).toEqual({
+      ok: false,
+      reason: 'duplicate',
+      brewableId: first,
+    })
+    expect(await editBrewable(db, userId, 'nope', details({}))).toEqual({
+      ok: false,
+      reason: 'not-found',
+    })
+  })
+})
+
+describe('mergeBrewable', () => {
+  it('moves the recipes, fills in blanks and leaves a forwarding address', async () => {
+    const kept = await recipeFor('Guji Natural', 'Bright Side')
+    const merged = await recipeFor('Guji Natural Lot 4')
+    await editBrewable(
+      db,
+      userId,
+      merged.brewableId,
+      details({ name: 'Guji Natural Lot 4', origin: 'Ethiopia' }),
+    )
+
+    expect(
+      await mergeBrewable(db, userId, merged.brewableId, kept.brewableId),
+    ).toEqual({ ok: true })
+
+    expect(await getBrewable(db, merged.brewableId)).toBeNull()
+    expect(await redirectedBrewableId(db, merged.brewableId)).toBe(
+      kept.brewableId,
+    )
+    expect(await getBrewable(db, kept.brewableId)).toMatchObject({
+      name: 'Guji Natural',
+      roaster: 'Bright Side',
+      origin: 'Ethiopia',
+      recipes: 2,
+    })
+    expect((await getBranchSummary(db, merged.branchId))!.brewableId).toBe(
+      kept.brewableId,
+    )
+    // The merged coffee's name now leads to the one it was merged into.
+    expect(
+      await findOrCreateBrewable(db, { name: 'guji natural lot 4' }, null),
+    ).toBe(kept.brewableId)
+    // Its history comes along, joined by the merge itself.
+    const changes = await listBrewableChanges(db, kept.brewableId)
+    expect(changes.map((change) => change.kind).sort()).toEqual([
+      'edit',
+      'merge',
+    ])
+    expect(changes.find((change) => change.kind === 'merge')!.mergedName).toBe(
+      'Guji Natural Lot 4',
+    )
+  })
+
+  it('follows a chain of merges to the last coffee', async () => {
+    const a = await findOrCreateBrewable(db, { name: 'A' }, null)
+    const b = await findOrCreateBrewable(db, { name: 'B' }, null)
+    const c = await findOrCreateBrewable(db, { name: 'C' }, null)
+    await mergeBrewable(db, userId, a, b)
+    await mergeBrewable(db, userId, b, c)
+    expect(await redirectedBrewableId(db, a)).toBe(c)
+    expect(await redirectedBrewableId(db, b)).toBe(c)
+    expect(await findOrCreateBrewable(db, { name: 'a' }, null)).toBe(c)
+  })
+
+  it('refuses merging a coffee into itself, a tea, or nothing', async () => {
+    const coffee = await findOrCreateBrewable(db, { name: 'Coffee' }, null)
+    const tea = await findOrCreateBrewable(
+      db,
+      { name: 'Tea', kind: 'tea' },
+      null,
+    )
+    expect(await mergeBrewable(db, userId, coffee, coffee)).toEqual({
+      ok: false,
+      reason: 'same',
+    })
+    expect(await mergeBrewable(db, userId, coffee, tea)).toEqual({
+      ok: false,
+      reason: 'kind-mismatch',
+    })
+    expect(await mergeBrewable(db, userId, coffee, 'nope')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    })
+  })
+})
+
+describe('revertBrewableChange', () => {
+  it('puts an edit back', async () => {
+    const id = await findOrCreateBrewable(db, { name: 'Guji Natural' }, userId)
+    await editBrewable(db, userId, id, details({ name: 'Vandalised' }))
+    const [change] = await listBrewableChanges(db, id)
+    expect(await revertBrewableChange(db, change!.id)).toEqual({
+      ok: true,
+      brewableId: id,
+    })
+    expect((await getBrewable(db, id))!.name).toBe('Guji Natural')
+    expect(await listBrewableChanges(db, id)).toEqual([])
+    expect(await revertBrewableChange(db, change!.id)).toEqual({
+      ok: false,
+      reason: 'already-reverted',
+    })
+  })
+
+  it('undoes a merge: the coffee returns with its recipes', async () => {
+    const kept = await recipeFor('Guji Natural')
+    const merged = await recipeFor('Kenya AA')
+    await mergeBrewable(db, userId, merged.brewableId, kept.brewableId)
+    const [change] = await listBrewableChanges(db, kept.brewableId)
+
+    expect(await revertBrewableChange(db, change!.id)).toEqual({
+      ok: true,
+      brewableId: merged.brewableId,
+    })
+    expect(await getBrewable(db, merged.brewableId)).toMatchObject({
+      name: 'Kenya AA',
+      recipes: 1,
+    })
+    expect((await getBrewable(db, kept.brewableId))!.recipes).toBe(1)
+    expect(await redirectedBrewableId(db, merged.brewableId)).toBeNull()
+    expect(await findOrCreateBrewable(db, { name: 'Kenya AA' }, null)).toBe(
+      merged.brewableId,
+    )
+  })
+
+  it('reports a change that does not exist', async () => {
+    expect(await revertBrewableChange(db, 'nope')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    })
+  })
+})

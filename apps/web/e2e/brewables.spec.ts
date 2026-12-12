@@ -764,3 +764,135 @@ test('pick two recipes to compare from their cards on the home page', async ({
   await bar.getByRole('button', { name: 'Cancel' }).click()
   await expect(bar).toHaveCount(0)
 })
+
+test('anyone signed in can correct a shared coffee, and the change is recorded', async ({
+  page,
+  browser,
+}) => {
+  const number = unique()
+  await page.request.post(`/api/dev/login?as=editor${number}`)
+  const made = await createRecipe(page.request, `Typo ${number}`, {
+    name: `Guij Natrual ${number}`,
+  })
+
+  // Signed out: the details can be read but not changed.
+  const visitor = await browser.newPage()
+  await visitor.goto(`/reblooms/${made.brewableId}`)
+  await expect(
+    visitor.getByRole('heading', { name: `Guij Natrual ${number}` }),
+  ).toBeVisible()
+  await expect(
+    visitor.getByRole('button', { name: 'Edit details' }),
+  ).toHaveCount(0)
+  expect(
+    (
+      await visitor.request.patch(`/api/reblooms/${made.brewableId}`, {
+        data: {},
+      })
+    ).status(),
+  ).toBe(401)
+  await visitor.close()
+
+  await page.goto(`/reblooms/${made.brewableId}`)
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit this coffee' })
+  await dialog.getByLabel('Coffee').fill(`Guji Natural ${number}`)
+  await dialog.getByLabel('Roaster', { exact: true }).fill('Bright Side')
+  await dialog.getByLabel('Growing region').fill('Guji, Ethiopia')
+  await dialog
+    .getByLabel('Roast', { exact: true })
+    .selectOption({ label: 'Light' })
+  await dialog.getByRole('button', { name: 'Save details' }).click()
+
+  await expect(
+    page.getByRole('heading', { name: `Guji Natural ${number}` }),
+  ).toBeVisible()
+  await expect(page.getByText('Roasted by Bright Side')).toBeVisible()
+  await expect(page.getByText('Guji, Ethiopia · Light roast')).toBeVisible()
+  await expect(page.getByTestId('brewable-change')).toContainText(
+    `Test editor${number} changed the name, roaster, growing region and roast`,
+  )
+
+  // A recipe that arrives under the old spelling joins the corrected coffee.
+  const again = await createRecipe(page.request, `Typo again ${number}`, {
+    name: `guij natrual ${number}`,
+  })
+  expect(again.brewableId).toBe(made.brewableId)
+})
+
+test('merge a coffee that is listed twice; its recipes and its address move', async ({
+  page,
+}) => {
+  const number = unique()
+  await page.request.post(`/api/dev/login?as=merger${number}`)
+  const kept = await createRecipe(page.request, `Kept ${number}`, {
+    name: `Kiambu AA ${number}`,
+    roaster: 'Merge Roasters',
+  })
+  const extra = await createRecipe(page.request, `Extra ${number}`, {
+    name: `Kiambu AA lot ${number}`,
+  })
+  expect(extra.brewableId).not.toBe(kept.brewableId)
+
+  await page.goto(`/reblooms/${extra.brewableId}`)
+  await page.getByRole('button', { name: 'Merge into another' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Merge into another coffee' })
+  await dialog
+    .getByLabel('Find the coffee to merge into')
+    .fill(`Kiambu AA ${number}`)
+  // The coffee being merged is not offered as its own target.
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  await dialog.getByRole('button', { name: /Merge Roasters/ }).click()
+  await expect(dialog.getByTestId('merge-confirm')).toContainText(
+    `Merge Kiambu AA lot ${number} into Merge Roasters · Kiambu AA ${number}? Its 1 recipe moves there.`,
+  )
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/reblooms/${kept.brewableId}$`))
+  await expect(page.getByTestId('brewable-stats')).toContainText('2 recipes')
+  await expect(page.getByTestId('brewable-change')).toContainText(
+    `Test merger${number} merged “Kiambu AA lot ${number}” into this`,
+  )
+
+  // The old address leads to the merged coffee, in the app and for crawlers.
+  await page.goto(`/reblooms/${extra.brewableId}`)
+  await expect(page).toHaveURL(new RegExp(`/reblooms/${kept.brewableId}$`))
+  const moved = await page.request.get(`/reblooms/${extra.brewableId}`, {
+    maxRedirects: 0,
+  })
+  expect(moved.status()).toBe(301)
+  expect(moved.headers().location).toContain(`/reblooms/${kept.brewableId}`)
+
+  // Renaming a coffee to one that exists offers the merge instead.
+  const third = await createRecipe(page.request, `Third ${number}`, {
+    name: `Kiambu AB ${number}`,
+    roaster: 'Merge Roasters',
+  })
+  await page.goto(`/reblooms/${third.brewableId}`)
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit this coffee' })
+  await edit.getByLabel('Coffee').fill(`Kiambu AA ${number}`)
+  await edit.getByRole('button', { name: 'Save details' }).click()
+  await expect(edit.getByRole('alert')).toContainText(
+    'already has this name and roaster',
+  )
+  await edit.getByRole('button', { name: 'Merge into it' }).click()
+  await expect(page).toHaveURL(new RegExp(`/reblooms/${kept.brewableId}$`))
+  await expect(page.getByTestId('brewable-stats')).toContainText('3 recipes')
+
+  // Merging into itself or into nothing is refused.
+  expect(
+    (
+      await page.request.post(`/api/reblooms/${kept.brewableId}/merge`, {
+        data: { intoId: kept.brewableId },
+      })
+    ).status(),
+  ).toBe(400)
+  expect(
+    (
+      await page.request.post(`/api/reblooms/${kept.brewableId}/merge`, {
+        data: { intoId: 'nope' },
+      })
+    ).status(),
+  ).toBe(404)
+})

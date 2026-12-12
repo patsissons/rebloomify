@@ -1,25 +1,46 @@
+import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { Link, useParams } from 'react-router'
-import { formatRating, ROAST_LABELS } from '@rebloomify/core'
+import { Link, useNavigate, useParams } from 'react-router'
+import {
+  describeBrewableChange,
+  formatRating,
+  ROAST_LABELS,
+} from '@rebloomify/core'
 import { BranchList } from '@/branches/BranchList'
 import { BrewList } from '@/brews/BrewList'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { fetchBrewable } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
+import { useSession } from '@/session/SessionContext'
 import { brewableFacts } from './BrewableSearch'
+import { EditBrewable } from './EditBrewable'
+import { MergeBrewable } from './MergeBrewable'
 
 /** One coffee: what it is, every recipe made for it, and recent brews. */
 export function BrewablePage() {
   const { brewableId = '' } = useParams()
-  const loaded = useLoad(`brewable:${brewableId}`, (signal) =>
-    fetchBrewable(brewableId, signal),
+  const { user } = useSession()
+  const navigate = useNavigate()
+  const [version, setVersion] = useState(0)
+  const loaded = useLoad(
+    `brewable:${brewableId}`,
+    (signal) => fetchBrewable(brewableId, signal),
+    version,
   )
+  // A coffee that was merged into another answers with that one: move to
+  // its address so the page and its links agree.
+  const actualId = loaded.status === 'ready' ? loaded.data.brewable.id : null
+  useEffect(() => {
+    if (actualId && actualId !== brewableId) {
+      navigate(`/reblooms/${actualId}`, { replace: true })
+    }
+  }, [actualId, brewableId, navigate])
   if (loaded.status === 'loading') return <p>Loading…</p>
   if (loaded.status === 'error') {
     return <p role="alert">That coffee could not be found.</p>
   }
-  const { brewable, branches, brews } = loaded.data
+  const { brewable, branches, brews, changes } = loaded.data
   const facts = [
     brewableFacts(brewable),
     brewable.roast !== null && ROAST_LABELS[brewable.roast]
@@ -58,12 +79,27 @@ export function BrewablePage() {
           {brewable.rating !== null &&
             ` · rated ${formatRating(brewable.rating)} of 5`}
         </p>
-        <Button asChild size="sm" className="self-start">
-          <Link to={`/new?brewable=${brewable.id}`}>
-            <Plus aria-hidden="true" /> New recipe for this{' '}
-            {brewable.kind === 'tea' ? 'tea' : 'coffee'}
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm">
+            <Link to={`/new?brewable=${brewable.id}`}>
+              <Plus aria-hidden="true" /> New recipe for this{' '}
+              {brewable.kind === 'tea' ? 'tea' : 'coffee'}
+            </Link>
+          </Button>
+          {user && (
+            <>
+              <EditBrewable
+                brewable={brewable}
+                onChanged={() => setVersion((current) => current + 1)}
+                onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
+              />
+              <MergeBrewable
+                brewable={brewable}
+                onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
+              />
+            </>
+          )}
+        </div>
       </header>
       <section aria-label="Recipes" className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold tracking-tight">Recipes</h3>
@@ -73,6 +109,23 @@ export function BrewablePage() {
         <h3 className="text-lg font-semibold tracking-tight">Recent brews</h3>
         <BrewList brews={brews} empty="Nobody has logged a brew yet." />
       </section>
+      {changes.length > 0 && (
+        <section aria-label="Changes" className="flex flex-col gap-2">
+          <h3 className="text-lg font-semibold tracking-tight">Changes</h3>
+          <ul className="text-muted-foreground flex flex-col gap-1 text-sm">
+            {changes.map((change) => (
+              <li key={change.id} data-testid="brewable-change">
+                {describeBrewableChange(change)} ·{' '}
+                {new Date(change.createdAt).toLocaleDateString(undefined, {
+                  year: 'numeric',
+                  month: 'short',
+                  day: 'numeric',
+                })}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }

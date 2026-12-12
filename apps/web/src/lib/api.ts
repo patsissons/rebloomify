@@ -23,6 +23,7 @@ import {
   tagSearchSchema,
   type AiConnection,
   type AttachBrewable,
+  type EditBrewable,
   type Brew,
   type BrewableDetail,
   type LogBrew,
@@ -569,4 +570,36 @@ export async function attachBrewable(
     `/api/branches/${encodeURIComponent(branchId)}/brewable`,
     target,
   )
+}
+
+export type EditBrewableOutcome =
+  | { ok: true }
+  /** Another coffee already has that name and roaster. */
+  | { ok: false; reason: 'duplicate'; brewableId: string }
+  | { ok: false; reason: 'failed' }
+
+/** Correct a shared coffee's details. */
+export async function editBrewable(
+  id: string,
+  details: EditBrewable,
+): Promise<EditBrewableOutcome> {
+  const response = await fetch(`/api/reblooms/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(details),
+  })
+  if (response.ok) return { ok: true }
+  const body = z
+    .object({ error: z.literal('duplicate'), brewableId: z.string() })
+    .safeParse(await response.json().catch(() => null))
+  return body.success
+    ? { ok: false, reason: 'duplicate', brewableId: body.data.brewableId }
+    : { ok: false, reason: 'failed' }
+}
+
+/** Merge one shared coffee into another; every recipe moves to `intoId`. */
+export async function mergeBrewable(id: string, intoId: string): Promise<void> {
+  await send('POST', `/api/reblooms/${encodeURIComponent(id)}/merge`, {
+    intoId,
+  })
 }

@@ -396,11 +396,14 @@ test('a community recipe that names an official recipe becomes its fork', async 
   ).json()
   expect(again.existing.branchId).toBe(branch.id)
 
-  await page.goto(`/branches/${branch.forkedFrom.branchId}`)
-  await expect(page.getByText('As published on xBloom').first()).toBeVisible()
+  // Its page says where it came from. (The official recipe's own list of
+  // remixes is capped, and the local database keeps every earlier run's.)
+  await page.goto(`/branches/${branch.id}`)
   await expect(
-    page.getByRole('link', { name: 'Home dial-in: Kenya AA' }),
+    page.getByRole('heading', { name: 'Home dial-in: Kenya AA' }),
   ).toBeVisible()
+  await expect(page.getByText('As published on xBloom').first()).toBeVisible()
+  await expect(page.getByText(`Forked from ${GUJI}`)).toBeVisible()
 })
 
 test('recipes that cannot be loaded say why', async ({ page }) => {

@@ -35,6 +35,8 @@ export interface PageMeta {
   status?: 200 | 404
   /** Ask search engines to leave the page out. */
   noindex?: boolean
+  /** Send the browser to this path instead (the page has moved for good). */
+  redirect?: string
 }
 
 const SITE = 'ReBloomify'
