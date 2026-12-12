@@ -38,6 +38,22 @@ test('a person chooses a username and shares the short address', async ({
   // Capitals are accepted and stored in lower case.
   await field.fill(`Brewer-${number}`)
   await expect(form).toContainText(`/u/${username}`)
+  // The address stays on one line, even on a narrow phone.
+  const address = form.getByTestId('username-address')
+  await expect(address).toHaveCSS('white-space', 'nowrap')
+  await field.fill('a'.repeat(30))
+  await page.setViewportSize({ width: 360, height: 700 })
+  const lineHeight = await address.evaluate((element) =>
+    parseFloat(getComputedStyle(element).lineHeight),
+  )
+  expect((await address.boundingBox())!.height).toBeLessThan(lineHeight * 1.9)
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await field.fill(`Brewer-${number}`)
   await form.getByRole('button', { name: 'Save' }).click()
   await expect(form.getByRole('status')).toContainText('Saved')
   await expect(field).toHaveValue(username)

@@ -66,8 +66,13 @@ export function UsernameForm() {
     >
       <Label htmlFor="username">Username</Label>
       <p className="text-muted-foreground text-sm">
-        Gives your profile a short address to share:{' '}
-        <span className="text-foreground break-all">
+        Gives your profile a short address to share:
+        {/* On a line of its own and never wrapped; a long name on a narrow
+            phone scrolls sideways inside the box instead. */}
+        <span
+          data-testid="username-address"
+          className="text-foreground block overflow-x-auto whitespace-nowrap"
+        >
           {window.location.host}/u/{wanted || 'your-name'}
         </span>
       </p>
