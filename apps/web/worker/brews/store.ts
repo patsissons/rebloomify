@@ -89,7 +89,7 @@ export async function deleteBrew(
 /** The latest brews by a person, of a recipe, or of a coffee's recipes. */
 export async function listBrews(
   db: D1Database,
-  of: { userId: string } | { branchId: string } | { coffeeId: string },
+  of: { userId: string } | { branchId: string } | { brewableId: string },
   limit = 50,
 ): Promise<Brew[]> {
   const [where, value] =
@@ -97,7 +97,7 @@ export async function listBrews(
       ? ['w.user_id = ?1', of.userId]
       : 'branchId' in of
         ? ['w.branch_id = ?1', of.branchId]
-        : ['b.coffee_id = ?1', of.coffeeId]
+        : ['b.brewable_id = ?1', of.brewableId]
   const { results } = await db
     .prepare(
       `${BREW_SELECT} WHERE ${where} ORDER BY w.id DESC LIMIT ${Math.min(limit, 200)}`,

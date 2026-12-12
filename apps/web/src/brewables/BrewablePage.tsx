@@ -5,25 +5,25 @@ import { BranchList } from '@/branches/BranchList'
 import { BrewList } from '@/brews/BrewList'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { fetchCoffee } from '@/lib/api'
+import { fetchBrewable } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
-import { coffeeFacts } from './CoffeeSearch'
+import { brewableFacts } from './BrewableSearch'
 
 /** One coffee: what it is, every recipe made for it, and recent brews. */
-export function CoffeePage() {
-  const { coffeeId = '' } = useParams()
-  const loaded = useLoad(`coffee:${coffeeId}`, (signal) =>
-    fetchCoffee(coffeeId, signal),
+export function BrewablePage() {
+  const { brewableId = '' } = useParams()
+  const loaded = useLoad(`brewable:${brewableId}`, (signal) =>
+    fetchBrewable(brewableId, signal),
   )
   if (loaded.status === 'loading') return <p>Loading…</p>
   if (loaded.status === 'error') {
     return <p role="alert">That coffee could not be found.</p>
   }
-  const { coffee, branches, brews } = loaded.data
+  const { brewable, branches, brews } = loaded.data
   const facts = [
-    coffeeFacts(coffee),
-    coffee.roast !== null && ROAST_LABELS[coffee.roast]
-      ? `${ROAST_LABELS[coffee.roast]} roast`
+    brewableFacts(brewable),
+    brewable.roast !== null && ROAST_LABELS[brewable.roast]
+      ? `${ROAST_LABELS[brewable.roast]} roast`
       : '',
   ]
     .filter(Boolean)
@@ -38,30 +38,30 @@ export function CoffeePage() {
           </Link>
         </p>
         <h2 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
-          {coffee.name}
-          {coffee.kind === 'tea' && <Badge variant="secondary">Tea</Badge>}
+          {brewable.name}
+          {brewable.kind === 'tea' && <Badge variant="secondary">Tea</Badge>}
         </h2>
-        {(coffee.roaster || coffee.roasterRegion) && (
+        {(brewable.roaster || brewable.roasterRegion) && (
           <p className="text-sm">
-            {coffee.kind === 'tea' ? 'From' : 'Roasted by'}{' '}
-            {coffee.roaster ??
-              (coffee.kind === 'tea'
+            {brewable.kind === 'tea' ? 'From' : 'Roasted by'}{' '}
+            {brewable.roaster ??
+              (brewable.kind === 'tea'
                 ? 'an unnamed producer'
                 : 'an unnamed roaster')}
-            {coffee.roasterRegion ? ` · ${coffee.roasterRegion}` : ''}
+            {brewable.roasterRegion ? ` · ${brewable.roasterRegion}` : ''}
           </p>
         )}
         {facts && <p className="text-muted-foreground text-sm">{facts}</p>}
-        <p data-testid="coffee-stats" className="text-sm">
-          {coffee.recipes} {coffee.recipes === 1 ? 'recipe' : 'recipes'} ·{' '}
-          {coffee.brews} {coffee.brews === 1 ? 'brew' : 'brews'}
-          {coffee.rating !== null &&
-            ` · rated ${formatRating(coffee.rating)} of 5`}
+        <p data-testid="brewable-stats" className="text-sm">
+          {brewable.recipes} {brewable.recipes === 1 ? 'recipe' : 'recipes'} ·{' '}
+          {brewable.brews} {brewable.brews === 1 ? 'brew' : 'brews'}
+          {brewable.rating !== null &&
+            ` · rated ${formatRating(brewable.rating)} of 5`}
         </p>
         <Button asChild size="sm" className="self-start">
-          <Link to={`/new?coffee=${coffee.id}`}>
+          <Link to={`/new?brewable=${brewable.id}`}>
             <Plus aria-hidden="true" /> New recipe for this{' '}
-            {coffee.kind === 'tea' ? 'tea' : 'coffee'}
+            {brewable.kind === 'tea' ? 'tea' : 'coffee'}
           </Link>
         </Button>
       </header>

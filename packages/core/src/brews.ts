@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { branchSummarySchema } from './branches'
-import { sharedCoffeeSchema } from './coffees'
+import { brewableSchema } from './brewables'
 
 /** Body of the "log a brew" requests: how it went. Both parts optional. */
 export const logBrewSchema = z.object({
@@ -40,13 +40,13 @@ export const profileSchema = z.object({
 })
 export type Profile = z.infer<typeof profileSchema>
 
-/** A coffee with every recipe made for it and the latest brews of them. */
-export const coffeeDetailSchema = z.object({
-  coffee: sharedCoffeeSchema,
+/** A coffee or tea with every recipe made for it and the latest brews of them. */
+export const brewableDetailSchema = z.object({
+  brewable: brewableSchema,
   branches: z.array(branchSummarySchema),
   brews: z.array(brewSchema),
 })
-export type CoffeeDetail = z.infer<typeof coffeeDetailSchema>
+export type BrewableDetail = z.infer<typeof brewableDetailSchema>
 
 /** Average rating to one decimal place, e.g. "4.3"; null when unrated. */
 export function formatRating(rating: number | null): string | null {

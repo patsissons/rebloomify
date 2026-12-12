@@ -49,7 +49,7 @@ export const updateBranchSchema = z.object({
    * The shared coffee this recipe belongs to: an id to attach it, null to
    * detach it. Left out, the coffee is worked out from the coffee's name.
    */
-  coffeeId: z.string().min(1).nullable().optional(),
+  brewableId: z.string().min(1).nullable().optional(),
 })
 export type UpdateBranch = z.infer<typeof updateBranchSchema>
 
@@ -96,7 +96,7 @@ export const branchSummarySchema = z.object({
   sourceUrl: z.string().nullable(),
   coffee: coffeeSchema,
   /** The shared coffee this recipe is attached to, if any. */
-  coffeeId: z.string().nullable().default(null),
+  brewableId: z.string().nullable().default(null),
   /** Brews logged across its iterations, and their average rating. */
   brews: z.number().int().default(0),
   rating: z.number().nullable().default(null),
@@ -141,7 +141,7 @@ export const createBranchSchema = z
     /** Coffee details to set on the new branch, over those it inherits. */
     coffee: coffeeDetailsSchema.optional(),
     /** Attach the new branch to this shared coffee (see updateBranchSchema). */
-    coffeeId: z.string().min(1).optional(),
+    brewableId: z.string().min(1).optional(),
     description: descriptionSchema.default(''),
   })
   .refine(

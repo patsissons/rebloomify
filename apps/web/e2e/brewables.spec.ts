@@ -53,7 +53,7 @@ async function createRecipe(
   const branch = await (await request.get(`/api/branches/${branchId}`)).json()
   return {
     branchId: branchId as string,
-    coffeeId: branch.coffeeId as string | null,
+    brewableId: branch.brewableId as string | null,
     iterationId: branch.iterations[0].id as string,
   }
 }
@@ -77,7 +77,9 @@ test('brews, share links and attaching coffees need an account', async ({
   ).toBe(401)
   expect(
     (
-      await request.put('/api/branches/x/coffee', { data: { coffeeId: 'x' } })
+      await request.put('/api/branches/x/brewable', {
+        data: { brewableId: 'x' },
+      })
     ).status(),
   ).toBe(401)
   // Anyone can read coffees and profiles.
@@ -266,7 +268,7 @@ test('saving a remix of an unstored share link stores the original as its origin
   await expect(
     page.getByRole('heading', { name: `Dynamic coffee ${number}` }),
   ).toBeVisible()
-  await expect(page.getByTestId('coffee-stats')).toContainText('2 recipes')
+  await expect(page.getByTestId('brewable-stats')).toContainText('2 recipes')
 })
 
 test('recipes for the same coffee are kept together, however it is spelled', async ({
@@ -279,7 +281,7 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
     name: `Finca Prueba ${number}`,
     roaster: 'Café Tostador',
   })
-  expect(first.coffeeId).toBeTruthy()
+  expect(first.brewableId).toBeTruthy()
 
   // Someone else spells it differently; it is still the same coffee.
   const other = await browser.newContext()
@@ -288,20 +290,20 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
     name: `finca  prueba-${number}`,
     roaster: 'cafe tostador',
   })
-  expect(second.coffeeId).toBe(first.coffeeId)
+  expect(second.brewableId).toBe(first.brewableId)
   // A different roaster's coffee of the same name is a different coffee.
   const elsewhere = await createRecipe(other.request, `Third ${number}`, {
     name: `Finca Prueba ${number}`,
     roaster: 'Another Roaster',
   })
-  expect(elsewhere.coffeeId).not.toBe(first.coffeeId)
+  expect(elsewhere.brewableId).not.toBe(first.brewableId)
   await other.close()
 
   // Find the coffee by searching, and see both recipes on its page.
   await page.goto('/')
   await page.getByRole('link', { name: 'ReBlooms' }).click()
   await page.getByLabel('Search coffees').fill(`prueba ${number} tostador`)
-  const result = page.getByTestId('coffee')
+  const result = page.getByTestId('brewable')
   await expect(result).toHaveCount(1)
   await expect(result).toContainText(`Café Tostador · Finca Prueba ${number}`)
   await expect(result).toContainText('2 recipes')
@@ -325,7 +327,7 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   await expect(page.getByTestId('linked-coffee')).toBeVisible()
   await page.getByRole('button', { name: 'Save recipe' }).click()
   await page.getByTestId('coffee-link').click()
-  await expect(page.getByTestId('coffee-stats')).toContainText('3 recipes')
+  await expect(page.getByTestId('brewable-stats')).toContainText('3 recipes')
 
   // Typing a coffee that is already here offers it; picking it attaches.
   await page.goto('/new')
@@ -359,8 +361,8 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   const moved = await (
     await page.request.get(`/api/branches/${first.branchId}`)
   ).json()
-  expect(moved.coffeeId).toBeTruthy()
-  expect(moved.coffeeId).not.toBe(first.coffeeId)
+  expect(moved.brewableId).toBeTruthy()
+  expect(moved.brewableId).not.toBe(first.brewableId)
 })
 
 test('a recipe from xBloom with no coffee can be attached to one by hand, once', async ({
@@ -393,18 +395,18 @@ test('a recipe from xBloom with no coffee can be attached to one by hand, once',
   const attached = await (
     await page.request.get(`/api/branches/${branchId}`)
   ).json()
-  expect(attached.coffeeId).toBe(target.coffeeId)
+  expect(attached.brewableId).toBe(target.brewableId)
 
   // Once attached, only an owner could move it; this recipe has none.
   const other = await browser.newContext()
   await other.request.post(`/api/dev/login?as=mover${number}`)
-  const moved = await other.request.put(`/api/branches/${branchId}/coffee`, {
+  const moved = await other.request.put(`/api/branches/${branchId}/brewable`, {
     data: { name: 'Somewhere else', roaster: null },
   })
   expect(moved.status()).toBe(403)
   // Nor can someone attach a recipe that belongs to another person.
   const theirs = await other.request.put(
-    `/api/branches/${target.branchId}/coffee`,
+    `/api/branches/${target.branchId}/brewable`,
     { data: { name: 'Somewhere else', roaster: null } },
   )
   expect(theirs.status()).toBe(403)
@@ -459,7 +461,7 @@ test('tea recipes open, remix and save like coffee, worded as steeps', async ({
     page.getByRole('heading', { name: `Dynamic tea ${number}` }),
   ).toContainText('Tea')
   await expect(page.getByText('From Leaf Collective')).toBeVisible()
-  await expect(page.getByTestId('coffee-stats')).toContainText('2 recipes')
+  await expect(page.getByTestId('brewable-stats')).toContainText('2 recipes')
 
   // A new recipe for the tea starts as a tea recipe.
   await page.getByRole('link', { name: 'New recipe for this tea' }).click()
@@ -494,6 +496,6 @@ test('write a tea recipe from scratch', async ({ page }) => {
   const found = await (
     await page.request.get(`/api/reblooms?q=scratch leaf ${number}`)
   ).json()
-  expect(found.coffees).toHaveLength(1)
-  expect(found.coffees[0].kind).toBe('tea')
+  expect(found.brewables).toHaveLength(1)
+  expect(found.brewables[0].kind).toBe('tea')
 })

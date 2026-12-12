@@ -8,7 +8,7 @@ import { createSession, upsertUser } from './auth/sessions'
 import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
 import { brewRoutes } from './brews/routes'
-import { backfillCoffees } from './coffees/store'
+import { backfillBrewables } from './brewables/store'
 import { devHubFetcher, devHubShares } from './hub/devHubFetcher'
 import { hubRoutes } from './hub/routes'
 import { mediaRoutes } from './media/routes'
@@ -91,8 +91,8 @@ app.use('/admin/*', async (c, next) => {
 app.post('/admin/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))
 
 // Attach recipes stored before shared coffees existed. Safe to repeat.
-app.post('/admin/backfill-coffees', async (c) =>
-  c.json(await backfillCoffees(c.env.DB)),
+app.post('/admin/backfill-brewables', async (c) =>
+  c.json(await backfillBrewables(c.env.DB)),
 )
 
 if (import.meta.env.DEV) {

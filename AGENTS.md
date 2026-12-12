@@ -20,6 +20,6 @@ After making changes from a prompt and BEFORE committing:
 - New rows get ULID primary keys from `ulid()` in `apps/web/worker/lib/id.ts` (time-sortable text ids), not UUIDs or autoincrement. Ids are not secrets; anything unguessable needs its own random token.
 - E2e recipe records come from `apps/web/e2e/fixtures/share-records.json` via the dev-only fixture fetcher (share ids starting with `TEST`). The local e2e database is not reset between runs, so tests must tolerate data left by earlier runs.
 - A share id of the form `TESTDYN<digits>` (or `TESTDYNX<digits>` for a recipe that names no coffee) makes the fixture fetcher invent a recipe with that number as its xBloom recipe id. Use one with a number of its own when a test needs a recipe that no earlier run has stored.
-- Every recipe (branch) belongs to a shared coffee where one can be worked out; the rules live in `resolveCoffeeId` (`apps/web/worker/coffees/store.ts`). Anything that creates a branch or changes its coffee details must go through it.
+- Every recipe (branch) belongs to a shared coffee or tea (a "brewable" in the code) where one can be worked out; the rules live in `resolveBrewableId` (`apps/web/worker/brewables/store.ts`). Anything that creates a branch or changes its coffee details must go through it.
 - Tests never contact xBloom's hub: the dev server uses a stand-in (`apps/web/worker/hub/devHubFetcher.ts`) that approves QR logins and records submitted shares at `/api/dev/hub-shares`.
 - Tests never call OpenRouter: the dev server uses a stand-in (`apps/web/worker/ai/devAiFetcher.ts`).

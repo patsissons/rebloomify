@@ -132,15 +132,15 @@ export const sessions = sqliteTable(
 )
 
 /**
- * A coffee shared by every recipe made for it. Recipes (branches) from
+ * A brewable: a coffee or tea shared by every recipe made for it. Recipes (branches) from
  * xBloom, the community and users attach to one of these, so everything
  * known about brewing a coffee is found in one place.
  *
- * `nameKey` and `roasterKey` are the normalised spellings (see `coffeeKey`
+ * `nameKey` and `roasterKey` are the normalised spellings (see `brewableKey`
  * in core) that decide whether two recipes mean the same coffee.
  */
-export const coffees = sqliteTable(
-  'coffees',
+export const brewables = sqliteTable(
+  'brewables',
   {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
@@ -162,8 +162,8 @@ export const coffees = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (table) => [
-    uniqueIndex('coffees_key').on(table.nameKey, table.roasterKey),
-    index('coffees_roaster_key').on(table.roasterKey),
+    uniqueIndex('brewables_key').on(table.nameKey, table.roasterKey),
+    index('brewables_roaster_key').on(table.roasterKey),
   ],
 )
 
@@ -193,7 +193,7 @@ export const branches = sqliteTable(
     photoKey: text('photo_key'),
     coffee: text('coffee', { mode: 'json' }).notNull(),
     /** The shared coffee this recipe is attached to, if any. */
-    coffeeId: text('coffee_id').references(() => coffees.id),
+    brewableId: text('brewable_id').references(() => brewables.id),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
@@ -201,7 +201,7 @@ export const branches = sqliteTable(
     index('branches_owner').on(table.ownerId, table.updatedAt),
     index('branches_catalog_entry').on(table.catalogEntryId),
     index('branches_forked_from').on(table.forkedFromIterationId),
-    index('branches_coffee').on(table.coffeeId),
+    index('branches_brewable').on(table.brewableId),
   ],
 )
 

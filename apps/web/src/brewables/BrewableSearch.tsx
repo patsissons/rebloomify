@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { coffeeLabel, type SharedCoffee } from '@rebloomify/core'
+import { brewableLabel, type Brewable } from '@rebloomify/core'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { searchCoffees } from '@/lib/api'
+import { searchBrewables } from '@/lib/api'
 import { useDebounced } from '@/lib/useDebounced'
 import { useLoad } from '@/lib/useLoad'
 
@@ -10,8 +10,8 @@ const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** One line of what is known about a coffee beyond its name. */
-export function coffeeFacts(coffee: SharedCoffee): string {
-  return [coffee.origin, coffee.process, coffee.varietal]
+export function brewableFacts(brewable: Brewable): string {
+  return [brewable.origin, brewable.process, brewable.varietal]
     .filter(Boolean)
     .join(' · ')
 }
@@ -21,20 +21,20 @@ export function coffeeFacts(coffee: SharedCoffee): string {
  * `renderResult`, so the same search serves the browse page (links) and
  * the pickers (buttons).
  */
-export function CoffeeSearch({
+export function BrewableSearch({
   label,
   renderResult,
   children,
 }: {
   label: string
-  renderResult: (coffee: SharedCoffee) => React.ReactNode
+  renderResult: (brewable: Brewable) => React.ReactNode
   /** Extra content under the results, given the text typed. */
   children?: (text: string) => React.ReactNode
 }) {
   const [text, setText] = useState('')
   const settled = useDebounced(text.trim())
-  const found = useLoad(`coffees:${settled}`, (signal) =>
-    searchCoffees(settled, signal),
+  const found = useLoad(`brewable:${settled}`, (signal) =>
+    searchBrewables(settled, signal),
   )
   return (
     <div className="flex flex-col gap-3">
@@ -55,8 +55,8 @@ export function CoffeeSearch({
           </p>
         ) : (
           <ul aria-label="Coffees" className="flex flex-col gap-2">
-            {found.data.map((coffee) => (
-              <li key={coffee.id}>{renderResult(coffee)}</li>
+            {found.data.map((brewable) => (
+              <li key={brewable.id}>{renderResult(brewable)}</li>
             ))}
           </ul>
         ))}
@@ -66,16 +66,16 @@ export function CoffeeSearch({
 }
 
 /** A coffee's name, facts and counts, for use inside a link or button. */
-export function CoffeeSummary({ coffee }: { coffee: SharedCoffee }) {
-  const facts = coffeeFacts(coffee)
+export function BrewableSummary({ brewable }: { brewable: Brewable }) {
+  const facts = brewableFacts(brewable)
   return (
     <>
       <span className="flex flex-wrap items-center gap-2 font-medium">
-        {coffeeLabel(coffee)}
-        {coffee.kind === 'tea' && <Badge variant="secondary">Tea</Badge>}
+        {brewableLabel(brewable)}
+        {brewable.kind === 'tea' && <Badge variant="secondary">Tea</Badge>}
       </span>
       <span className="text-muted-foreground block text-sm">
-        {plural(coffee.recipes, 'recipe')} · {plural(coffee.brews, 'brew')}
+        {plural(brewable.recipes, 'recipe')} · {plural(brewable.brews, 'brew')}
         {facts ? ` · ${facts}` : ''}
       </span>
     </>

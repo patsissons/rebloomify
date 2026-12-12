@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { attachCoffeeSchema, logBrewSchema } from '@rebloomify/core'
+import { attachBrewableSchema, logBrewSchema } from '@rebloomify/core'
 import {
   getSessionUser,
   SESSION_COOKIE,
@@ -9,14 +9,14 @@ import {
 import { INGEST_STATUS } from '../branches/routes'
 import {
   ensureUpstreamForEntry,
-  listBranchesForCoffee,
+  listBranchesForBrewable,
   listBranchesForUser,
 } from '../branches/store'
 import {
-  attachBranchToCoffee,
-  getCoffee,
-  searchCoffees,
-} from '../coffees/store'
+  attachBranchToBrewable,
+  getBrewable,
+  searchBrewables,
+} from '../brewables/store'
 import { deleteBrew, getPublicUser, listBrews, logBrew } from './store'
 
 type Bindings = { Bindings: Env }
@@ -108,7 +108,7 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
 
   routes.get('/reblooms', async (c) =>
     c.json({
-      coffees: await searchCoffees(
+      brewables: await searchBrewables(
         c.env.DB,
         (c.req.query('q') ?? '').slice(0, 80),
       ),
@@ -116,24 +116,24 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
   )
 
   routes.get('/reblooms/:id', async (c) => {
-    const coffee = await getCoffee(c.env.DB, c.req.param('id'))
-    if (!coffee) return c.json({ error: 'not-found' }, 404)
+    const brewable = await getBrewable(c.env.DB, c.req.param('id'))
+    if (!brewable) return c.json({ error: 'not-found' }, 404)
     const [branches, brews] = await Promise.all([
-      listBranchesForCoffee(c.env.DB, coffee.id),
-      listBrews(c.env.DB, { coffeeId: coffee.id }, 30),
+      listBranchesForBrewable(c.env.DB, brewable.id),
+      listBrews(c.env.DB, { brewableId: brewable.id }, 30),
     ])
-    return c.json({ coffee, branches, brews })
+    return c.json({ brewable, branches, brews })
   })
 
   /** Attach a recipe to a coffee by hand. */
-  routes.put('/branches/:id/coffee', async (c) => {
+  routes.put('/branches/:id/brewable', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
-    const body = attachCoffeeSchema.safeParse(
+    const body = attachBrewableSchema.safeParse(
       await c.req.json().catch(() => null),
     )
-    if (!body.success) return c.json({ error: 'Invalid coffee' }, 400)
-    const result = await attachBranchToCoffee(
+    if (!body.success) return c.json({ error: 'Invalid brewable' }, 400)
+    const result = await attachBranchToBrewable(
       c.env.DB,
       user.id,
       c.req.param('id'),

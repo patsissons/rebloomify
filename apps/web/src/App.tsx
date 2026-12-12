@@ -11,8 +11,8 @@ import {
   RemixLinkPage,
   RemixPage,
 } from './branches/RemixPage'
-import { CoffeePage } from './coffees/CoffeePage'
-import { CoffeesPage } from './coffees/CoffeesPage'
+import { BrewablePage } from './brewables/BrewablePage'
+import { BrewablesPage } from './brewables/BrewablesPage'
 import { ProfilePage } from './profiles/ProfilePage'
 import { CataloguePage } from './catalog/CataloguePage'
 import { SessionProvider } from './session/SessionContext'
@@ -84,8 +84,8 @@ function Shell() {
           <Route path="/new" element={<NewRecipePage />} />
           <Route path="/remix/entry/:entryId" element={<RemixEntryPage />} />
           <Route path="/remix/link" element={<RemixLinkPage />} />
-          <Route path="/reblooms" element={<CoffeesPage />} />
-          <Route path="/reblooms/:coffeeId" element={<CoffeePage />} />
+          <Route path="/reblooms" element={<BrewablesPage />} />
+          <Route path="/reblooms/:brewableId" element={<BrewablePage />} />
           <Route path="/users/:userId" element={<ProfilePage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/branches/:branchId" element={<BranchPage />} />

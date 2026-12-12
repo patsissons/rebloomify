@@ -1,11 +1,11 @@
 import { Link } from 'react-router'
-import { CoffeeSearch, CoffeeSummary } from './CoffeeSearch'
+import { BrewableSearch, BrewableSummary } from './BrewableSearch'
 
 /**
  * ReBlooms: the coffees (and teas) people have saved, brewed or remixed a
  * recipe for here. It is not a list of every coffee in the catalogue.
  */
-export function CoffeesPage() {
+export function BrewablesPage() {
   return (
     <section aria-label="ReBlooms" className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
@@ -15,15 +15,15 @@ export function CoffeesPage() {
           for. Open one to see every recipe made for it.
         </p>
       </header>
-      <CoffeeSearch
+      <BrewableSearch
         label="Search coffees"
-        renderResult={(coffee) => (
+        renderResult={(brewable) => (
           <Link
-            to={`/reblooms/${coffee.id}`}
-            data-testid="coffee"
+            to={`/reblooms/${brewable.id}`}
+            data-testid="brewable"
             className="hover:bg-accent block rounded-lg border p-3"
           >
-            <CoffeeSummary coffee={coffee} />
+            <BrewableSummary brewable={brewable} />
           </Link>
         )}
       />

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { AttachCoffee as AttachTarget } from '@rebloomify/core'
+import type { AttachBrewable as AttachTarget } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -9,14 +9,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { attachCoffee } from '@/lib/api'
-import { CoffeeSearch, CoffeeSummary } from './CoffeeSearch'
+import { attachBrewable } from '@/lib/api'
+import { BrewableSearch, BrewableSummary } from './BrewableSearch'
 
 /**
  * Attach a recipe that has no coffee to one: pick an existing coffee, or
  * add what was typed as a new one.
  */
-export function AttachCoffee({
+export function AttachBrewable({
   branchId,
   onChanged,
 }: {
@@ -31,7 +31,7 @@ export function AttachCoffee({
     setBusy(true)
     setFailed(false)
     try {
-      await attachCoffee(branchId, target)
+      await attachBrewable(branchId, target)
       setOpen(false)
       onChanged()
     } catch {
@@ -52,19 +52,19 @@ export function AttachCoffee({
         <DialogHeader>
           <DialogTitle>Which coffee is this recipe for?</DialogTitle>
           <DialogDescription>
-            Attaching it keeps it with the other recipes for the same coffee.
+            Attaching it keeps it with the other recipes for the same brewable.
           </DialogDescription>
         </DialogHeader>
-        <CoffeeSearch
+        <BrewableSearch
           label="Find the coffee"
-          renderResult={(coffee) => (
+          renderResult={(brewable) => (
             <button
               type="button"
               disabled={busy}
               className="hover:bg-accent w-full rounded-lg border p-3 text-left"
-              onClick={() => attach({ coffeeId: coffee.id })}
+              onClick={() => attach({ brewableId: brewable.id })}
             >
-              <CoffeeSummary coffee={coffee} />
+              <BrewableSummary brewable={brewable} />
             </button>
           )}
         >
@@ -80,7 +80,7 @@ export function AttachCoffee({
               </Button>
             )
           }
-        </CoffeeSearch>
+        </BrewableSearch>
         {failed && (
           <p role="alert" className="text-destructive text-sm">
             That did not work. Please try again.

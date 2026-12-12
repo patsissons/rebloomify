@@ -1,45 +1,45 @@
 import { describe, expect, it } from 'vitest'
 import { createBranchSchema, STARTER_RECIPE } from './branches'
 import { formatRating, logBrewSchema } from './brews'
-import { attachCoffeeSchema, coffeeKey, coffeeLabel } from './coffees'
+import { attachBrewableSchema, brewableKey, brewableLabel } from './brewables'
 
-describe('coffeeKey', () => {
+describe('brewableKey', () => {
   it('treats spellings that differ only in case, accents and punctuation as the same', () => {
-    expect(coffeeKey('Café  Granja – La Esperanza')).toBe(
-      coffeeKey('cafe granja la esperanza'),
+    expect(brewableKey('Café  Granja – La Esperanza')).toBe(
+      brewableKey('cafe granja la esperanza'),
     )
-    expect(coffeeKey(' Guji #3 (Natural) ')).toBe('guji 3 natural')
+    expect(brewableKey(' Guji #3 (Natural) ')).toBe('guji 3 natural')
   })
 
   it('keeps letters from other scripts', () => {
-    expect(coffeeKey('エチオピア ナチュラル')).toBe('エチオピア ナチュラル')
+    expect(brewableKey('エチオピア ナチュラル')).toBe('エチオピア ナチュラル')
   })
 
   it('is empty for nothing', () => {
-    expect(coffeeKey(null)).toBe('')
-    expect(coffeeKey(' — ')).toBe('')
+    expect(brewableKey(null)).toBe('')
+    expect(brewableKey(' — ')).toBe('')
   })
 })
 
-describe('coffeeLabel', () => {
+describe('brewableLabel', () => {
   it('puts the roaster first when it is known', () => {
-    expect(coffeeLabel({ name: 'Geometry', roaster: 'Onyx' })).toBe(
+    expect(brewableLabel({ name: 'Geometry', roaster: 'Onyx' })).toBe(
       'Onyx · Geometry',
     )
-    expect(coffeeLabel({ name: 'Geometry', roaster: null })).toBe('Geometry')
+    expect(brewableLabel({ name: 'Geometry', roaster: null })).toBe('Geometry')
   })
 })
 
-describe('attachCoffeeSchema', () => {
+describe('attachBrewableSchema', () => {
   it('accepts an existing coffee or a new name', () => {
-    expect(attachCoffeeSchema.safeParse({ coffeeId: '01ABC' }).success).toBe(
-      true,
-    )
-    expect(attachCoffeeSchema.parse({ name: ' Geometry ' })).toEqual({
+    expect(
+      attachBrewableSchema.safeParse({ brewableId: '01ABC' }).success,
+    ).toBe(true)
+    expect(attachBrewableSchema.parse({ name: ' Geometry ' })).toEqual({
       name: 'Geometry',
       roaster: null,
     })
-    expect(attachCoffeeSchema.safeParse({ name: '' }).success).toBe(false)
+    expect(attachBrewableSchema.safeParse({ name: '' }).success).toBe(false)
   })
 })
 

@@ -42,20 +42,22 @@ API: `POST /api/share-link/preview`, `POST /api/share-link/import`, `GET /api/ca
 
 ## Coffees
 
-Every recipe belongs to a coffee, and a coffee is shared: one record (`coffees` table) that recipes from xBloom, the community and users all attach to (`branches.coffee_id`). A coffee's page (`/reblooms/:id`) lists every recipe made for it with brew counts and ratings, and **ReBlooms** (`/reblooms`) searches them by name, roaster or growing region. ReBlooms lists only coffees that someone has saved, brewed, remixed or written a recipe for, not every coffee in the catalogue.
+In the code and database the shared record is called a **brewable**, because it holds teas as well as coffees. On screen it is still a coffee or a tea, and the coffee details saved inside each recipe keep the name `coffee`.
 
-Which coffee a recipe belongs to is decided by `resolveCoffeeId` in `apps/web/worker/coffees/store.ts`:
+Every recipe belongs to a coffee, and a coffee is shared: one record (`brewables` table) that recipes from xBloom, the community and users all attach to (`branches.brewable_id`). A coffee's page (`/reblooms/:id`) lists every recipe made for it with brew counts and ratings, and **ReBlooms** (`/reblooms`) searches them by name, roaster or growing region. ReBlooms lists only coffees that someone has saved, brewed, remixed or written a recipe for, not every coffee in the catalogue.
+
+Which coffee a recipe belongs to is decided by `resolveBrewableId` in `apps/web/worker/brewables/store.ts`:
 
 1. A coffee chosen by hand wins. The coffee fields offer matching coffees as the name is typed, and **New recipe for this coffee** on a coffee's page starts attached.
 2. A remix stays on the coffee of the recipe it came from, unless its coffee is given a different name. A community recipe that names an official xBloom recipe takes that recipe's coffee.
-3. Otherwise a named coffee is matched on its name and roaster, and created if it is new. Matching ignores case, accents, punctuation and spacing (`coffeeKey` in `packages/core/src/coffees.ts`). The same name from a different roaster is a different coffee.
-4. A recipe with no coffee name is left unattached. If it has an owner, they attach it by editing its details. If it came from xBloom it has no owner, so any signed-in user can attach it (`PUT /api/branches/:id/coffee`), but only while it has no coffee.
+3. Otherwise a named coffee is matched on its name and roaster, and created if it is new. Matching ignores case, accents, punctuation and spacing (`brewableKey` in `packages/core/src/brewables.ts`). The same name from a different roaster is a different coffee.
+4. A recipe with no coffee name is left unattached. If it has an owner, they attach it by editing its details. If it came from xBloom it has no owner, so any signed-in user can attach it (`PUT /api/branches/:id/brewable`), but only while it has no coffee.
 
 A shared coffee learns from the recipes attached to it: blanks (roaster, location, origin, process, variety, roast) are filled in from them, and nothing already recorded is overwritten. There is no editing of a shared coffee yet.
 
-Recipes stored before shared coffees existed are attached by `POST /api/admin/backfill-coffees` (safe to repeat).
+Recipes stored before shared coffees existed are attached by `POST /api/admin/backfill-brewables` (safe to repeat).
 
-API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `PUT /api/branches/:id/coffee`.
+API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `PUT /api/branches/:id/brewable`.
 
 ## Brews and profiles
 
@@ -161,7 +163,7 @@ The catalogue syncs daily at 04:17 UTC. To run it immediately:
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://rebloomify.com/api/admin/sync
 ```
 
-`POST /api/admin/backfill-coffees` (same token) attaches recipes stored before shared coffees existed to their coffees.
+`POST /api/admin/backfill-brewables` (same token) attaches recipes stored before shared coffees existed to their coffees.
 
 `ADMIN_TOKEN` is a Worker secret (`pnpm cf workers secrets update ADMIN_TOKEN --worker rebloomify --type secret_text --text …`). `/api/admin/*` returns 404 when it is not set. For local development, put `ADMIN_TOKEN=…` in `apps/web/.dev.vars` (git-ignored).
 

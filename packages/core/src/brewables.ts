@@ -1,10 +1,11 @@
 import { z } from 'zod'
 
 /**
- * A coffee shared by every recipe made for it: the root that recipes from
+ * A brewable is a coffee or a tea: the thing a recipe is for. One is shared
+ * by every recipe made for it: the root that recipes from
  * xBloom, the community and ReBloomify users all hang from.
  */
-export const sharedCoffeeSchema = z.object({
+export const brewableSchema = z.object({
   id: z.string(),
   name: z.string(),
   roaster: z.string().nullable(),
@@ -22,7 +23,7 @@ export const sharedCoffeeSchema = z.object({
   brews: z.number().int().default(0),
   rating: z.number().nullable().default(null),
 })
-export type SharedCoffee = z.infer<typeof sharedCoffeeSchema>
+export type Brewable = z.infer<typeof brewableSchema>
 
 /**
  * The form of a coffee or roaster name used to tell whether two spellings
@@ -30,7 +31,7 @@ export type SharedCoffee = z.infer<typeof sharedCoffeeSchema>
  * spaces dropped. "Café  Granja – La Esperanza" and "cafe granja la
  * esperanza" compare equal.
  */
-export function coffeeKey(text: string | null | undefined): string {
+export function brewableKey(text: string | null | undefined): string {
   return (
     (text ?? '')
       .normalize('NFKD')
@@ -45,21 +46,23 @@ export function coffeeKey(text: string | null | undefined): string {
 }
 
 /** "Roaster · Name", or just the name when the roaster is not known. */
-export function coffeeLabel(coffee: {
+export function brewableLabel(brewable: {
   name: string
   roaster: string | null
 }): string {
-  return coffee.roaster ? `${coffee.roaster} · ${coffee.name}` : coffee.name
+  return brewable.roaster
+    ? `${brewable.roaster} · ${brewable.name}`
+    : brewable.name
 }
 
 const short = z.string().trim().min(1).max(120)
 
 /**
- * Body of `PUT /api/branches/:id/coffee`: attach a recipe to an existing
+ * Body of `PUT /api/branches/:id/brewable`: attach a recipe to an existing
  * coffee, or to a new one made from a name (and roaster).
  */
-export const attachCoffeeSchema = z.union([
-  z.object({ coffeeId: z.string().min(1) }),
+export const attachBrewableSchema = z.union([
+  z.object({ brewableId: z.string().min(1) }),
   z.object({ name: short, roaster: short.nullable().default(null) }),
 ])
-export type AttachCoffee = z.infer<typeof attachCoffeeSchema>
+export type AttachBrewable = z.infer<typeof attachBrewableSchema>

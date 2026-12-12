@@ -20,7 +20,7 @@ import {
   type ShareLinkPreview,
 } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
-import { coffeeFacts, resolveCoffeeId } from '../coffees/store'
+import { brewableFacts, resolveBrewableId } from '../brewables/store'
 import { ulid } from '../lib/id'
 import { fetchShareRecord } from './share'
 
@@ -80,7 +80,7 @@ interface BranchRow {
   catalog_entry_id: number | null
   source_url: string | null
   coffee: string
-  coffee_id: string | null
+  brewable_id: string | null
   brew_count: number
   brew_rating: number | null
   iteration_count: number
@@ -89,7 +89,7 @@ interface BranchRow {
 
 const BRANCH_SUMMARY = `
   SELECT b.id, b.title, b.description, b.photo_key, b.owner_id, u.name AS owner_name,
-    b.catalog_entry_id, b.source_url, b.coffee, b.coffee_id, b.updated_at,
+    b.catalog_entry_id, b.source_url, b.coffee, b.brewable_id, b.updated_at,
     (SELECT count(*) FROM brews w WHERE w.branch_id = b.id) AS brew_count,
     (SELECT avg(w.rating) FROM brews w WHERE w.branch_id = b.id)
       AS brew_rating,
@@ -107,7 +107,7 @@ const toSummary = (row: BranchRow): BranchSummary => ({
   catalogEntryId: row.catalog_entry_id,
   sourceUrl: row.source_url,
   coffee: coffeeSchema.parse(JSON.parse(row.coffee)),
-  coffeeId: row.coffee_id,
+  brewableId: row.brewable_id,
   brews: row.brew_count,
   rating: row.brew_rating,
   iterationCount: row.iteration_count,
@@ -173,7 +173,8 @@ async function ingestShare(
   if (existing) return { ok: true, ...existing }
 
   let forkedFrom: string | null = null
-  let inherited: { coffeeId: string | null; name: string | null } | null = null
+  let inherited: { brewableId: string | null; name: string | null } | null =
+    null
   if (context.followRelated && shared.relatedOfficial) {
     const related = await ensureUpstreamForRecipe(
       db,
@@ -186,13 +187,16 @@ async function ingestShare(
       const official = await getBranchSummary(db, related.branchId)
       // A community recipe for an official one is for the same coffee,
       // whatever it calls it.
-      if (official?.coffeeId) {
-        inherited = { coffeeId: official.coffeeId, name: shared.coffee.name }
+      if (official?.brewableId) {
+        inherited = {
+          brewableId: official.brewableId,
+          name: shared.coffee.name,
+        }
       }
     }
   }
   const kind = shared.recipe.cupType === 'tea' ? 'tea' : 'coffee'
-  const coffeeId = await resolveCoffeeId(db, {
+  const brewableId = await resolveBrewableId(db, {
     inherited,
     facts: { ...shared.coffee, kind },
     userId: null,
@@ -216,7 +220,7 @@ async function ingestShare(
       .prepare(
         `INSERT OR IGNORE INTO branches (id, owner_id, catalog_entry_id,
            source_recipe_id, source_url, forked_from_iteration_id, title,
-           coffee, created_at, updated_at, coffee_id)
+           coffee, created_at, updated_at, brewable_id)
          VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)`,
       )
       .bind(
@@ -228,7 +232,7 @@ async function ingestShare(
         shared.title,
         JSON.stringify(shared.coffee),
         now,
-        coffeeId,
+        brewableId,
       ),
     // Only attaches when the branch insert above was not ignored (two
     // people acting on the same recipe at once).
@@ -527,16 +531,16 @@ export async function getBranchDetail(
 }
 
 /** Every recipe attached to a coffee: the most brewed and newest first. */
-export async function listBranchesForCoffee(
+export async function listBranchesForBrewable(
   db: D1Database,
-  coffeeId: string,
+  brewableId: string,
 ): Promise<BranchSummary[]> {
   const { results } = await db
     .prepare(
-      `${BRANCH_SUMMARY} WHERE b.coffee_id = ?1
+      `${BRANCH_SUMMARY} WHERE b.brewable_id = ?1
        ORDER BY brew_count DESC, b.updated_at DESC LIMIT 200`,
     )
-    .bind(coffeeId)
+    .bind(brewableId)
     .all<BranchRow>()
   return results.map(toSummary)
 }
@@ -580,27 +584,27 @@ export async function createBranch(
 ): Promise<{ branchId: string; iterationId: string } | null> {
   const fromIterationId = input.fromIterationId ?? null
   let inherited = NO_COFFEE
-  let inheritedCoffeeId: string | null = null
+  let inheritedBrewableId: string | null = null
   if (fromIterationId) {
     const origin = await db
       .prepare(
-        `SELECT b.coffee, b.coffee_id FROM iterations i
+        `SELECT b.coffee, b.brewable_id FROM iterations i
          JOIN branches b ON b.id = i.branch_id WHERE i.id = ?1`,
       )
       .bind(fromIterationId)
-      .first<{ coffee: string; coffee_id: string | null }>()
+      .first<{ coffee: string; brewable_id: string | null }>()
     if (!origin) return null
     inherited = origin.coffee
-    inheritedCoffeeId = origin.coffee_id
+    inheritedBrewableId = origin.brewable_id
   }
   const coffee = mergeCoffee(inherited, input.coffee)
-  const coffeeId = await resolveCoffeeId(db, {
-    chosenId: input.coffeeId,
+  const brewableId = await resolveBrewableId(db, {
+    chosenId: input.brewableId,
     inherited: {
-      coffeeId: inheritedCoffeeId,
+      brewableId: inheritedBrewableId,
       name: coffeeSchema.parse(JSON.parse(inherited)).name,
     },
-    facts: coffeeFacts(
+    facts: brewableFacts(
       coffeeSchema.parse(JSON.parse(coffee)),
       input.recipe.cupType === 'tea' ? 'tea' : 'coffee',
     ),
@@ -614,7 +618,7 @@ export async function createBranch(
     db
       .prepare(
         `INSERT INTO branches (id, owner_id, forked_from_iteration_id, title,
-           coffee, created_at, updated_at, description, coffee_id)
+           coffee, created_at, updated_at, description, brewable_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8)`,
       )
       .bind(
@@ -625,7 +629,7 @@ export async function createBranch(
         coffee,
         now,
         input.description ?? '',
-        coffeeId,
+        brewableId,
       ),
     db
       .prepare(
@@ -665,7 +669,7 @@ export async function updateBranch(
 ): Promise<'ok' | 'not-found' | 'forbidden'> {
   const branch = await db
     .prepare(
-      `SELECT owner_id, title, description, coffee, coffee_id,
+      `SELECT owner_id, title, description, coffee, brewable_id,
          (SELECT json_extract(recipe, '$.cupType') FROM iterations
           WHERE branch_id = branches.id ORDER BY id LIMIT 1) AS cup
        FROM branches WHERE id = ?1`,
@@ -676,7 +680,7 @@ export async function updateBranch(
       title: string
       description: string
       coffee: string
-      coffee_id: string | null
+      brewable_id: string | null
       cup: string | null
     }>()
   if (!branch) return 'not-found'
@@ -684,16 +688,16 @@ export async function updateBranch(
   const coffee = mergeCoffee(branch.coffee, input.coffee)
   // An explicit null detaches the recipe from its coffee; otherwise the
   // coffee follows the one chosen, or the coffee's (possibly new) name.
-  const coffeeId =
-    input.coffeeId === null
+  const brewableId =
+    input.brewableId === null
       ? null
-      : await resolveCoffeeId(db, {
-          chosenId: input.coffeeId,
+      : await resolveBrewableId(db, {
+          chosenId: input.brewableId,
           inherited: {
-            coffeeId: branch.coffee_id,
+            brewableId: branch.brewable_id,
             name: coffeeSchema.parse(JSON.parse(branch.coffee)).name,
           },
-          facts: coffeeFacts(
+          facts: brewableFacts(
             coffeeSchema.parse(JSON.parse(coffee)),
             branch.cup === 'tea' ? 'tea' : 'coffee',
           ),
@@ -702,7 +706,7 @@ export async function updateBranch(
   await db
     .prepare(
       `UPDATE branches SET title = ?2, coffee = ?3, updated_at = ?4,
-         description = ?5, coffee_id = ?6 WHERE id = ?1`,
+         description = ?5, brewable_id = ?6 WHERE id = ?1`,
     )
     .bind(
       branchId,
@@ -710,7 +714,7 @@ export async function updateBranch(
       coffee,
       Date.now(),
       input.description ?? branch.description,
-      coffeeId,
+      brewableId,
     )
     .run()
   return 'ok'

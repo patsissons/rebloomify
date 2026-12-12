@@ -10,7 +10,7 @@ import {
 } from '@rebloomify/core'
 import { BrewDialog } from '@/brews/BrewDialog'
 import { BrewList } from '@/brews/BrewList'
-import { AttachCoffee } from '@/coffees/AttachCoffee'
+import { AttachBrewable } from '@/brewables/AttachBrewable'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -163,10 +163,10 @@ function BranchView({
             {coffee.roasterRegion ? ` · ${coffee.roasterRegion}` : ''}
           </p>
         )}
-        {branch.coffeeId ? (
+        {branch.brewableId ? (
           <p className="text-sm">
             <Link
-              to={`/reblooms/${branch.coffeeId}`}
+              to={`/reblooms/${branch.brewableId}`}
               data-testid="coffee-link"
               className="underline"
             >
@@ -178,7 +178,7 @@ function BranchView({
           // in can say which coffee it is for.
           user &&
           !branch.ownerId && (
-            <AttachCoffee branchId={branch.id} onChanged={onChanged} />
+            <AttachBrewable branchId={branch.id} onChanged={onChanged} />
           )
         )}
         {isOwner && <EditDetails branch={branch} onChanged={onChanged} />}
@@ -377,7 +377,7 @@ function EditDetails({
     process: branch.coffee.process,
     varietal: branch.coffee.varietal,
   })
-  const [coffeeId, setCoffeeId] = useState(branch.coffeeId)
+  const [brewableId, setBrewableId] = useState(branch.brewableId)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -408,7 +408,7 @@ function EditDetails({
                 description,
                 coffee,
                 // Without a chosen coffee, it follows the coffee's name.
-                ...(coffeeId ? { coffeeId } : {}),
+                ...(brewableId ? { brewableId } : {}),
               })
               // A data URL is a newly chosen photo; null means it was removed.
               if (photo?.startsWith('data:')) {
@@ -446,8 +446,8 @@ function EditDetails({
             onChange={setCoffee}
             photo={photo}
             onPhoto={setPhoto}
-            coffeeId={coffeeId}
-            onCoffeeId={setCoffeeId}
+            brewableId={brewableId}
+            onBrewableId={setBrewableId}
             tea={branch.iterations.at(-1)?.recipe.cupType === 'tea'}
           />
           {failed && (

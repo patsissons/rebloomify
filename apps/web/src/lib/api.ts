@@ -2,9 +2,9 @@ import { z } from 'zod'
 import {
   branchDetailSchema,
   brewSchema,
-  coffeeDetailSchema,
+  brewableDetailSchema,
   profileSchema,
-  sharedCoffeeSchema,
+  brewableSchema,
   shareLinkPreviewSchema,
   aiConnectionSchema,
   branchSummarySchema,
@@ -22,12 +22,12 @@ import {
   catalogPageSchema,
   tagSearchSchema,
   type AiConnection,
-  type AttachCoffee,
+  type AttachBrewable,
   type Brew,
-  type CoffeeDetail,
+  type BrewableDetail,
   type LogBrew,
   type Profile,
-  type SharedCoffee,
+  type Brewable,
   type ShareLinkPreview,
   type AiProviderId,
   type BranchDetail,
@@ -527,34 +527,34 @@ export async function fetchProfile(
 }
 
 /** Shared coffees matching the typed text; the most used when empty. */
-export async function searchCoffees(
+export async function searchBrewables(
   text: string,
   signal?: AbortSignal,
-): Promise<SharedCoffee[]> {
+): Promise<Brewable[]> {
   const body = await getJson(
     `/api/reblooms?q=${encodeURIComponent(text)}`,
     signal,
   )
-  return z.object({ coffees: z.array(sharedCoffeeSchema) }).parse(body).coffees
+  return z.object({ brewables: z.array(brewableSchema) }).parse(body).brewables
 }
 
-export async function fetchCoffee(
+export async function fetchBrewable(
   id: string,
   signal?: AbortSignal,
-): Promise<CoffeeDetail> {
-  return coffeeDetailSchema.parse(
+): Promise<BrewableDetail> {
+  return brewableDetailSchema.parse(
     await getJson(`/api/reblooms/${encodeURIComponent(id)}`, signal),
   )
 }
 
 /** Attach a recipe to a shared coffee by hand. */
-export async function attachCoffee(
+export async function attachBrewable(
   branchId: string,
-  target: AttachCoffee,
+  target: AttachBrewable,
 ): Promise<void> {
   await send(
     'PUT',
-    `/api/branches/${encodeURIComponent(branchId)}/coffee`,
+    `/api/branches/${encodeURIComponent(branchId)}/brewable`,
     target,
   )
 }

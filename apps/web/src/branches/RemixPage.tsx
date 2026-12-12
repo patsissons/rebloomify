@@ -20,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   addIteration,
   createBranch,
-  fetchCoffee,
+  fetchBrewable,
   fetchEntryRecipe,
   fetchIteration,
   fetchShareLinkRecipe,
@@ -43,7 +43,7 @@ interface RemixBase {
   /** Coffee details the new branch starts with. */
   coffee: Coffee
   /** The shared coffee the recipe is already kept with, if any. */
-  coffeeId: string | null
+  brewableId: string | null
   /** Where saving forks from. */
   from:
     | { iterationId: string }
@@ -74,7 +74,7 @@ export function RemixPage() {
         authorName: iteration.authorName,
         title: branch.title,
         coffee: branch.coffee,
-        coffeeId: branch.coffeeId,
+        brewableId: branch.brewableId,
         from: { iterationId: iteration.id },
         branch: { id: branch.id, ownerId: branch.ownerId },
       }}
@@ -113,7 +113,7 @@ export function RemixEntryPage() {
         authorName: preview.authorName,
         title: preview.title,
         coffee: preview.coffee,
-        coffeeId: null,
+        brewableId: null,
         // Fork from the stored copy when there is one; otherwise saving
         // stores the recipe first.
         from: preview.existing
@@ -184,7 +184,7 @@ export function RemixLinkPage() {
         authorName: preview.authorName,
         title: preview.title,
         coffee: preview.coffee,
-        coffeeId: null,
+        brewableId: null,
         from: preview.existing
           ? { iterationId: preview.existing.iterationId }
           : { shareUrl: preview.shareUrl },
@@ -249,19 +249,19 @@ const NO_COFFEE: Coffee = {
 
 /**
  * Write a recipe from scratch, starting from a sensible default. With
- * `?coffee=<id>` the recipe starts attached to that shared coffee (or tea),
+ * `?brewable=<id>` the recipe starts attached to that shared coffee (or tea),
  * and with `?type=tea` it starts as a tea recipe.
  */
 export function NewRecipePage() {
   const [params] = useSearchParams()
-  const coffeeId = params.get('coffee')
-  const coffee = useLoad(`new-recipe-coffee:${coffeeId ?? ''}`, (signal) =>
-    coffeeId ? fetchCoffee(coffeeId, signal) : Promise.resolve(null),
+  const brewableId = params.get('brewable')
+  const loaded = useLoad(`new-recipe-brewable:${brewableId ?? ''}`, (signal) =>
+    brewableId ? fetchBrewable(brewableId, signal) : Promise.resolve(null),
   )
-  if (coffee.status === 'loading') return <p>Loading…</p>
+  if (loaded.status === 'loading') return <p>Loading…</p>
   // A coffee that cannot be loaded just means starting without one.
   const shared =
-    coffee.status === 'ready' ? (coffee.data?.coffee ?? null) : null
+    loaded.status === 'ready' ? (loaded.data?.brewable ?? null) : null
   const tea = shared ? shared.kind === 'tea' : params.get('type') === 'tea'
   return (
     <div className="flex flex-col gap-6">
@@ -291,7 +291,7 @@ export function NewRecipePage() {
                 varietal: shared.varietal,
               }
             : NO_COFFEE,
-          coffeeId: shared?.id ?? null,
+          brewableId: shared?.id ?? null,
           from: 'scratch',
           branch: null,
         }}
@@ -321,7 +321,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
     process: base.coffee.process,
     varietal: base.coffee.varietal,
   })
-  const [coffeeId, setCoffeeId] = useState(base.coffeeId)
+  const [brewableId, setBrewableId] = useState(base.brewableId)
   const [description, setDescription] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -356,7 +356,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
               : 'entryId' in base.from
                 ? { fromEntryId: base.from.entryId }
                 : { fromShareUrl: base.from.shareUrl }),
-          ...(coffeeId ? { coffeeId } : {}),
+          ...(brewableId ? { brewableId } : {}),
           title,
           recipe: valid.data,
           message,
@@ -490,8 +490,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
               onChange={setCoffee}
               photo={photo}
               onPhoto={setPhoto}
-              coffeeId={coffeeId}
-              onCoffeeId={setCoffeeId}
+              brewableId={brewableId}
+              onBrewableId={setBrewableId}
               tea={tea}
             />
           )}

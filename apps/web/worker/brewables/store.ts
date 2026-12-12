@@ -1,13 +1,18 @@
 import {
-  coffeeKey,
+  brewableKey,
   type Coffee,
   type CoffeeDetails,
-  type SharedCoffee,
+  type Brewable,
 } from '@rebloomify/core'
 import { ulid } from '../lib/id'
 
-/** What is known about a coffee when a recipe is attached to it. */
-export type CoffeeFacts = Partial<
+/**
+ * A brewable is the shared record for one coffee or tea (the `brewables`
+ * table); every recipe made for it attaches to it.
+ *
+ * What is known about one when a recipe is attached to it.
+ */
+export type BrewableFacts = Partial<
   Pick<
     Coffee,
     | 'name'
@@ -23,7 +28,7 @@ export type CoffeeFacts = Partial<
   kind?: 'coffee' | 'tea'
 }
 
-interface CoffeeRow {
+interface BrewableRow {
   id: string
   name: string
   roaster: string | null
@@ -39,17 +44,17 @@ interface CoffeeRow {
 }
 
 /** Coffee columns plus how many recipes and brews hang from it. */
-const COFFEE_SELECT = `
+const BREWABLE_SELECT = `
   SELECT c.id, c.name, c.roaster, c.roaster_region, c.origin, c.process,
     c.varietal, c.roast, c.kind,
-    (SELECT count(*) FROM branches b WHERE b.coffee_id = c.id) AS recipes,
+    (SELECT count(*) FROM branches b WHERE b.brewable_id = c.id) AS recipes,
     (SELECT count(*) FROM brews w JOIN branches b ON b.id = w.branch_id
-     WHERE b.coffee_id = c.id) AS brews,
+     WHERE b.brewable_id = c.id) AS brews,
     (SELECT avg(w.rating) FROM brews w JOIN branches b ON b.id = w.branch_id
-     WHERE b.coffee_id = c.id) AS rating
-  FROM coffees c`
+     WHERE b.brewable_id = c.id) AS rating
+  FROM brewables c`
 
-const toCoffee = (row: CoffeeRow): SharedCoffee => ({
+const toBrewable = (row: BrewableRow): Brewable => ({
   id: row.id,
   name: row.name,
   roaster: row.roaster,
@@ -64,15 +69,15 @@ const toCoffee = (row: CoffeeRow): SharedCoffee => ({
   rating: row.rating,
 })
 
-export async function getCoffee(
+export async function getBrewable(
   db: D1Database,
   id: string,
-): Promise<SharedCoffee | null> {
+): Promise<Brewable | null> {
   const row = await db
-    .prepare(`${COFFEE_SELECT} WHERE c.id = ?1`)
+    .prepare(`${BREWABLE_SELECT} WHERE c.id = ?1`)
     .bind(id)
-    .first<CoffeeRow>()
-  return row ? toCoffee(row) : null
+    .first<BrewableRow>()
+  return row ? toBrewable(row) : null
 }
 
 /**
@@ -80,12 +85,12 @@ export async function getCoffee(
  * the ones with the most recipes first. With nothing typed, the most-used
  * coffees.
  */
-export async function searchCoffees(
+export async function searchBrewables(
   db: D1Database,
   text: string,
   limit = 30,
-): Promise<SharedCoffee[]> {
-  const words = coffeeKey(text).split(' ').filter(Boolean).slice(0, 6)
+): Promise<Brewable[]> {
+  const words = brewableKey(text).split(' ').filter(Boolean).slice(0, 6)
   const where = words
     .map(
       (_, index) =>
@@ -95,29 +100,29 @@ export async function searchCoffees(
     .join(' AND ')
   const { results } = await db
     .prepare(
-      `${COFFEE_SELECT} ${where ? `WHERE ${where}` : ''}
+      `${BREWABLE_SELECT} ${where ? `WHERE ${where}` : ''}
        ORDER BY recipes DESC, c.name_key LIMIT ${Math.min(limit, 100)}`,
     )
     .bind(...words.map((word) => `%${word}%`))
-    .all<CoffeeRow>()
-  return results.map(toCoffee)
+    .all<BrewableRow>()
+  return results.map(toBrewable)
 }
 
 /**
  * The coffee with this name and roaster, created if it is not there yet.
  * Two spellings that normalise the same are the same coffee.
  */
-export async function findOrCreateCoffee(
+export async function findOrCreateBrewable(
   db: D1Database,
-  facts: CoffeeFacts & { name: string },
+  facts: BrewableFacts & { name: string },
   createdBy: string | null,
 ): Promise<string> {
-  const nameKey = coffeeKey(facts.name)
-  const roasterKey = coffeeKey(facts.roaster)
+  const nameKey = brewableKey(facts.name)
+  const roasterKey = brewableKey(facts.roaster)
   const now = Date.now()
   await db
     .prepare(
-      `INSERT OR IGNORE INTO coffees (id, name, name_key, roaster,
+      `INSERT OR IGNORE INTO brewables (id, name, name_key, roaster,
          roaster_key, roaster_region, origin, process, varietal, roast,
          created_by, created_at, updated_at, kind)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)`,
@@ -139,7 +144,9 @@ export async function findOrCreateCoffee(
     )
     .run()
   const row = await db
-    .prepare('SELECT id FROM coffees WHERE name_key = ?1 AND roaster_key = ?2')
+    .prepare(
+      'SELECT id FROM brewables WHERE name_key = ?1 AND roaster_key = ?2',
+    )
     .bind(nameKey, roasterKey)
     .first<{ id: string }>()
   return row!.id
@@ -151,16 +158,16 @@ export async function findOrCreateCoffee(
  * and a roaster is only added when that does not make it a duplicate of
  * another coffee.
  */
-async function enrichCoffee(
+async function enrichBrewable(
   db: D1Database,
   id: string,
-  facts: CoffeeFacts,
+  facts: BrewableFacts,
 ): Promise<void> {
-  const roasterKey = coffeeKey(facts.roaster)
+  const roasterKey = brewableKey(facts.roaster)
   await db.batch([
     db
       .prepare(
-        `UPDATE coffees SET
+        `UPDATE brewables SET
            roaster_region = coalesce(roaster_region, ?2),
            origin = coalesce(origin, ?3),
            process = coalesce(process, ?4),
@@ -180,7 +187,7 @@ async function enrichCoffee(
       ? [
           db
             .prepare(
-              `UPDATE OR IGNORE coffees SET roaster = ?2, roaster_key = ?3
+              `UPDATE OR IGNORE brewables SET roaster = ?2, roaster_key = ?3
                WHERE id = ?1 AND roaster_key = ''`,
             )
             .bind(id, facts.roaster!.trim(), roasterKey),
@@ -199,13 +206,13 @@ async function enrichCoffee(
  *    if it is new.
  * 4. A recipe with no coffee name is left unattached.
  */
-export async function resolveCoffeeId(
+export async function resolveBrewableId(
   db: D1Database,
   input: {
     chosenId?: string | null | undefined
     /** The coffee of the recipe this one was made from. */
-    inherited?: { coffeeId: string | null; name: string | null } | null
-    facts: CoffeeFacts
+    inherited?: { brewableId: string | null; name: string | null } | null
+    facts: BrewableFacts
     userId: string | null
   },
 ): Promise<string | null> {
@@ -213,39 +220,39 @@ export async function resolveCoffeeId(
   let id: string | null = null
   if (input.chosenId) {
     const chosen = await db
-      .prepare('SELECT id FROM coffees WHERE id = ?1')
+      .prepare('SELECT id FROM brewables WHERE id = ?1')
       .bind(input.chosenId)
       .first<{ id: string }>()
     id = chosen?.id ?? null
   }
-  if (!id && input.inherited?.coffeeId) {
-    const nameKey = coffeeKey(facts.name)
+  if (!id && input.inherited?.brewableId) {
+    const nameKey = brewableKey(facts.name)
     const shared = await db
-      .prepare('SELECT name_key FROM coffees WHERE id = ?1')
-      .bind(input.inherited.coffeeId)
+      .prepare('SELECT name_key FROM brewables WHERE id = ?1')
+      .bind(input.inherited.brewableId)
       .first<{ name_key: string }>()
     const sameName =
       !nameKey ||
-      nameKey === coffeeKey(input.inherited.name) ||
+      nameKey === brewableKey(input.inherited.name) ||
       nameKey === shared?.name_key
-    if (shared && sameName) id = input.inherited.coffeeId
+    if (shared && sameName) id = input.inherited.brewableId
   }
-  if (!id && facts.name?.trim() && coffeeKey(facts.name)) {
-    id = await findOrCreateCoffee(
+  if (!id && facts.name?.trim() && brewableKey(facts.name)) {
+    id = await findOrCreateBrewable(
       db,
       { ...facts, name: facts.name },
       input.userId,
     )
   }
-  if (id) await enrichCoffee(db, id, facts)
+  if (id) await enrichBrewable(db, id, facts)
   return id
 }
 
 /** The parts of a branch's coffee details that describe the coffee itself. */
-export const coffeeFacts = (
+export const brewableFacts = (
   coffee: Coffee | CoffeeDetails,
   kind: 'coffee' | 'tea' = 'coffee',
-): CoffeeFacts => ({
+): BrewableFacts => ({
   kind,
   name: coffee.name,
   roaster: coffee.roaster,
@@ -263,37 +270,37 @@ export type AttachResult = 'ok' | 'not-found' | 'forbidden'
  * a recipe that came from xBloom has no owner, so anyone signed in can
  * attach it, but only while it has no coffee yet.
  */
-export async function attachBranchToCoffee(
+export async function attachBranchToBrewable(
   db: D1Database,
   userId: string,
   branchId: string,
-  target: { coffeeId: string } | { name: string; roaster: string | null },
+  target: { brewableId: string } | { name: string; roaster: string | null },
 ): Promise<AttachResult> {
   const branch = await db
-    .prepare('SELECT owner_id, coffee_id FROM branches WHERE id = ?1')
+    .prepare('SELECT owner_id, brewable_id FROM branches WHERE id = ?1')
     .bind(branchId)
-    .first<{ owner_id: string | null; coffee_id: string | null }>()
+    .first<{ owner_id: string | null; brewable_id: string | null }>()
   if (!branch) return 'not-found'
   const allowed =
     branch.owner_id === userId ||
-    (branch.owner_id === null && branch.coffee_id === null)
+    (branch.owner_id === null && branch.brewable_id === null)
   if (!allowed) return 'forbidden'
 
-  let coffeeId: string
-  if ('coffeeId' in target) {
-    const coffee = await db
-      .prepare('SELECT id FROM coffees WHERE id = ?1')
-      .bind(target.coffeeId)
+  let brewableId: string
+  if ('brewableId' in target) {
+    const found = await db
+      .prepare('SELECT id FROM brewables WHERE id = ?1')
+      .bind(target.brewableId)
       .first<{ id: string }>()
-    if (!coffee) return 'not-found'
-    coffeeId = coffee.id
+    if (!found) return 'not-found'
+    brewableId = found.id
   } else {
-    if (!coffeeKey(target.name)) return 'not-found'
-    coffeeId = await findOrCreateCoffee(db, target, userId)
+    if (!brewableKey(target.name)) return 'not-found'
+    brewableId = await findOrCreateBrewable(db, target, userId)
   }
   await db
-    .prepare('UPDATE branches SET coffee_id = ?2 WHERE id = ?1')
-    .bind(branchId, coffeeId)
+    .prepare('UPDATE branches SET brewable_id = ?2 WHERE id = ?1')
+    .bind(branchId, brewableId)
     .run()
   return 'ok'
 }
@@ -303,13 +310,13 @@ export async function attachBranchToCoffee(
  * a remix can follow the recipe it came from. Safe to run again: only
  * recipes with no coffee are touched.
  */
-export async function backfillCoffees(
+export async function backfillBrewables(
   db: D1Database,
 ): Promise<{ checked: number; attached: number }> {
   const { results } = await db
     .prepare(
       `SELECT b.id, b.owner_id, b.coffee, b.forked_from_iteration_id AS origin
-       FROM branches b WHERE b.coffee_id IS NULL ORDER BY b.id LIMIT 2000`,
+       FROM branches b WHERE b.brewable_id IS NULL ORDER BY b.id LIMIT 2000`,
     )
     .all<{
       id: string
@@ -330,24 +337,24 @@ export async function backfillCoffees(
     const inherited = branch.origin
       ? await db
           .prepare(
-            `SELECT ob.coffee_id AS coffeeId, json_extract(ob.coffee, '$.name') AS name
+            `SELECT ob.brewable_id AS brewableId, json_extract(ob.coffee, '$.name') AS name
              FROM iterations i JOIN branches ob ON ob.id = i.branch_id
              WHERE i.id = ?1`,
           )
           .bind(branch.origin)
-          .first<{ coffeeId: string | null; name: string | null }>()
+          .first<{ brewableId: string | null; name: string | null }>()
       : null
-    const coffeeId = await resolveCoffeeId(db, {
+    const brewableId = await resolveBrewableId(db, {
       inherited,
-      facts: coffeeFacts(coffee, first?.cup === 'tea' ? 'tea' : 'coffee'),
+      facts: brewableFacts(coffee, first?.cup === 'tea' ? 'tea' : 'coffee'),
       userId: branch.owner_id,
     })
-    if (!coffeeId) continue
+    if (!brewableId) continue
     await db
       .prepare(
-        'UPDATE branches SET coffee_id = ?2 WHERE id = ?1 AND coffee_id IS NULL',
+        'UPDATE branches SET brewable_id = ?2 WHERE id = ?1 AND brewable_id IS NULL',
       )
-      .bind(branch.id, coffeeId)
+      .bind(branch.id, brewableId)
       .run()
     attached += 1
   }

@@ -1,11 +1,11 @@
 import {
-  coffeeKey,
-  coffeeLabel,
+  brewableKey,
+  brewableLabel,
   type CoffeeDetails,
-  type SharedCoffee,
+  type Brewable,
 } from '@rebloomify/core'
 import { Input } from '@/components/ui/input'
-import { searchCoffees } from '@/lib/api'
+import { searchBrewables } from '@/lib/api'
 import { useDebounced } from '@/lib/useDebounced'
 import { useLoad } from '@/lib/useLoad'
 import { BagPhoto } from './ScanBag'
@@ -43,16 +43,18 @@ const TEA_LABELS: Partial<Record<keyof CoffeeDetails, string>> = {
  * Picking one keeps the recipe with the others for that coffee, even when
  * the name or roaster is spelled differently here.
  */
-function SameCoffee({
+function SameBrewable({
   name,
   onPick,
 }: {
   name: string
-  onPick: (coffee: SharedCoffee) => void
+  onPick: (coffee: Brewable) => void
 }) {
   const settled = useDebounced(name.trim())
   const found = useLoad(`same-coffee:${settled}`, (signal) =>
-    settled.length >= 3 ? searchCoffees(settled, signal) : Promise.resolve([]),
+    settled.length >= 3
+      ? searchBrewables(settled, signal)
+      : Promise.resolve([]),
   )
   const matches = found.status === 'ready' ? found.data.slice(0, 4) : []
   if (matches.length === 0) return null
@@ -69,7 +71,7 @@ function SameCoffee({
               className="hover:bg-accent rounded-md border px-1.5 py-0.5"
               onClick={() => onPick(coffee)}
             >
-              {coffeeLabel(coffee)} ({coffee.recipes})
+              {brewableLabel(coffee)} ({coffee.recipes})
             </button>
           </li>
         ))}
@@ -84,8 +86,8 @@ export function CoffeeDetailsFields({
   onChange,
   photo,
   onPhoto,
-  coffeeId = null,
-  onCoffeeId,
+  brewableId = null,
+  onBrewableId,
   tea = false,
 }: {
   value: CoffeeDetails
@@ -97,8 +99,8 @@ export function CoffeeDetailsFields({
    * The shared coffee the recipe is kept with, when one has been chosen.
    * Without one, the coffee is matched by its name and roaster on saving.
    */
-  coffeeId?: string | null
-  onCoffeeId?: (coffeeId: string | null) => void
+  brewableId?: string | null
+  onBrewableId?: (brewableId: string | null) => void
   /** Word the fields for a tea recipe. */
   tea?: boolean
 }) {
@@ -133,22 +135,22 @@ export function CoffeeDetailsFields({
                 // chosen earlier no longer applies.
                 if (
                   key === 'name' &&
-                  coffeeId &&
-                  coffeeKey(event.target.value) !== coffeeKey(value.name)
+                  brewableId &&
+                  brewableKey(event.target.value) !== brewableKey(value.name)
                 ) {
-                  onCoffeeId?.(null)
+                  onBrewableId?.(null)
                 }
                 onChange({ ...value, [key]: event.target.value })
               }}
             />
           </label>
           {key === 'name' &&
-            onCoffeeId &&
-            (coffeeId ? (
+            onBrewableId &&
+            (brewableId ? (
               <p data-testid="linked-coffee" className="text-xs">
                 Kept with the other recipes for{' '}
                 <a
-                  href={`/reblooms/${coffeeId}`}
+                  href={`/reblooms/${brewableId}`}
                   target="_blank"
                   rel="noopener"
                   className="underline"
@@ -159,13 +161,13 @@ export function CoffeeDetailsFields({
                 <button
                   type="button"
                   className="underline"
-                  onClick={() => onCoffeeId(null)}
+                  onClick={() => onBrewableId(null)}
                 >
                   Choose another
                 </button>
               </p>
             ) : (
-              <SameCoffee
+              <SameBrewable
                 name={value.name ?? ''}
                 onPick={(coffee) => {
                   // Take the shared spelling, and fill in what is blank.
@@ -177,7 +179,7 @@ export function CoffeeDetailsFields({
                     process: value.process || coffee.process,
                     varietal: value.varietal || coffee.varietal,
                   })
-                  onCoffeeId(coffee.id)
+                  onBrewableId(coffee.id)
                 }}
               />
             ))}
