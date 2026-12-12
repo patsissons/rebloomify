@@ -488,18 +488,24 @@ export async function getBrewableStats(
   return { brewers: brewers?.brewers ?? 0, ratings }
 }
 
-/** The public details of a person. Never includes their email. */
+/**
+ * The public details of a person, found by their id or their username.
+ * Never includes their email.
+ */
 export async function getPublicUser(
   db: D1Database,
-  userId: string,
+  idOrUsername: string,
 ): Promise<Profile['user'] | null> {
   const row = await db
     .prepare(
-      'SELECT id, name, picture, created_at AS joined FROM users WHERE id = ?1',
+      // An id wins, though a username can never have the shape of one.
+      `SELECT id, username, name, picture, created_at AS joined FROM users
+       WHERE id = ?1 OR username = ?2 ORDER BY id = ?1 DESC LIMIT 1`,
     )
-    .bind(userId)
+    .bind(idOrUsername, idOrUsername.toLowerCase())
     .first<{
       id: string
+      username: string | null
       name: string
       picture: string | null
       joined: number
@@ -507,6 +513,7 @@ export async function getPublicUser(
   return row
     ? {
         id: row.id,
+        username: row.username,
         name: row.name,
         picture: row.picture,
         // Stored in seconds.

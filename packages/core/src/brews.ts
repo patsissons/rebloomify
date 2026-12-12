@@ -116,6 +116,8 @@ export type BrewableStats = z.infer<typeof brewableStatsSchema>
 export const profileSchema = z.object({
   user: z.object({
     id: z.string(),
+    /** The name they chose for their address, if any. */
+    username: z.string().nullable().default(null),
     name: z.string(),
     picture: z.string().nullable(),
     joinedAt: z.number(),

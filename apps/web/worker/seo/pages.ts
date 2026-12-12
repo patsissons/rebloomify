@@ -6,6 +6,7 @@ import {
   isTea,
   MACHINE_LABELS,
   pourName,
+  profilePath,
   recipeHeadline,
   totalPourVolumeMl,
   type BranchDetail,
@@ -259,7 +260,8 @@ export function profilePage(
     description: summarise(
       `${user.name} has shared ${plural(branches.length, 'xBloom recipe')} on ${SITE}.`,
     ),
-    path: `/users/${user.id}`,
+    // Their username's address is the one to index when they have one.
+    path: profilePath(user),
     type: 'profile',
     body: `<h1>${escapeHtml(user.name)}</h1><h2>Recipes</h2>${branchListHtml(branches)}`,
   }

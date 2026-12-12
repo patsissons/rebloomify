@@ -7,6 +7,7 @@ import {
   feedPage,
   escapeHtml,
   notFoundPage,
+  profilePage,
   summarise,
 } from './pages'
 
@@ -234,5 +235,21 @@ describe('brewPage and feedPage', () => {
       '<a href="/branches/b1">Juicy &amp; &lt;bright&gt; (iteration 2)</a>',
     )
     expect(feedPage([]).body).toContain('Nobody has logged a brew yet.')
+  })
+})
+
+describe('profilePage', () => {
+  const person = { id: 'u1', name: 'Ada <script>', picture: null, joinedAt: 0 }
+
+  it('is indexed at the username address when the person has one', () => {
+    expect(profilePage({ ...person, username: 'ada' }, []).path).toBe('/u/ada')
+    expect(profilePage({ ...person, username: null }, []).path).toBe(
+      '/users/u1',
+    )
+  })
+
+  it('escapes the name', () => {
+    const page = profilePage({ ...person, username: null }, [])
+    expect(page.body).toContain('<h1>Ada &lt;script&gt;</h1>')
   })
 })

@@ -36,7 +36,13 @@ const details = (changes: Partial<EditBrewable>): EditBrewable => ({
 async function recipeFor(name: string, roaster: string | null = null) {
   const made = await createBranch(
     db,
-    { id: userId, name: 'Alex', picture: null, provider: 'dev' },
+    {
+      id: userId,
+      username: null,
+      name: 'Alex',
+      picture: null,
+      provider: 'dev',
+    },
     {
       title: `Recipe for ${name}`,
       recipe: STARTER_RECIPE,

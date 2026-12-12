@@ -94,6 +94,7 @@ function Shell() {
           <Route path="/reblooms" element={<BrewablesPage />} />
           <Route path="/reblooms/:brewableId" element={<BrewablePage />} />
           <Route path="/users/:userId" element={<ProfilePage />} />
+          <Route path="/u/:userId" element={<ProfilePage />} />
           <Route path="/feed" element={<FeedPage />} />
           <Route path="/brews/:brewId" element={<BrewPage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />

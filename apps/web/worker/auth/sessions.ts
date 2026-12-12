@@ -7,6 +7,7 @@ export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
 
 export const sessionUserSchema = z.object({
   id: z.string(),
+  username: z.string().nullable(),
   name: z.string(),
   picture: z.string().nullable(),
   provider: z.string(),
@@ -68,7 +69,7 @@ export async function getSessionUser(
   if (!token) return null
   const row = await db
     .prepare(
-      `SELECT u.id, u.name, u.picture, u.provider
+      `SELECT u.id, u.username, u.name, u.picture, u.provider
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ?1 AND s.expires_at > unixepoch()`,
     )
@@ -86,4 +87,29 @@ export async function deleteSession(
     .prepare('DELETE FROM sessions WHERE id = ?1')
     .bind(await sha256Base64Url(token))
     .run()
+}
+
+/**
+ * Give a person a username, or take it away with null. The username must
+ * already be normalised and valid. Answers false when someone else has it.
+ */
+export async function setUsername(
+  db: D1Database,
+  userId: string,
+  username: string | null,
+): Promise<boolean> {
+  try {
+    const result = await db
+      .prepare(
+        `UPDATE users SET username = ?1 WHERE id = ?2 AND NOT EXISTS
+           (SELECT 1 FROM users WHERE username = ?1 AND id <> ?2)`,
+      )
+      .bind(username, userId)
+      .run()
+    return result.meta.changes > 0
+  } catch (error) {
+    // Two people asking for the same name at once: the index decides.
+    if (/UNIQUE/i.test(String(error))) return false
+    throw error
+  }
 }

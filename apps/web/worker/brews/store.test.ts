@@ -27,6 +27,7 @@ let kim: SessionUser
 
 const person = async (name: string): Promise<SessionUser> => ({
   id: await testUser(db, name),
+  username: null,
   name,
   picture: null,
   provider: 'dev',

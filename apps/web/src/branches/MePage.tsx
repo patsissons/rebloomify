@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { profilePath } from '@rebloomify/core'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { RecipeCard } from '@/catalog/RecipeCard'
@@ -10,6 +11,7 @@ import {
   fetchMyBrews,
 } from '@/lib/api'
 import { BranchList } from './BranchList'
+import { UsernameForm } from '@/profiles/UsernameForm'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
@@ -44,12 +46,13 @@ function MyRecipes() {
         <h2 className="text-2xl font-semibold tracking-tight">My recipes</h2>
         {user && (
           <p className="text-sm">
-            <Link to={`/users/${user.id}`} className="underline">
+            <Link to={profilePath(user)} className="underline">
               See your public profile
             </Link>
             , which shows your recipes and brews to everyone.
           </p>
         )}
+        {user && <UsernameForm />}
         {branches.status === 'ready' &&
           (branches.data.length === 0 ? (
             <p className="text-muted-foreground">

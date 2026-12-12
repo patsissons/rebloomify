@@ -127,6 +127,13 @@
       "when": 1797099606698,
       "tag": "0017_cynical_bullseye",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797115805001,
+      "tag": "0018_pale_guardsmen",
+      "breakpoints": true
     }
   ]
 }

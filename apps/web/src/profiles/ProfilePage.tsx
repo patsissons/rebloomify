@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import { formatRating, type Person } from '@rebloomify/core'
 import { BranchList } from '@/branches/BranchList'
 import { BrewList } from '@/brews/BrewList'
@@ -43,6 +43,15 @@ export function ProfilePage() {
     (signal) => fetchProfile(userId, signal),
     version,
   )
+  // Whatever address was used, show the one worth sharing.
+  const navigate = useNavigate()
+  const username =
+    profile.status === 'ready' ? profile.data.user.username : null
+  useEffect(() => {
+    if (username && userId !== username) {
+      void navigate(`/u/${username}`, { replace: true })
+    }
+  }, [navigate, userId, username])
   if (profile.status === 'loading') return <p>Loading…</p>
   if (profile.status === 'error') {
     return <p role="alert">That person could not be found.</p>
@@ -64,6 +73,11 @@ export function ProfilePage() {
         )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className="text-2xl font-semibold tracking-tight">{user.name}</h2>
+          {user.username && (
+            <p data-testid="profile-username" className="text-sm">
+              @{user.username}
+            </p>
+          )}
           <p className="text-muted-foreground text-sm">
             On ReBloomify since{' '}
             {new Date(user.joinedAt).toLocaleDateString(undefined, {

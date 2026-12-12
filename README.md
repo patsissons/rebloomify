@@ -80,6 +80,14 @@ A brew records that someone brewed one exact iteration, with an optional rating 
 
 A public profile (`/users/:id`) shows a person's name, picture, recipes, recent brews, followers and brewing numbers. It never includes their email address.
 
+### Usernames
+
+A signed-in person can choose a username on **My recipes** (`/me`), which gives their profile a short address: `/u/<username>`. It is optional and unique (`users.username`, with a unique index).
+
+- **Rules** (`usernameProblem` in `packages/core/src/usernames.ts`): 3 to 30 characters; letters, numbers, hyphens and underscores; starting and ending with a letter or number. Capitals are accepted and stored in lower case. A short list of reserved names (`admin`, `rebloomify`, `xbloom`…) is refused, and so is anything with the shape of a user id.
+- **Addresses.** `/u/<username>`, `/users/<username>` and `/users/<id>` all show the profile; the app moves to `/u/<username>` and search engines are given it as the canonical address. Links inside the app still use ids. `profilePath` (core) builds the address for a person.
+- **Changing it.** `PUT /api/auth/username` with `{ "username": "name" }`, or `null` to remove it; 400 with a `problem` when it breaks the rules, 409 when someone else has it. A changed or removed username is free for anyone to take at once, and addresses that used it stop working.
+
 API: `POST /api/iterations/:id/brews`, `POST /api/catalog/:id/brews`, `DELETE /api/brews/:id`, `GET /api/me/brews`, `GET /api/branches/:id/brews`, `GET /api/users/:id`.
 
 ## The feed
@@ -211,7 +219,7 @@ REBLOOMIFY_MEDIA=off pnpm run deploy
 
 The site is a single-page app, so on its own every address would send the same HTML. For the public pages the Worker fills that HTML in before sending it (`apps/web/worker/seo`):
 
-- **Recipes** (`/branches/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id`), **brews** (`/brews/:id`), the **feed** (`/feed`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
+- **Recipes** (`/branches/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id` or `/u/:username`), **brews** (`/brews/:id`), the **feed** (`/feed`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
 - A recipe, coffee, brew or person that does not exist answers 404 and is marked `noindex`.
 - Personal pages and tools (`/me`, `/settings`, `/new`, `/remix/*`, `/compare`) are marked `noindex`.
 - `/sitemap.xml` lists every recipe, coffee and profile; `/robots.txt` points at it and keeps crawlers out of `/api/` (photos excepted).

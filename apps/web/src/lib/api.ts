@@ -33,6 +33,7 @@ import {
   type BrewDetail,
   type FeedPage,
   type FeedScope,
+  type UsernameProblem,
   type BrewableDetail,
   type LogBrew,
   type Profile,
@@ -94,6 +95,7 @@ export async function searchCatalogTags(
 
 const sessionUserSchema = z.object({
   id: z.string(),
+  username: z.string().nullable().default(null),
   name: z.string(),
   picture: z.string().nullable(),
   provider: z.string(),
@@ -106,6 +108,39 @@ export async function fetchSession(
 ): Promise<SessionUser | null> {
   const body = await getJson('/api/auth/me', signal)
   return z.object({ user: sessionUserSchema.nullable() }).parse(body).user
+}
+
+export type SetUsernameResult =
+  | { ok: true; username: string | null }
+  | { ok: false; error: 'taken' | 'invalid'; problem?: UsernameProblem }
+
+/** Choose the username in your address, or remove it with null. */
+export async function setUsername(
+  username: string | null,
+): Promise<SetUsernameResult> {
+  const response = await fetch('/api/auth/username', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username }),
+  })
+  const body: unknown = await response.json().catch(() => null)
+  if (response.ok) {
+    return {
+      ok: true,
+      username: z.object({ username: z.string().nullable() }).parse(body)
+        .username,
+    }
+  }
+  if (response.status !== 400 && response.status !== 409) {
+    throw new Error(`Setting a username responded ${response.status}`)
+  }
+  const failure = z
+    .object({
+      error: z.enum(['taken', 'invalid']),
+      problem: z.enum(['length', 'characters', 'reserved']).optional(),
+    })
+    .parse(body)
+  return { ok: false, ...failure }
 }
 
 /** End the session; resolves to the URL the browser should visit next. */

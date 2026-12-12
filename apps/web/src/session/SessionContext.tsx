@@ -19,6 +19,8 @@ interface SessionValue {
   /** False until the first session check has finished. */
   ready: boolean
   user: SessionUser | null
+  /** Record a change to the signed-in person made on this page. */
+  updateUser: (changes: Partial<SessionUser>) => void
   favourites: ReadonlySet<number>
   /** Add or remove a favourite; resolves once the server has it. */
   toggleFavourite: (entryId: number) => Promise<void>
@@ -30,6 +32,7 @@ interface SessionValue {
 const SessionContext = createContext<SessionValue>({
   ready: false,
   user: null,
+  updateUser: () => {},
   favourites: new Set(),
   toggleFavourite: async () => {},
   favouriteIterations: new Set(),
@@ -75,6 +78,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => controller.abort()
   }, [])
 
+  const updateUser = useCallback((changes: Partial<SessionUser>) => {
+    setState((current) =>
+      current.user
+        ? { ...current, user: { ...current.user, ...changes } }
+        : current,
+    )
+  }, [])
+
   const toggleFavourite = useCallback(
     async (entryId: number) => {
       const next = !favourites.has(entryId)
@@ -106,6 +117,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       ...state,
+      updateUser,
       favourites,
       toggleFavourite,
       favouriteIterations,
@@ -113,6 +125,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }),
     [
       state,
+      updateUser,
       favourites,
       toggleFavourite,
       favouriteIterations,

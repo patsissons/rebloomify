@@ -1,3 +1,8 @@
+import {
+  normalizeUsername,
+  setUsernameSchema,
+  usernameProblem,
+} from '@rebloomify/core'
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import {
@@ -14,6 +19,7 @@ import {
   getSessionUser,
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
+  setUsername,
   upsertUser,
 } from './sessions'
 
@@ -97,6 +103,22 @@ auth.get('/me', async (c) =>
     user: await getSessionUser(c.env.DB, getCookie(c, SESSION_COOKIE)),
   }),
 )
+
+/** Choose the username in your address (`/u/<username>`), or remove it. */
+auth.put('/username', async (c) => {
+  const user = await getSessionUser(c.env.DB, getCookie(c, SESSION_COOKIE))
+  if (!user) return c.json({ error: 'sign-in-required' }, 401)
+  const body = setUsernameSchema.safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: 'invalid' }, 400)
+  const username =
+    body.data.username === null ? null : normalizeUsername(body.data.username)
+  const problem = username === null ? null : usernameProblem(username)
+  if (problem) return c.json({ error: 'invalid', problem }, 400)
+  if (!(await setUsername(c.env.DB, user.id, username))) {
+    return c.json({ error: 'taken' }, 409)
+  }
+  return c.json({ username })
+})
 
 auth.post('/logout', async (c) => {
   await deleteSession(c.env.DB, getCookie(c, SESSION_COOKIE))

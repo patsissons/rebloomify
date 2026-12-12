@@ -103,6 +103,11 @@ export const users = sqliteTable('users', {
     .notNull()
     .default(false),
   name: text('name').notNull(),
+  /**
+   * A name the person chose for their address (`/u/<username>`), lower
+   * case. Rules are in `usernameProblem` (core).
+   */
+  username: text('username').unique(),
   picture: text('picture'),
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()

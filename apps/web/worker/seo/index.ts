@@ -1,3 +1,4 @@
+import { profilePath } from '@rebloomify/core'
 import { getBranchDetail, searchBranches } from '../branches/store'
 import { listBranchesForBrewable, listBranchesForUser } from '../branches/store'
 import {
@@ -47,7 +48,9 @@ export async function pageFor(
     })
     return feedPage(brews)
   }
-  const match = /^\/(branches|reblooms|users|brews)\/([^/]+)\/?$/.exec(pathname)
+  const match = /^\/(branches|reblooms|users|u|brews)\/([^/]+)\/?$/.exec(
+    pathname,
+  )
   if (!match) return null
   const [, kind, rawId] = match
   const id = decodeURIComponent(rawId!)
@@ -74,7 +77,7 @@ export async function pageFor(
   }
   const user = await getPublicUser(db, id)
   if (!user) return notFoundPage(pathname, 'person')
-  return profilePage(user, await listBranchesForUser(db, id))
+  return profilePage(user, await listBranchesForUser(db, user.id))
 }
 
 const absolute = (pathOrUrl: string) =>
@@ -179,6 +182,7 @@ Sitemap: ${SITE_ORIGIN}/sitemap.xml
 export async function sitemap(db: D1Database): Promise<string> {
   const [branches, brewables, users] = await db.batch<{
     id: string
+    username?: string | null
     changed: number | null
   }>([
     db.prepare(
@@ -188,8 +192,10 @@ export async function sitemap(db: D1Database): Promise<string> {
       'SELECT id, updated_at AS changed FROM brewables ORDER BY updated_at DESC LIMIT 10000',
     ),
     db.prepare(
-      `SELECT owner_id AS id, max(updated_at) AS changed FROM branches
-       WHERE owner_id IS NOT NULL GROUP BY owner_id LIMIT 10000`,
+      `SELECT b.owner_id AS id, u.username AS username,
+         max(b.updated_at) AS changed
+       FROM branches b JOIN users u ON u.id = b.owner_id
+       GROUP BY b.owner_id LIMIT 10000`,
     ),
   ])
   const entry = (path: string, changed?: number | null) =>
@@ -198,7 +204,8 @@ export async function sitemap(db: D1Database): Promise<string> {
         ? `<lastmod>${new Date(changed).toISOString().slice(0, 10)}</lastmod>`
         : ''
     }</url>`
-  // Ids are ULIDs, so they need no escaping in a URL or in XML.
+  // Ids are ULIDs and usernames are plain letters, numbers, hyphens and
+  // underscores, so neither needs escaping in a URL or in XML.
   const safe = (row: { id: string }) => /^[0-9A-Za-z_-]+$/.test(row.id)
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -214,7 +221,7 @@ export async function sitemap(db: D1Database): Promise<string> {
       .map((row) => entry(`/branches/${row.id}`, row.changed)),
     ...users!.results
       .filter(safe)
-      .map((row) => entry(`/users/${row.id}`, row.changed)),
+      .map((row) => entry(profilePath(row), row.changed)),
     '</urlset>',
   ].join('\n')
 }
