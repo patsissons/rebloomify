@@ -57,7 +57,9 @@ A shared coffee learns from the recipes attached to it: blanks (roaster, locatio
 
 Recipes stored before shared coffees existed are attached by `POST /api/admin/backfill-brewables` (safe to repeat).
 
-API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `PUT /api/branches/:id/brewable`.
+The same search box on ReBlooms also looks through the stored recipes themselves (`searchBranches` in `apps/web/worker/branches/store.ts`): every word typed has to appear in a recipe's title, its author's name, or its coffee's name or roaster. Coffee and roaster names match without accents or punctuation; titles and people's names match as written.
+
+API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `GET /api/recipes?q=`, `PUT /api/branches/:id/brewable`.
 
 ## Brews and profiles
 

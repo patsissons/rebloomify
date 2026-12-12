@@ -302,9 +302,12 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   // Find the coffee by searching, and see both recipes on its page.
   await page.goto('/')
   await page.getByRole('link', { name: 'ReBlooms' }).click()
-  await page.getByLabel('Search coffees').fill(`prueba ${number} tostador`)
+  await page.getByLabel('Search ReBlooms').fill(`prueba ${number} tostador`)
   const result = page.getByTestId('brewable')
   await expect(result).toHaveCount(1)
+  // The same search finds the recipes made for it, by coffee and roaster.
+  const matches = page.getByRole('region', { name: 'Recipes' })
+  await expect(matches.getByTestId('branch')).toHaveCount(2)
   await expect(result).toContainText(`Café Tostador · Finca Prueba ${number}`)
   await expect(result).toContainText('2 recipes')
   await result.click()
@@ -498,4 +501,46 @@ test('write a tea recipe from scratch', async ({ page }) => {
   ).json()
   expect(found.brewables).toHaveLength(1)
   expect(found.brewables[0].kind).toBe('tea')
+})
+
+test('search recipes by title, author, coffee or roaster', async ({
+  page,
+  request,
+}) => {
+  const number = unique()
+  await request.post(`/api/dev/login?as=finder${number}`)
+  const made = await createRecipe(request, `Zesty 100%_sure ${number}`, {
+    name: `Montaña Añeja ${number}`,
+    roaster: 'Tueste Fino',
+  })
+  const search = async (text: string) => {
+    const response = await request.get(
+      `/api/recipes?q=${encodeURIComponent(text)}`,
+    )
+    expect(response.status()).toBe(200)
+    const { recipes } = await response.json()
+    return (recipes as { id: string }[]).map((recipe) => recipe.id)
+  }
+  // By title, whatever the case; by author; by coffee without its accents.
+  expect(await search(`zesty ${number}`)).toEqual([made.branchId])
+  expect(await search(`finder${number}`)).toEqual([made.branchId])
+  expect(await search(`montana aneja ${number}`)).toEqual([made.branchId])
+  expect(await search(`tueste ${number}`)).toEqual([made.branchId])
+  // Every word has to match, and wildcards are ordinary characters.
+  expect(await search(`zesty ${number} nothingmatches`)).toEqual([])
+  expect(await search(`100%_sure ${number}`)).toEqual([made.branchId])
+  expect(await search(`1_0%_sure ${number}`)).toEqual([])
+  // With nothing typed, recipes are listed without a filter.
+  expect((await search('')).length).toBeGreaterThan(0)
+
+  // On the page, the recipe links to itself and to its author.
+  await page.goto('/reblooms')
+  await page.getByLabel('Search ReBlooms').fill(`zesty ${number}`)
+  const found = page
+    .getByRole('region', { name: 'Recipes' })
+    .getByTestId('branch')
+  await expect(found).toHaveCount(1)
+  await expect(found).toContainText(`by Test finder${number}`)
+  await found.getByRole('link', { name: /Zesty/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/branches/${made.branchId}$`))
 })

@@ -23,6 +23,7 @@ import {
   getBranchSummary,
   getIteration,
   listBranchesForUser,
+  searchBranches,
   listFavouriteIds,
   listFavouriteIterations,
   previewEntryRecipe,
@@ -138,6 +139,16 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
     if (!user) return signInRequired(c)
     return c.json({ branches: await listBranchesForUser(c.env.DB, user.id) })
   })
+
+  /** Search every stored recipe by title, author, coffee or roaster. */
+  routes.get('/recipes', async (c) =>
+    c.json({
+      recipes: await searchBranches(
+        c.env.DB,
+        (c.req.query('q') ?? '').slice(0, 80),
+      ),
+    }),
+  )
 
   routes.get('/branches/:id', async (c) => {
     const branch = await getBranchDetail(c.env.DB, c.req.param('id'))

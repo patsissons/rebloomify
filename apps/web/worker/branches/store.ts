@@ -1,4 +1,5 @@
 import {
+  brewableKey,
   coffeeSchema,
   comparableRecipe,
   diffRecipes,
@@ -541,6 +542,52 @@ export async function listBranchesForBrewable(
        ORDER BY brew_count DESC, b.updated_at DESC LIMIT 200`,
     )
     .bind(brewableId)
+    .all<BranchRow>()
+  return results.map(toSummary)
+}
+
+/**
+ * Stored recipes matching the typed text: every word has to appear in the
+ * recipe's title, its author's name, or its coffee's name or roaster. The
+ * most brewed and most recently changed come first. With nothing typed,
+ * that same order over every recipe.
+ *
+ * Coffee and roaster names also match without accents or punctuation (the
+ * shared record's keys); titles and people's names match as written.
+ */
+export async function searchBranches(
+  db: D1Database,
+  text: string,
+  limit = 30,
+): Promise<BranchSummary[]> {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6)
+  const like = (word: string) => `%${word.replace(/[\\%_]/g, '\\$&')}%`
+  const where = words
+    .map((_, index) => {
+      const raw = `?${index * 2 + 1} ESCAPE '\\'`
+      const key = `?${index * 2 + 2} ESCAPE '\\'`
+      return `(lower(b.title) LIKE ${raw}
+        OR lower(coalesce(u.name, '')) LIKE ${raw}
+        OR lower(coalesce(json_extract(b.coffee, '$.name'), '')) LIKE ${raw}
+        OR lower(coalesce(json_extract(b.coffee, '$.roaster'), '')) LIKE ${raw}
+        OR coalesce(c.name_key, '') LIKE ${key}
+        OR coalesce(c.roaster_key, '') LIKE ${key})`
+    })
+    .join(' AND ')
+  const { results } = await db
+    .prepare(
+      `${BRANCH_SUMMARY} LEFT JOIN brewables c ON c.id = b.brewable_id
+       ${where ? `WHERE ${where}` : ''}
+       ORDER BY brew_count DESC, b.updated_at DESC
+       LIMIT ${Math.min(limit, 100)}`,
+    )
+    .bind(
+      ...words.flatMap((word) => [
+        like(word),
+        // A word that is only punctuation has no key; fall back to itself.
+        like(brewableKey(word) || word),
+      ]),
+    )
     .all<BranchRow>()
   return results.map(toSummary)
 }

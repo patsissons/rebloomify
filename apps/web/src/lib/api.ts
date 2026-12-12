@@ -526,6 +526,18 @@ export async function fetchProfile(
   )
 }
 
+/** Stored recipes matching the typed text; the most brewed when empty. */
+export async function searchRecipes(
+  text: string,
+  signal?: AbortSignal,
+): Promise<BranchSummary[]> {
+  const body = await getJson(
+    `/api/recipes?q=${encodeURIComponent(text)}`,
+    signal,
+  )
+  return z.object({ recipes: z.array(branchSummarySchema) }).parse(body).recipes
+}
+
 /** Shared coffees matching the typed text; the most used when empty. */
 export async function searchBrewables(
   text: string,
