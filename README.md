@@ -42,7 +42,7 @@ API: `POST /api/share-link/preview`, `POST /api/share-link/import`, `GET /api/ca
 
 ## Coffees
 
-Every recipe belongs to a coffee, and a coffee is shared: one record (`coffees` table) that recipes from xBloom, the community and users all attach to (`branches.coffee_id`). A coffee's page (`/coffees/:id`) lists every recipe made for it with brew counts and ratings, and **Coffees** (`/coffees`) searches them by name, roaster or growing region.
+Every recipe belongs to a coffee, and a coffee is shared: one record (`coffees` table) that recipes from xBloom, the community and users all attach to (`branches.coffee_id`). A coffee's page (`/coffees/:id`) lists every recipe made for it with brew counts and ratings, and **ReBlooms** (`/reblooms`) searches them by name, roaster or growing region. ReBlooms lists only coffees that someone has saved, brewed, remixed or written a recipe for, not every coffee in the catalogue; `/coffees` redirects to it.
 
 Which coffee a recipe belongs to is decided by `resolveCoffeeId` in `apps/web/worker/coffees/store.ts`:
 
@@ -89,7 +89,7 @@ xBloom stores a tea recipe exactly like a coffee one: the brewer is the tea brew
 - **Ranges.** `TEA_LIMITS` in `packages/core/src/recipe.ts` comes from the full records of the 48 tea recipes on xBloom's hub (3–15 g of tea, ratio up to 1:90, 2–5 steeps of up to 90 ml, steeping up to 345 s). `limitsFor(recipe)` picks tea or Studio ranges, and the compatibility note uses them.
 - **Words.** For a tea recipe the editor, recipe view and diffs say "Steep 1", "Steep time" and "Tea"; the coffee details read "Tea" and "Producer".
 - **Starting one.** `/new?type=tea` starts from a two-steep default (`STARTER_TEA_RECIPE`).
-- **Shared record.** A tea attaches to a shared record like a coffee does, marked `kind: 'tea'` and shown with a Tea badge under Coffees.
+- **Shared record.** A tea attaches to a shared record like a coffee does, marked `kind: 'tea'` and shown with a Tea badge under ReBlooms.
 
 xBloom's recipe records also name the roaster (or tea producer) of its own pods, so a stored xBloom recipe carries the roaster where the record gives one, and its shared coffee is matched on name and roaster. The catalogue list still has no roaster: only the full record does.
 

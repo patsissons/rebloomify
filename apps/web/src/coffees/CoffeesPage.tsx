@@ -1,15 +1,18 @@
 import { Link } from 'react-router'
 import { CoffeeSearch, CoffeeSummary } from './CoffeeSearch'
 
-/** Browse and search the coffees that recipes have been made for. */
+/**
+ * ReBlooms: the coffees (and teas) people have saved, brewed or remixed a
+ * recipe for here. It is not a list of every coffee in the catalogue.
+ */
 export function CoffeesPage() {
   return (
-    <section aria-label="Coffees" className="flex flex-col gap-4">
+    <section aria-label="ReBlooms" className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h2 className="text-2xl font-semibold tracking-tight">Coffees</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">ReBlooms</h2>
         <p className="text-muted-foreground text-sm">
-          Every recipe on ReBloomify belongs to a coffee. Find a coffee to see
-          all the recipes people have made for it.
+          The coffees and teas people have saved, brewed or remixed a recipe
+          for. Open one to see every recipe made for it.
         </p>
       </header>
       <CoffeeSearch

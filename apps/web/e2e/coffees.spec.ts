@@ -299,7 +299,7 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
 
   // Find the coffee by searching, and see both recipes on its page.
   await page.goto('/')
-  await page.getByRole('link', { name: 'Coffees' }).click()
+  await page.getByRole('link', { name: 'ReBlooms' }).click()
   await page.getByLabel('Search coffees').fill(`prueba ${number} tostador`)
   const result = page.getByTestId('coffee')
   await expect(result).toHaveCount(1)

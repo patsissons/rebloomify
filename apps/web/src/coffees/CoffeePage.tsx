@@ -33,8 +33,8 @@ export function CoffeePage() {
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-2">
         <p className="text-muted-foreground text-sm">
-          <Link to="/coffees" className="underline-offset-4 hover:underline">
-            Coffees
+          <Link to="/reblooms" className="underline-offset-4 hover:underline">
+            ReBlooms
           </Link>
         </p>
         <h2 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
