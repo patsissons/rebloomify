@@ -194,6 +194,8 @@ export async function listFeed(
       `(w.user_id = ?2 OR w.user_id IN
          (SELECT followed_id FROM follows WHERE follower_id = ?2))`,
     )
+  } else if (options.scope === 'me') {
+    conditions.push('w.user_id = ?2')
   }
   const { results } = await db
     .prepare(

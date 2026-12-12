@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { formatRating, type Person } from '@rebloomify/core'
 import { BranchList } from '@/branches/BranchList'
 import { BrewList } from '@/brews/BrewList'
@@ -47,11 +47,12 @@ export function ProfilePage() {
   const navigate = useNavigate()
   const username =
     profile.status === 'ready' ? profile.data.user.username : null
+  const { pathname } = useLocation()
   useEffect(() => {
-    if (username && userId !== username) {
+    if (username && pathname !== `/u/${username}`) {
       void navigate(`/u/${username}`, { replace: true })
     }
-  }, [navigate, userId, username])
+  }, [navigate, pathname, username])
   if (profile.status === 'loading') return <p>Loading…</p>
   if (profile.status === 'error') {
     return <p role="alert">That person could not be found.</p>

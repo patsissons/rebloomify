@@ -130,7 +130,7 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     const scope = feedScopeSchema.safeParse(c.req.query('scope') ?? 'everyone')
     if (!scope.success) return c.json({ error: 'Invalid scope' }, 400)
     const viewer = await currentUser(c)
-    if (scope.data === 'following' && !viewer) return signInRequired(c)
+    if (scope.data !== 'everyone' && !viewer) return signInRequired(c)
     return c.json(
       await listFeed(c.env.DB, {
         scope: scope.data,

@@ -94,7 +94,7 @@ API: `POST /api/iterations/:id/brews`, `POST /api/catalog/:id/brews`, `DELETE /a
 
 Every brew is a post (`BrewPost` in `apps/web/src/brews/BrewList.tsx`): who brewed which iteration of which recipe, the recipe's numbers in one line (`recipeHeadline` in core), the coffee, the rating, notes and photo.
 
-- **Feed** (`/feed`) lists brews newest first, 20 at a time (`GET /api/feed?scope=everyone|following&before=<brew id>`). **Everyone** is public. **Following** (`/feed?show=following`) is the brews of the people you follow plus your own, and needs an account.
+- **Feed** (`/feed`) lists brews newest first, 20 at a time (`GET /api/feed?scope=everyone|following|me&before=<brew id>`). **Everyone** is public. **Following** (`/feed?show=following`) is the brews of the people you follow plus your own, and **Me** (`/feed?show=me`) is only your own; both need an account.
 - **Likes**: `PUT`/`DELETE /api/brews/:id/like`. One like per person per brew.
 - **Comments** live on the brew's own page (`/brews/:id`, `GET /api/brews/:id`): `POST /api/brews/:id/comments` (1 to 1,000 characters), `DELETE /api/comments/:id`. A comment can be removed by whoever wrote it or by the person whose brew it is on.
 - **Follows**: `PUT`/`DELETE /api/users/:id/follow`, from the **Follow** button on a profile. Nobody can follow themselves.

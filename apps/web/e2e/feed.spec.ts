@@ -81,6 +81,7 @@ test('liking, commenting and following need an account; reading does not', async
 }) => {
   expect((await request.get('/api/feed')).status()).toBe(200)
   expect((await request.get('/api/feed?scope=following')).status()).toBe(401)
+  expect((await request.get('/api/feed?scope=me')).status()).toBe(401)
   expect((await request.get('/api/feed?scope=nonsense')).status()).toBe(400)
   expect((await request.get('/api/brews/nope')).status()).toBe(404)
   expect((await request.put('/api/brews/x/like')).status()).toBe(401)
@@ -265,6 +266,41 @@ test('follow someone to see their brews under Following', async ({
   ).toBeVisible()
   await page.goto('/feed?show=following')
   await expect(page.getByText('Nothing yet. Follow people')).toBeVisible()
+})
+
+test('Me shows only your own brews', async ({ page, browser }) => {
+  const number = unique()
+  const other = await browser.newContext()
+  await other.request.post(`/api/dev/login?as=notme${number}`)
+  const theirs = await createRecipe(
+    other.request,
+    `Their recipe ${number}`,
+    null,
+  )
+  await logBrew(other.request, theirs.iterationId, {
+    rating: 3,
+    notes: `Somebody else's brew ${number}`,
+  })
+  await other.close()
+
+  // Signed out, Me asks for an account.
+  await page.goto('/feed?show=me')
+  await expect(page.getByText('Sign in to see your own brews.')).toBeVisible()
+
+  await page.request.post(`/api/dev/login?as=onlyme${number}`)
+  await page.goto('/feed')
+  await page.getByRole('button', { name: 'Me', exact: true }).click()
+  await expect(page).toHaveURL(/show=me/)
+  await expect(page.getByText('You have not logged a brew yet')).toBeVisible()
+
+  const mine = await createRecipe(page.request, `My recipe ${number}`, null)
+  await logBrew(page.request, mine.iterationId, {
+    rating: 5,
+    notes: `My own brew ${number}`,
+  })
+  await page.reload()
+  await expect(page.getByTestId('brew')).toHaveCount(1)
+  await expect(page.getByTestId('brew')).toContainText(`My own brew ${number}`)
 })
 
 test('a brew can carry a photo, which goes when the brew does', async ({

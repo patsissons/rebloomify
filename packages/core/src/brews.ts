@@ -46,7 +46,7 @@ export const feedPageSchema = z.object({
 })
 export type FeedPage = z.infer<typeof feedPageSchema>
 
-export const feedScopeSchema = z.enum(['everyone', 'following'])
+export const feedScopeSchema = z.enum(['everyone', 'following', 'me'])
 export type FeedScope = z.infer<typeof feedScopeSchema>
 
 /** Body of `POST /api/brews/:id/comments`. */

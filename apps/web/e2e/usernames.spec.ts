@@ -17,6 +17,12 @@ test('a person chooses a username and shares the short address', async ({
   const { user } = await (await page.request.get('/api/auth/me')).json()
   expect(user.username).toBeNull()
 
+  // Without a username, both address forms take the id.
+  await page.goto(`/u/${user.id}`)
+  await expect(
+    page.getByRole('heading', { name: `Test named${number}` }),
+  ).toBeVisible()
+
   await page.goto('/me')
   const form = page.getByRole('form', { name: 'Username' })
   const field = form.getByLabel('Username')
@@ -47,6 +53,11 @@ test('a person chooses a username and shares the short address', async ({
   // The address by id still works and moves to the short one.
   await page.goto(`/users/${user.id}`)
   await expect(page).toHaveURL(new RegExp(`/u/${username}$`))
+
+  // So does the long form with the username.
+  await page.goto(`/users/${username}`)
+  await expect(page).toHaveURL(new RegExp(`/u/${username}$`))
+  await expect(page.getByTestId('profile-username')).toBeVisible()
 
   // Search engines are told the short address is the one to index.
   const html = await (await request.get(`/users/${user.id}`)).text()
