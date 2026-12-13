@@ -63,8 +63,8 @@ function Shell() {
         {/* Wraps on the narrowest phones instead of widening the page. */}
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link to="/new">
-              <Plus aria-hidden="true" /> New recipe
+            <Link to="/new" aria-label="New recipe">
+              <Plus aria-hidden="true" /> New
             </Link>
           </Button>
           <AccountMenu />

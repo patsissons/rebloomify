@@ -31,6 +31,9 @@ import { useSession } from '@/session/SessionContext'
 import { chooseTheme, initialTheme, type Theme } from '@/theme/theme'
 import { SignIn } from './SignIn'
 
+/** The first word of a name: enough to show who is signed in. */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? ''
+
 /** The picture from the sign-in provider, or the first letter of the name. */
 function Avatar({ name, picture }: { name: string; picture: string | null }) {
   if (picture) {
@@ -132,7 +135,7 @@ export function AccountMenu() {
         >
           <Avatar name={session.user.name} picture={session.user.picture} />
           <span className="max-w-28 truncate sm:max-w-48">
-            {session.user.name}
+            {firstName(session.user.name)}
           </span>
           <ChevronDown aria-hidden="true" className="text-muted-foreground" />
         </Button>

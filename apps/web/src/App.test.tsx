@@ -212,7 +212,9 @@ describe('App', () => {
     })
     render(<App />)
 
-    expect(await screen.findByText('Test Brewer')).toBeInTheDocument()
+    // The menu shows the first name only.
+    expect(await screen.findByText('Test')).toBeInTheDocument()
+    expect(screen.queryByText('Test Brewer')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
 
     await userEvent.click(screen.getByTestId('account-menu'))

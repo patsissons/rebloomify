@@ -61,7 +61,10 @@ test('a signed-in user sees their name and can sign out', async ({ page }) => {
   )
 
   await page.goto('/')
-  await expect(page.getByRole('banner').getByText('Test Brewer')).toBeVisible()
+  // The menu shows the first name only.
+  const menu = page.getByTestId('account-menu')
+  await expect(menu.getByText('Test', { exact: true })).toBeVisible()
+  await expect(menu).not.toContainText('Brewer')
   expect(await (await page.request.get('/api/auth/me')).json()).toMatchObject({
     user: { name: 'Test Brewer', provider: 'dev' },
   })
