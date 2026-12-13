@@ -18,6 +18,7 @@ import {
   deleteBrewable,
   ensureStoredEntry,
   listIterationsForBrewable,
+  listFavouriteIterations,
   listIterationsForUser,
 } from '../recipes/store'
 import {
@@ -223,7 +224,7 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     const user = await getPublicUser(c.env.DB, c.req.param('id'))
     if (!user) return c.json({ error: 'not-found' }, 404)
     const viewer = await currentUser(c)
-    const [iterations, brews, stats, follows] = await Promise.all([
+    const [iterations, brews, stats, follows, favourites] = await Promise.all([
       listIterationsForUser(c.env.DB, user.id),
       listBrews(
         c.env.DB,
@@ -232,8 +233,9 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
       ),
       getUserStats(c.env.DB, user.id),
       getFollows(c.env.DB, user.id, viewer?.id ?? null),
+      listFavouriteIterations(c.env.DB, user.id),
     ])
-    return c.json({ user, iterations, brews, stats, ...follows })
+    return c.json({ user, iterations, brews, stats, favourites, ...follows })
   })
 
   routes.get('/reblooms', async (c) =>

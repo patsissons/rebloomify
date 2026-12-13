@@ -49,11 +49,14 @@ export function EditBrewable({
   brewable,
   onChanged,
   onMerged,
+  buttonLabel = 'Edit details',
 }: {
   brewable: Brewable
   onChanged: () => void
   /** Called with the coffee this one was merged into. */
   onMerged: (intoId: string) => void
+  /** The button's wording, where "details" alone would be unclear. */
+  buttonLabel?: string
 }) {
   const tea = brewable.kind === 'tea'
   const [open, setOpen] = useState(false)
@@ -91,7 +94,7 @@ export function EditBrewable({
     >
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
-          <Pencil aria-hidden="true" /> Edit details
+          <Pencil aria-hidden="true" /> {buttonLabel}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-md">

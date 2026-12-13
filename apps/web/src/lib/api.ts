@@ -13,7 +13,6 @@ import {
   hubConnectionSchema,
   hubConnectStatusSchema,
   hubCriteriaSchema,
-  catalogEntrySchema,
   ingestFailureSchema,
   iterationSchema,
   labelScanResultSchema,
@@ -37,7 +36,6 @@ import {
   type Brewable,
   type ShareLinkPreview,
   type AiProviderId,
-  type CatalogEntry,
   type CatalogFacets,
   type FavouriteIteration,
   type HubConnection,
@@ -189,23 +187,13 @@ async function send(
   return data
 }
 
-export interface MyFavourites {
-  /** Favourited catalogue entries. */
-  entryIds: number[]
-  /** Favourited iterations. */
-  iterations: FavouriteIteration[]
-}
-
+/** The signed-in person's favourite recipes, newest first. */
 export async function fetchFavourites(
   signal?: AbortSignal,
-): Promise<MyFavourites> {
-  const body = z
-    .object({
-      ids: z.array(z.number()),
-      iterations: z.array(favouriteIterationSchema).default([]),
-    })
-    .parse(await getJson('/api/me/favourites', signal))
-  return { entryIds: body.ids, iterations: body.iterations }
+): Promise<FavouriteIteration[]> {
+  return z
+    .object({ iterations: z.array(favouriteIterationSchema).default([]) })
+    .parse(await getJson('/api/me/favourites', signal)).iterations
 }
 
 export async function setIterationFavourite(
@@ -218,18 +206,14 @@ export async function setIterationFavourite(
   )
 }
 
-export async function fetchFavouriteEntries(
-  signal?: AbortSignal,
-): Promise<CatalogEntry[]> {
-  const body = await getJson('/api/me/favourites?items=1', signal)
-  return z.object({ items: z.array(catalogEntrySchema) }).parse(body).items
-}
-
-export async function setFavourite(
-  entryId: number,
-  favourite: boolean,
-): Promise<void> {
-  await send(favourite ? 'PUT' : 'DELETE', `/api/catalog/${entryId}/favourite`)
+/**
+ * Favourite the recipe a catalogue card stands for, storing it here first
+ * if nobody has yet. Answers with that recipe's id; undo it with
+ * `setIterationFavourite`.
+ */
+export async function favouriteEntry(entryId: number): Promise<string> {
+  const body = await send('PUT', `/api/catalog/${entryId}/favourite`)
+  return z.object({ iterationId: z.string() }).parse(body).iterationId
 }
 
 export type EntryRecipe =

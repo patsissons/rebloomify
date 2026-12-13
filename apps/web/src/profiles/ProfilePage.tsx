@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { formatRating, type Person } from '@rebloomify/core'
+import { FavouriteRecipes } from '@/recipes/FavouriteRecipes'
 import { RecipeList } from '@/recipes/RecipeList'
 import { BrewList } from '@/brews/BrewList'
 import { Button } from '@/components/ui/button'
@@ -57,7 +58,7 @@ export function ProfilePage() {
   if (profile.status === 'error') {
     return <p role="alert">That person could not be found.</p>
   }
-  const { user, iterations, brews, stats } = profile.data
+  const { user, iterations, brews, stats, favourites } = profile.data
   const reload = () => setVersion((current) => current + 1)
   const following = profile.data.followedByViewer
 
@@ -170,6 +171,12 @@ export function ProfilePage() {
       <section aria-label="Recent brews" className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold tracking-tight">Recent brews</h3>
         <BrewList brews={brews} hide="person" empty="No brews logged yet." />
+      </section>
+      <section aria-label="Favourite recipes" className="flex flex-col gap-3">
+        <h3 className="text-lg font-semibold tracking-tight">
+          Favourite recipes
+        </h3>
+        <FavouriteRecipes recipes={favourites} empty="No favourites yet." />
       </section>
     </div>
   )

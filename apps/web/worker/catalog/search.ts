@@ -101,12 +101,18 @@ export function tagCondition(tag: string): {
 }
 
 /**
- * ReBloomify's own numbers for an entry, as select columns: favourites, the
+ * ReBloomify's own numbers for an entry, as select columns: favourites (of
+ * the recipe it is stored as, since favourites are of recipes), the
  * iteration it is stored as (if it has been), and how many recipes come
  * from it: that iteration and everything based on it, directly or not.
  */
-const FAVOURITE_COUNT = `(SELECT count(*) FROM favourites fc
-  WHERE fc.catalog_entry_id = e.id) AS favourite_count,
+const FAVOURITE_COUNT = `(SELECT count(*) FROM iteration_favourites fc
+  WHERE fc.iteration_id = CASE WHEN e.source_id = '${REBLOOM_SOURCE_ID}'
+    THEN (SELECT ri.id FROM iterations ri
+          WHERE ri.brewable_id = e.external_id AND ri.parent_id IS NULL)
+    ELSE (SELECT si.id FROM iterations si
+          WHERE si.catalog_entry_id = e.id ORDER BY si.id LIMIT 1)
+  END) AS favourite_count,
   CASE WHEN e.source_id = '${REBLOOM_SOURCE_ID}'
     THEN (SELECT ri.id FROM iterations ri
           WHERE ri.brewable_id = e.external_id AND ri.parent_id IS NULL)
@@ -294,22 +300,4 @@ export async function searchTags(
     .bind(`%${literal}%`, `${literal}%`, TAG_SEARCH_LIMIT)
     .all<{ value: string; count: number }>()
   return { tags: results }
-}
-
-/** A user's favourite catalogue entries, most recently added first. */
-export async function listFavouriteEntries(
-  db: D1Database,
-  userId: string,
-): Promise<CatalogEntry[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT e.*, s.name AS source_name, ${FAVOURITE_COUNT}
-       FROM favourites f
-       JOIN catalog_entries e ON e.id = f.catalog_entry_id
-       JOIN sources s ON s.id = e.source_id
-       WHERE f.user_id = ?1 ORDER BY f.created_at DESC LIMIT 200`,
-    )
-    .bind(userId)
-    .all<EntryRow>()
-  return results.map(toEntry)
 }

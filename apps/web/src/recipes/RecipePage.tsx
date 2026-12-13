@@ -1,6 +1,11 @@
 import { useState } from 'react'
-import { Coffee as CoffeeIcon, Heart, Pencil } from 'lucide-react'
-import { Link, useParams } from 'react-router'
+import {
+  Coffee as CoffeeIcon,
+  GitCompareArrows,
+  Heart,
+  Pencil,
+} from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router'
 import {
   brewableLabel,
   formatRating,
@@ -12,6 +17,7 @@ import {
   type Iteration,
   type RecipeDetail,
 } from '@rebloomify/core'
+import { EditBrewable } from '@/brewables/EditBrewable'
 import { BrewDialog } from '@/brews/BrewDialog'
 import { BrewList } from '@/brews/BrewList'
 import { Badge } from '@/components/ui/badge'
@@ -66,6 +72,7 @@ function RecipeDetailView({
   onChanged: () => void
 }) {
   const { user } = useSession()
+  const navigate = useNavigate()
   const { iteration, brewable, lineage, children } = detail
   const isOwner = user !== null && iteration.ownerId === user.id
   const tea = isTea(iteration.recipe)
@@ -214,6 +221,22 @@ function RecipeDetailView({
               </Link>
             </Button>
           )}
+          {user && detail.brewableEditBlock === null && (
+            <EditBrewable
+              brewable={brewable}
+              buttonLabel={`Edit ${what}`}
+              onChanged={onChanged}
+              onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
+            />
+          )}
+          <Button asChild variant="outline" size="sm" className="gap-1.5">
+            <Link
+              to={`/compare?a=${iteration.id}`}
+              title="Compare this recipe with another"
+            >
+              <GitCompareArrows aria-hidden="true" /> Compare
+            </Link>
+          </Button>
           {isOwner && detail.deleteBlock === null && (
             <DeleteRecipe detail={detail} />
           )}
@@ -304,11 +327,6 @@ function RecipeDetailView({
                 afterLabel={label(iteration)}
               />
             )}
-            <p className="text-sm">
-              <Link to={`/compare?a=${iteration.id}`} className="underline">
-                Compare with another recipe
-              </Link>
-            </p>
           </div>
         </div>
       </div>

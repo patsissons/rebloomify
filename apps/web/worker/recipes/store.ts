@@ -23,7 +23,11 @@ import {
   type UpdateIteration,
 } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
-import { findOrCreateBrewable, getBrewable } from '../brewables/store'
+import {
+  brewableEditBlock,
+  findOrCreateBrewable,
+  getBrewable,
+} from '../brewables/store'
 import { syncBrewableEntry } from '../catalog/reblooms'
 import { ulid } from '../lib/id'
 import { fetchShareRecord } from './share'
@@ -299,6 +303,15 @@ export async function getRecipeDetail(
     children: children.results.map(toIteration),
     editBlock: editBlock(owned, viewerId),
     deleteBlock: deleteBlock(owned, viewerId),
+    brewableEditBlock: viewerId
+      ? brewableEditBlock(
+          {
+            created_by: brewable.createdBy,
+            imported: brewable.imported ? 1 : 0,
+          },
+          viewerId,
+        )
+      : 'forbidden',
   }
 }
 
@@ -988,41 +1001,6 @@ export async function previewShareLink(
       existing: existing ? { iterationId: existing.iterationId } : null,
     },
   }
-}
-
-export async function setFavourite(
-  db: D1Database,
-  userId: string,
-  entryId: number,
-  favourite: boolean,
-): Promise<void> {
-  const statement = favourite
-    ? db
-        .prepare(
-          `INSERT OR IGNORE INTO favourites (user_id, catalog_entry_id, created_at)
-           VALUES (?1, ?2, ?3)`,
-        )
-        .bind(userId, entryId, Date.now())
-    : db
-        .prepare(
-          'DELETE FROM favourites WHERE user_id = ?1 AND catalog_entry_id = ?2',
-        )
-        .bind(userId, entryId)
-  await statement.run()
-}
-
-export async function listFavouriteIds(
-  db: D1Database,
-  userId: string,
-): Promise<number[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT catalog_entry_id AS id FROM favourites WHERE user_id = ?1
-       ORDER BY created_at DESC LIMIT 1000`,
-    )
-    .bind(userId)
-    .all<{ id: number }>()
-  return results.map((row) => row.id)
 }
 
 export type PublishResult =

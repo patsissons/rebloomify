@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { iterationSchema, mutationBlockSchema } from './iterations'
+import {
+  favouriteIterationSchema,
+  iterationSchema,
+  mutationBlockSchema,
+} from './iterations'
 import { brewableChangeSchema, brewableSchema } from './brewables'
 
 /** Body of the "log a brew" requests: how it went. Both parts optional. */
@@ -130,6 +134,8 @@ export const profileSchema = z.object({
     recipes: 0,
     top: [],
   }),
+  /** The recipes they have marked as favourites, newest first. */
+  favourites: z.array(favouriteIterationSchema).default([]),
   /** People who follow this person, and people this person follows. */
   followers: z.array(personSchema).default([]),
   following: z.array(personSchema).default([]),
@@ -174,5 +180,7 @@ export const recipeDetailSchema = z.object({
   /** Why the person looking cannot change it, or delete it. */
   editBlock: mutationBlockSchema.default('forbidden'),
   deleteBlock: mutationBlockSchema.default('forbidden'),
+  /** Why the person looking cannot change its coffee or tea's details. */
+  brewableEditBlock: mutationBlockSchema.default('forbidden'),
 })
 export type RecipeDetail = z.infer<typeof recipeDetailSchema>

@@ -271,8 +271,20 @@ test('iterate on a catalogue recipe, publish it, edit it and iterate again', asy
 
 test('favourites are remembered and listed', async ({ page }) => {
   await page.request.post('/api/dev/login?as=fan')
-  const id = await entryId(page.request, GUJI)
-  await page.request.delete(`/api/catalog/${id}/favourite`)
+  // Start without it as a favourite, whatever an earlier run left behind.
+  // A favourite is of the recipe the card stands for, once that is stored.
+  const stored = async () =>
+    (
+      await (
+        await page.request.get(
+          `/api/catalog?author=official&q=${encodeURIComponent(GUJI)}`,
+        )
+      ).json()
+    ).items[0].iterationId as string | null
+  const earlier = await stored()
+  if (earlier) {
+    await page.request.delete(`/api/iterations/${earlier}/favourite`)
+  }
 
   await page.goto(`/?author=official&q=${encodeURIComponent(GUJI)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
@@ -294,12 +306,34 @@ test('favourites are remembered and listed', async ({ page }) => {
   ).toBeVisible()
   await expect(count).toHaveText(String(before + 1))
 
+  // It is the stored recipe that is the favourite: listed on your own page
+  // and on your public profile, and marked on the recipe's own page.
+  const iterationId = await stored()
+  expect(iterationId).toBeTruthy()
+  const { user } = await (await page.request.get('/api/auth/me')).json()
+  for (const path of ['/me', `/users/${user.id}`]) {
+    await page.goto(path)
+    await expect(
+      page
+        .getByRole('region', { name: 'Favourite recipes' })
+        .locator(`a[href="/recipes/${iterationId}"]`),
+    ).toBeVisible()
+  }
+  await page.goto(`/recipes/${iterationId}`)
+  await expect(
+    page.getByRole('button', { name: 'Remove this iteration from favourites' }),
+  ).toBeVisible()
+
+  // Taking it back from the card takes it off the recipe too.
+  await page.goto(`/?author=official&q=${encodeURIComponent(GUJI)}`)
+  await card.getByRole('button', { name: 'Remove from favourites' }).click()
+  await expect(count).toHaveText(String(before))
   await page.goto('/me')
   await expect(
     page
-      .getByRole('region', { name: 'Favourites', exact: true })
-      .getByText(GUJI),
-  ).toBeVisible()
+      .getByRole('region', { name: 'Favourite recipes' })
+      .locator(`a[href="/recipes/${iterationId}"]`),
+  ).toHaveCount(0)
 })
 
 test('write a recipe from scratch, iterate on it, and favourite one exact iteration', async ({
@@ -387,7 +421,7 @@ test('write a recipe from scratch, iterate on it, and favourite one exact iterat
   // It is listed on the user's page and links straight to that iteration.
   await page.goto('/me')
   await page
-    .getByRole('region', { name: 'Favourite iterations' })
+    .getByRole('region', { name: 'Favourite recipes' })
     .getByRole('link', {
       name: `Original recipe for Home Roaster · ${coffee}`,
     })

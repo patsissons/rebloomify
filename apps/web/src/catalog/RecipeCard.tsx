@@ -13,6 +13,7 @@ import {
   CUP_TYPE_LABELS,
   approximateCount,
   INGEST_FAILURE_MESSAGES,
+  ingestFailureSchema,
   originTag,
   regionLabel,
   roastTag,
@@ -31,7 +32,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { BrewDialog } from '@/brews/BrewDialog'
-import { logEntryBrew } from '@/lib/api'
+import { ApiError, logEntryBrew } from '@/lib/api'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
 const PUBLISHER_BADGES = {
@@ -142,12 +143,21 @@ export function RecipeCard({
    */
   compare?: { picked: boolean; disabled: boolean; onToggle: () => void }
 }) {
-  const { user, favourites, toggleFavourite } = useSession()
+  const {
+    user,
+    favouriteIterations,
+    favouriteEntry,
+    toggleIterationFavourite,
+  } = useSession()
+  // The recipe this card stands for, once it is stored here: favouriting
+  // from the card stores it, after which the card knows it too.
+  const [storedHere, setStoredHere] = useState<string | null>(null)
+  const recipeId = entry.iterationId ?? storedHere
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // Where the brew just logged from this card can be seen.
   const [loggedBrew, setLoggedBrew] = useState<string | null>(null)
-  const favourite = favourites.has(entry.id)
+  const favourite = recipeId !== null && favouriteIterations.has(recipeId)
   // The count came with the page and already includes this visitor's
   // favourite if they had one; only changes made on this card adjust it.
   const [countChange, setCountChange] = useState(0)
@@ -166,10 +176,20 @@ export function RecipeCard({
     setBusy(true)
     setProblem(null)
     try {
-      await toggleFavourite(entry.id)
+      // A favourite is of a recipe: the one this card stands for, which
+      // is stored first if nobody has kept it yet.
+      if (recipeId) await toggleIterationFavourite(recipeId)
+      else setStoredHere(await favouriteEntry(entry.id))
       setCountChange((change) => change + (favourite ? -1 : 1))
-    } catch {
-      setProblem('Could not update favourites. Please try again.')
+    } catch (error) {
+      const reason = ingestFailureSchema.safeParse(
+        error instanceof ApiError ? error.reason : null,
+      )
+      setProblem(
+        reason.success
+          ? INGEST_FAILURE_MESSAGES[reason.data]
+          : 'Could not update favourites. Please try again.',
+      )
     } finally {
       setBusy(false)
     }

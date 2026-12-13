@@ -88,9 +88,6 @@ const removeEntries = (db: D1Database, where: string, value: string) => {
   const ids = `SELECT id FROM catalog_entries
      WHERE source_id = '${REBLOOM_SOURCE_ID}' AND ${where}`
   return [
-    db
-      .prepare(`DELETE FROM favourites WHERE catalog_entry_id IN (${ids})`)
-      .bind(value),
     db.prepare(`DELETE FROM catalog_fts WHERE rowid IN (${ids})`).bind(value),
     db
       .prepare(

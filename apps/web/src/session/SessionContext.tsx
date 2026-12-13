@@ -11,7 +11,7 @@ import {
   fetchFavourites,
   setIterationFavourite,
   fetchSession,
-  setFavourite,
+  favouriteEntry as favouriteEntryRequest,
   type SessionUser,
 } from '@/lib/api'
 
@@ -21,10 +21,12 @@ interface SessionValue {
   user: SessionUser | null
   /** Record a change to the signed-in person made on this page. */
   updateUser: (changes: Partial<SessionUser>) => void
-  favourites: ReadonlySet<number>
-  /** Add or remove a favourite; resolves once the server has it. */
-  toggleFavourite: (entryId: number) => Promise<void>
-  /** Ids of the exact iterations this user has favourited. */
+  /**
+   * Favourite the recipe a catalogue card stands for, storing it first if
+   * need be. Resolves with that recipe's id once the server has it.
+   */
+  favouriteEntry: (entryId: number) => Promise<string>
+  /** Ids of the recipes this user has favourited. */
   favouriteIterations: ReadonlySet<string>
   toggleIterationFavourite: (iterationId: string) => Promise<void>
 }
@@ -33,8 +35,7 @@ const SessionContext = createContext<SessionValue>({
   ready: false,
   user: null,
   updateUser: () => {},
-  favourites: new Set(),
-  toggleFavourite: async () => {},
+  favouriteEntry: async () => '',
   favouriteIterations: new Set(),
   toggleIterationFavourite: async () => {},
 })
@@ -50,7 +51,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ready: boolean
     user: SessionUser | null
   }>({ ready: false, user: null })
-  const [favourites, setFavourites] = useState<ReadonlySet<number>>(new Set())
   const [favouriteIterations, setFavouriteIterations] = useState<
     ReadonlySet<string>
   >(new Set())
@@ -65,9 +65,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // being signed out.
         fetchFavourites(controller.signal)
           .then((mine) => {
-            setFavourites(new Set(mine.entryIds))
             setFavouriteIterations(
-              new Set(mine.iterations.map((item) => item.iterationId)),
+              new Set(mine.map((item) => item.iterationId)),
             )
           })
           .catch(() => {})
@@ -86,19 +85,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
-  const toggleFavourite = useCallback(
-    async (entryId: number) => {
-      const next = !favourites.has(entryId)
-      await setFavourite(entryId, next)
-      setFavourites((current) => {
-        const updated = new Set(current)
-        if (next) updated.add(entryId)
-        else updated.delete(entryId)
-        return updated
-      })
-    },
-    [favourites],
-  )
+  const favouriteEntry = useCallback(async (entryId: number) => {
+    const iterationId = await favouriteEntryRequest(entryId)
+    setFavouriteIterations((current) => new Set(current).add(iterationId))
+    return iterationId
+  }, [])
 
   const toggleIterationFavourite = useCallback(
     async (iterationId: string) => {
@@ -118,16 +109,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       updateUser,
-      favourites,
-      toggleFavourite,
+      favouriteEntry,
       favouriteIterations,
       toggleIterationFavourite,
     }),
     [
       state,
       updateUser,
-      favourites,
-      toggleFavourite,
+      favouriteEntry,
       favouriteIterations,
       toggleIterationFavourite,
     ],

@@ -11,21 +11,18 @@ import {
   SESSION_COOKIE,
   type SessionUser,
 } from '../auth/sessions'
-import { listFavouriteEntries } from '../catalog/search'
 import {
   createIteration,
   deleteIteration,
   ensureStoredEntry,
   ensureStoredShareLink,
   getRecipeDetail,
-  listFavouriteIds,
   listFavouriteIterations,
   listIterationsForUser,
   previewEntryRecipe,
   previewShareLink,
   publishIteration,
   searchIterations,
-  setFavourite,
   setIterationFavourite,
   unpublishIteration,
   updateIteration,
@@ -87,42 +84,30 @@ export function recipeRoutes(shareFetcher: typeof fetch = fetch) {
     return c.json(result.preview)
   })
 
+  /**
+   * Favourite a catalogue recipe. Favourites are of recipes, so this
+   * stores the recipe first (the coffee's first recipe, for one made
+   * here) and favourites that. Undo it as for any recipe.
+   */
   routes.put('/catalog/:id/favourite', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
     const id = entryId(c)
     if (!id) return c.json({ error: 'not-found' }, 404)
-    // Favouriting also stores the recipe, so it can be brewed or remixed
-    // later. A recipe that cannot be loaded can still be a favourite.
     const result = await ensureStoredEntry(c.env.DB, user, id, shareFetcher)
-    if (!result.ok && result.reason === 'not-found') {
-      return c.json({ error: 'not-found' }, 404)
+    if (!result.ok) {
+      return c.json({ error: result.reason }, INGEST_STATUS[result.reason])
     }
-    await setFavourite(c.env.DB, user.id, id, true)
-    return c.json({
-      favourite: true,
-      iterationId: result.ok ? result.iterationId : null,
-    })
-  })
-
-  routes.delete('/catalog/:id/favourite', async (c) => {
-    const user = await currentUser(c)
-    if (!user) return signInRequired(c)
-    const id = entryId(c)
-    if (!id) return c.json({ error: 'not-found' }, 404)
-    await setFavourite(c.env.DB, user.id, id, false)
-    return c.json({ favourite: false })
+    await setIterationFavourite(c.env.DB, user.id, result.iterationId, true)
+    return c.json({ favourite: true, iterationId: result.iterationId })
   })
 
   routes.get('/me/favourites', async (c) => {
     const user = await currentUser(c)
-    if (!user) return c.json({ ids: [], items: [], iterations: [] })
-    const [ids, items, iterations] = await Promise.all([
-      listFavouriteIds(c.env.DB, user.id),
-      c.req.query('items') ? listFavouriteEntries(c.env.DB, user.id) : [],
-      listFavouriteIterations(c.env.DB, user.id),
-    ])
-    return c.json({ ids, items, iterations })
+    if (!user) return c.json({ iterations: [] })
+    return c.json({
+      iterations: await listFavouriteIterations(c.env.DB, user.id),
+    })
   })
 
   /** Favourite one exact iteration (PUT) or undo it (DELETE). */

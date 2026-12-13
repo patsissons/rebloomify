@@ -196,7 +196,7 @@ export const updateIterationSchema = z.object({
 })
 export type UpdateIteration = z.infer<typeof updateIterationSchema>
 
-/** A favourited iteration, as listed on the user's own page. */
+/** A favourited recipe, as listed on a person's pages. */
 export const favouriteIterationSchema = z.object({
   iterationId: z.string(),
   /** The recipe's own name, when it has one. */

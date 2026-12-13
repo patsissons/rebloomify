@@ -105,6 +105,7 @@ const second = iteration('i2', {
 const detail: RecipeDetail = {
   iteration: second,
   brewable,
+  brewableEditBlock: 'forbidden',
   lineage: [root, second],
   children: [
     iteration('i3', {

@@ -1,15 +1,10 @@
 import { useState } from 'react'
-import { iterationLabel, profilePath } from '@rebloomify/core'
+import { profilePath } from '@rebloomify/core'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { RecipeCard } from '@/catalog/RecipeCard'
 import { BrewList } from '@/brews/BrewList'
-import {
-  fetchFavouriteEntries,
-  fetchFavourites,
-  fetchMyIterations,
-  fetchMyBrews,
-} from '@/lib/api'
+import { fetchFavourites, fetchMyIterations, fetchMyBrews } from '@/lib/api'
+import { FavouriteRecipes } from './FavouriteRecipes'
 import { RecipeList } from './RecipeList'
 import { UsernameForm } from '@/profiles/UsernameForm'
 import { useLoad } from '@/lib/useLoad'
@@ -34,8 +29,7 @@ export function MePage() {
 
 function MyRecipes() {
   const recipes = useLoad('my-recipes', fetchMyIterations)
-  const favourites = useLoad('my-favourites', fetchFavouriteEntries)
-  const mine = useLoad('my-favourite-iterations', fetchFavourites)
+  const favourites = useLoad('my-favourites', fetchFavourites)
   const { user } = useSession()
   const [brewsVersion, setBrewsVersion] = useState(0)
   const brews = useLoad('my-brews', fetchMyBrews, brewsVersion)
@@ -79,57 +73,16 @@ function MyRecipes() {
         )}
       </section>
 
-      <section
-        aria-label="Favourite iterations"
-        className="flex flex-col gap-3"
-      >
+      <section aria-label="Favourite recipes" className="flex flex-col gap-3">
         <h2 className="text-2xl font-semibold tracking-tight">
-          Favourite iterations
+          Favourite recipes
         </h2>
-        {mine.status === 'ready' &&
-          (mine.data.iterations.length === 0 ? (
-            <p className="text-muted-foreground">
-              None yet. Use the heart on any iteration of a recipe.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {mine.data.iterations.map((item) => (
-                <li key={item.iterationId} className="rounded-lg border p-3">
-                  <Link
-                    to={`/recipes/${item.iterationId}`}
-                    className="font-medium underline-offset-4 hover:underline"
-                  >
-                    {iterationLabel({
-                      name: item.name,
-                      baseId: item.root ? null : item.iterationId,
-                    })}{' '}
-                    for {item.brewableLabel}
-                  </Link>
-                  <p className="text-muted-foreground text-sm">
-                    by {item.authorName}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ))}
-      </section>
-
-      <section aria-label="Favourites" className="flex flex-col gap-3">
-        <h2 className="text-2xl font-semibold tracking-tight">
-          Favourite catalogue recipes
-        </h2>
-        {favourites.status === 'ready' &&
-          (favourites.data.length === 0 ? (
-            <p className="text-muted-foreground">
-              No favourites yet. Use the heart on any recipe.
-            </p>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {favourites.data.map((entry) => (
-                <RecipeCard key={entry.id} entry={entry} />
-              ))}
-            </div>
-          ))}
+        {favourites.status === 'ready' && (
+          <FavouriteRecipes
+            recipes={favourites.data}
+            empty="None yet. Use the heart on any recipe."
+          />
+        )}
       </section>
     </div>
   )

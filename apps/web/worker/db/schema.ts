@@ -308,20 +308,6 @@ export const iterations = sqliteTable(
   ],
 )
 
-export const favourites = sqliteTable(
-  'favourites',
-  {
-    userId: text('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    catalogEntryId: integer('catalog_entry_id')
-      .notNull()
-      .references(() => catalogEntries.id),
-    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.catalogEntryId] })],
-)
-
 /**
  * A user's session with xBloom's Recipe Hub, obtained by approving a QR
  * login in the xBloom app (no password is ever involved). The token is
@@ -339,8 +325,8 @@ export const hubSessions = sqliteTable('hub_sessions', {
 })
 
 /**
- * A user's favourite of one exact iteration (as opposed to `favourites`,
- * which bookmarks a catalogue recipe).
+ * A user's favourite recipe. Favourites are only ever of recipes: the
+ * heart on a catalogue card favourites the recipe the card stands for.
  */
 export const iterationFavourites = sqliteTable(
   'iteration_favourites',

@@ -682,7 +682,7 @@ test('compare iterations side by side, and any two recipes', async ({
   await expect(table.getByRole('row', { name: /Dose/ })).toContainText('15 g')
 
   // Any other recipe: found by searching.
-  await page.getByRole('link', { name: 'Compare with another recipe' }).click()
+  await page.getByRole('link', { name: 'Compare', exact: true }).click()
   await expect(page).toHaveURL(/\/compare\?a=/)
   await page.getByLabel('Find the second recipe').fill(`Compare B ${number}`)
   const choice = page.getByTestId('compare-choice')
@@ -919,6 +919,21 @@ test('only the owner of one of two coffees can merge them, and only its owner ed
     name: `Owned coffee mine ${number}`,
   })
   const strangerPage = await stranger.newPage()
+  // The owner can also change the coffee from its recipe's page; nobody
+  // else is offered that.
+  await page.goto(`/recipes/${first.iterationId}`)
+  await page.getByRole('button', { name: 'Edit coffee' }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'Edit this coffee' }),
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await strangerPage.goto(`/recipes/${first.iterationId}`)
+  await expect(
+    strangerPage.getByRole('link', { name: 'Compare', exact: true }),
+  ).toBeVisible()
+  await expect(
+    strangerPage.getByRole('button', { name: 'Edit coffee' }),
+  ).toHaveCount(0)
   await strangerPage.goto(`/reblooms/${first.brewableId}`)
   await strangerPage.getByRole('button', { name: 'Merge into another' }).click()
   const dialog = strangerPage.getByRole('dialog', {
