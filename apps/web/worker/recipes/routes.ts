@@ -24,7 +24,6 @@ import {
   previewEntryRecipe,
   previewShareLink,
   publishIteration,
-  redirectedBranch,
   searchIterations,
   setFavourite,
   setIterationFavourite,
@@ -168,14 +167,6 @@ export function recipeRoutes(shareFetcher: typeof fetch = fetch) {
       viewer?.id ?? null,
     )
     return detail ? c.json(detail) : c.json({ error: 'not-found' }, 404)
-  })
-
-  /** Where a recipe page from before iterations stood alone now leads. */
-  routes.get('/branches/:id', async (c) => {
-    const iterationId = await redirectedBranch(c.env.DB, c.req.param('id'))
-    return iterationId
-      ? c.json({ iterationId })
-      : c.json({ error: 'not-found' }, 404)
   })
 
   /** Save a recipe: see `createIterationSchema` for the forms it takes. */

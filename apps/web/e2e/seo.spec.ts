@@ -120,9 +120,6 @@ test('a recipe, its coffee and its author are sent as readable pages', async ({
     `Test seo${number} — xBloom recipes and brews | ReBloomify`,
   )
   expect(profile).toContain(`href="/recipes/${iterationId}"`)
-  expect(await (await request.get('/reblooms')).text()).toContain(
-    '<h1>ReBlooms</h1>',
-  )
 
   // The site map lists all three, and robots.txt points at it.
   const map = await request.get('/sitemap.xml')
@@ -146,21 +143,12 @@ test('a recipe, its coffee and its author are sent as readable pages', async ({
   ).toBeVisible()
   await expect(page.getByRole('region', { name: 'Recipe' })).toBeVisible()
   await expect(page.locator('#root > main')).toHaveCount(0)
-
-  // A recipe page from before each recipe had its own answers "not found"
-  // unless it was one, in which case it leads on.
-  expect((await request.get('/branches/nothing-here')).status()).toBe(404)
 })
 
 test('missing pages answer "not found"; personal pages are kept out of search', async ({
   request,
 }) => {
-  for (const path of [
-    '/recipes/nope',
-    '/branches/nope',
-    '/reblooms/nope',
-    '/users/nope',
-  ]) {
+  for (const path of ['/recipes/nope', '/reblooms/nope', '/users/nope']) {
     const response = await request.get(path)
     expect(response.status(), path).toBe(404)
     const html = await response.text()

@@ -40,7 +40,7 @@ test('iterate on a catalogue recipe, publish it, edit it and iterate again', asy
   // Start with no xBloom hub account connected, whatever an earlier run of
   // this test left behind.
   await page.request.delete('/api/hub/connect')
-  await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
+  await page.goto(`/?author=official&q=${encodeURIComponent(GUJI)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
 
   await card.getByRole('button', { name: 'Remix' }).click()
@@ -246,7 +246,7 @@ test('iterate on a catalogue recipe, publish it, edit it and iterate again', asy
 
   // The catalogue card counts what comes from the recipe and links to it:
   // the published recipe plus the two just saved (and any from other runs).
-  await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
+  await page.goto(`/?author=official&q=${encodeURIComponent(GUJI)}`)
   const history = page
     .getByTestId('recipe-card')
     .filter({ hasText: GUJI })
@@ -274,7 +274,7 @@ test('favourites are remembered and listed', async ({ page }) => {
   const id = await entryId(page.request, GUJI)
   await page.request.delete(`/api/catalog/${id}/favourite`)
 
-  await page.goto(`/?q=${encodeURIComponent(GUJI)}`)
+  await page.goto(`/?author=official&q=${encodeURIComponent(GUJI)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
   const count = card.getByTestId('favourite-count')
   const before = Number(await count.textContent())
@@ -478,11 +478,11 @@ test('a community recipe that names an official recipe is based on it', async ({
 test('recipes that cannot be loaded say why', async ({ page }) => {
   await page.request.post('/api/dev/login')
 
-  await page.goto('/?q=Huila')
+  await page.goto('/?author=official&q=Huila')
   await page.getByRole('button', { name: 'Remix' }).click()
   await expect(page.getByRole('alert')).toContainText('without its pours')
 
-  await page.goto('/?q=House+Espresso')
+  await page.goto('/?author=official&q=House+Espresso')
   await page.getByRole('button', { name: 'Remix' }).click()
   await expect(page.getByRole('alert')).toContainText('xBloom did not respond')
 })
@@ -649,13 +649,15 @@ test('opening a recipe in the editor stores nothing until it is saved', async ({
   const title = 'Look, do not save'
   const stored = async () => {
     const result = await (
-      await page.request.get(`/api/catalog?q=${encodeURIComponent(title)}`)
+      await page.request.get(
+        `/api/catalog?author=official&q=${encodeURIComponent(title)}`,
+      )
     ).json()
     const { iterationId, iterations } = result.items[0]
     return { iterationId, iterations }
   }
 
-  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  await page.goto(`/?author=official&q=${encodeURIComponent(title)}`)
   await page.getByRole('button', { name: 'Remix' }).click()
   await expect(
     page.getByRole('heading', { name: `New iteration: ${title}` }),
@@ -685,7 +687,8 @@ test('opening a recipe in the editor stores nothing until it is saved', async ({
   await page.goto('/')
 
   // Nothing was stored for the recipe.
-  expect(await stored()).toEqual({ iterationId: null, iterations: 0 })
+  // (The recipe itself counts as one.)
+  expect(await stored()).toEqual({ iterationId: null, iterations: 1 })
 })
 
 test('fill in the coffee details from a photo of the bag', async ({ page }) => {
@@ -1363,7 +1366,7 @@ test('view a catalogue recipe without keeping it', async ({
   expect(seeded.ok()).toBe(true)
 
   await page.request.post(`/api/dev/login?as=viewer${number}`)
-  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  await page.goto(`/?author=official&q=${encodeURIComponent(title)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: title })
   await card.getByRole('button', { name: `View ${title}` }).click()
   await expect(page).toHaveURL(/\/recipes\/entry\/\d+$/)
@@ -1376,7 +1379,9 @@ test('view a catalogue recipe without keeping it', async ({
   // Looking stored nothing.
   const id = Number(page.url().split('/').at(-1))
   const listed = await (
-    await request.get(`/api/catalog?q=${encodeURIComponent(title)}`)
+    await request.get(
+      `/api/catalog?author=official&q=${encodeURIComponent(title)}`,
+    )
   ).json()
   const found = listed.items[0]
   expect(found.id).toBe(id)
@@ -1387,7 +1392,7 @@ test('view a catalogue recipe without keeping it', async ({
   await expect(page).toHaveURL(new RegExp(`/remix/entry/${id}$`))
 
   // Once it is stored (favouriting does that), View opens its own page.
-  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  await page.goto(`/?author=official&q=${encodeURIComponent(title)}`)
   await card.getByRole('button', { name: /favourite/i }).click()
   await expect(card.getByTestId('favourite-count')).toHaveText('1')
   await page.reload()

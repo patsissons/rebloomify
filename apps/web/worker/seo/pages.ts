@@ -250,34 +250,6 @@ export function profilePage(
   }
 }
 
-/** ReBlooms: the coffees, teas and recipes people have acted on. */
-export function rebloomsPage(
-  brewables: Brewable[],
-  iterations: Iteration[],
-): PageMeta {
-  return {
-    title: `ReBlooms — coffees, teas and recipes for xBloom | ${SITE}`,
-    description:
-      'The coffees and teas xBloom owners have saved, brewed or remixed a recipe for, and the recipes themselves.',
-    path: '/reblooms',
-    body: [
-      '<h1>ReBlooms</h1>',
-      '<h2>Coffees and teas</h2>',
-      brewables.length === 0
-        ? '<p>None yet.</p>'
-        : `<ul>${brewables
-            .map(
-              (brewable) =>
-                `<li>${link(`/reblooms/${brewable.id}`, brewableLabel(brewable))} ${escapeHtml(
-                  plural(brewable.recipes, 'recipe'),
-                )}</li>`,
-            )
-            .join('')}</ul>`,
-      `<h2>Recipes</h2>${iterationListHtml(iterations)}`,
-    ].join(''),
-  }
-}
-
 /** What was brewed: the recipe's name and the coffee it is for. */
 const brewedWhat = (brew: Brew) =>
   `${brew.recipeLabel} for ${brew.brewableLabel}`

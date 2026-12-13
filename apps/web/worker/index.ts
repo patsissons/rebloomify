@@ -30,6 +30,7 @@ import {
   searchCatalog,
   searchTags,
 } from './catalog/search'
+import { syncAllBrewableEntries } from './catalog/reblooms'
 import { syncHubCatalog, upsertCatalogEntries } from './catalog/sync'
 
 const app = new Hono<{ Bindings: Env }>().basePath('/api')
@@ -99,7 +100,13 @@ app.use('/admin/*', async (c, next) => {
 })
 
 // Run the catalogue sync now instead of waiting for the daily schedule.
-app.post('/admin/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))
+app.post('/admin/sync', async (c) =>
+  c.json({
+    ...(await syncHubCatalog(c.env.DB)),
+    // Also bring the listing of coffees made here up to date.
+    reblooms: await syncAllBrewableEntries(c.env.DB),
+  }),
+)
 
 // Change a brewable's details on someone's behalf: only its owner can
 // otherwise, and not at all when it came from xBloom.
@@ -194,6 +201,8 @@ if (import.meta.env.DEV) {
     const items = await c.req.json<unknown[]>()
     const entries = items.flatMap((item) => mapHubItem(item, 'coffee') ?? [])
     await upsertCatalogEntries(c.env.DB, HUB_SOURCE_ID, entries)
+    // Coffees made in a database from before they were listed.
+    await syncAllBrewableEntries(c.env.DB)
     await rebuildCatalogTags(c.env.DB)
     return c.json({ stored: entries.length })
   })
@@ -294,7 +303,9 @@ export default {
   },
   async scheduled(_controller, env) {
     const result = await syncHubCatalog(env.DB)
-    console.log('catalogue sync', JSON.stringify(result))
+    // A safety net: coffees made here are listed as they change.
+    const reblooms = await syncAllBrewableEntries(env.DB)
+    console.log('catalogue sync', JSON.stringify({ ...result, reblooms }))
   },
 } satisfies ExportedHandler<Env>
 

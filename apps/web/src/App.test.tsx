@@ -25,7 +25,8 @@ const entry: CatalogEntry = {
   syncedAt: Date.UTC(2026, 11, 1),
   favourites: 3,
   iterationId: null,
-  iterations: 0,
+  brewableId: null,
+  iterations: 1,
   shareUrl: 'https://share-h5.xbloom.com/?id=abc',
   sourceUrl: 'https://collective.xbloom.com/recipe/1',
 }
@@ -398,7 +399,7 @@ describe('App', () => {
     expect(within(card).queryByText('Official')).toBeNull()
   })
 
-  it('links to a recipe’s iterations once it has a branch', async () => {
+  it('counts a recipe’s iterations, and links to them once it is stored', async () => {
     stubApi(
       onePage([
         entry,
@@ -408,15 +409,16 @@ describe('App', () => {
     render(<App />)
     const cards = await screen.findAllByTestId('recipe-card')
 
-    // No branch yet: the control keeps its place but has nothing to open.
+    // Not stored here yet: the recipe itself counts as one, and the control
+    // keeps its place but has nothing to open.
     expect(
       within(cards[0]!).queryByRole('link', { name: /iteration/ }),
     ).toBeNull()
     const none = within(cards[0]!).getByRole('button', {
-      name: 'No iterations yet',
+      name: '1 iteration, not stored here yet',
     })
     expect(none).toBeDisabled()
-    expect(none).toHaveTextContent('0')
+    expect(none).toHaveTextContent('1')
     const link = within(cards[1]!).getByRole('link', {
       name: '4 iterations: view history and remixes',
     })

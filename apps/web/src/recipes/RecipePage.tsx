@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Coffee as CoffeeIcon, Heart, Pencil } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import {
   brewableLabel,
   formatRating,
@@ -16,12 +16,7 @@ import { BrewDialog } from '@/brews/BrewDialog'
 import { BrewList } from '@/brews/BrewList'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  fetchIterationBrews,
-  fetchMovedBranch,
-  fetchRecipe,
-  logIterationBrew,
-} from '@/lib/api'
+import { fetchIterationBrews, fetchRecipe, logIterationBrew } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { Comparison } from '@/recipes/Comparison'
 import { RecipeView } from '@/recipes/RecipeView'
@@ -61,23 +56,6 @@ export function RecipePage() {
       onChanged={() => setVersion((current) => current + 1)}
     />
   )
-}
-
-/** Recipe pages from before each iteration had one: sends on to it. */
-export function MovedRecipePage() {
-  const { branchId = '' } = useParams()
-  const navigate = useNavigate()
-  const moved = useLoad(`moved-recipe:${branchId}`, (signal) =>
-    fetchMovedBranch(branchId, signal),
-  )
-  const target = moved.status === 'ready' ? moved.data : null
-  useEffect(() => {
-    if (target) void navigate(`/recipes/${target}`, { replace: true })
-  }, [navigate, target])
-  if (moved.status === 'error') {
-    return <p role="alert">That recipe could not be found.</p>
-  }
-  return <p>Loading…</p>
 }
 
 function RecipeDetailView({

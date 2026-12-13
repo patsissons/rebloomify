@@ -14,7 +14,7 @@ test('API health endpoint responds', async ({ request }) => {
 test('catalogue API searches, filters and never returns brew parameters', async ({
   request,
 }) => {
-  const response = await request.get('/api/catalog?q=test+roasters')
+  const response = await request.get('/api/catalog?q=testbed+roasters')
   const page = await response.json()
 
   expect(page.total).toBe(3)
@@ -25,7 +25,7 @@ test('catalogue API searches, filters and never returns brew parameters', async 
   expect(page.items[0].title).toBe('Test Roasters Guji Natural')
 
   const washed = await (
-    await request.get('/api/catalog?q=test+roasters&tags=washed')
+    await request.get('/api/catalog?q=testbed+roasters&tags=washed')
   ).json()
   expect(washed.items.map((item: { title: string }) => item.title)).toEqual([
     'Test Roasters Huila Washed',
@@ -42,7 +42,7 @@ test('search and filter the catalogue, then open a recipe at its source', async 
 
   await page
     .getByRole('searchbox', { name: 'Search recipes' })
-    .fill('test roasters')
+    .fill('testbed roasters')
   await expect(page.getByRole('status')).toHaveText('3 recipes')
   await expect(page.getByTestId('recipe-card')).toHaveCount(3)
 
@@ -61,7 +61,7 @@ test('search and filter the catalogue, then open a recipe at its source', async 
   ).toHaveAttribute('href', 'https://collective.xbloom.com/recipe/900002')
 
   // Filters live in the URL, so a reload keeps them.
-  await expect(page).toHaveURL(/q=test\+roasters&machine=original/)
+  await expect(page).toHaveURL(/q=testbed\+roasters&machine=original/)
   await page.reload()
   await expect(page.getByRole('status')).toHaveText('1 recipe')
 
@@ -98,15 +98,22 @@ test('page has link-preview metadata and its image is served', async ({
 })
 
 test('community filter narrows to user-submitted recipes', async ({ page }) => {
-  await page.goto('/?q=kenya+AA')
+  // Among xBloom's hub recipes this search finds one, from the community.
+  await page.goto('/?q=dial-in+kenya&author=community')
   await expect(page.getByRole('status')).toHaveText('1 recipe')
+  await expect(page.getByTestId('recipe-card')).toContainText('by Sam')
 
   await page.getByLabel('Published by').selectOption('official')
   await expect(page.getByRole('status')).toHaveText('0 recipes')
 
+  // Coffees made on ReBloomify are a third kind of publisher: Sam's hub
+  // recipe is not among them.
+  await page.getByLabel('Published by').selectOption('rebloom')
+  await expect(page).toHaveURL(/author=rebloom/)
+  await expect(page.getByText('by Sam')).toHaveCount(0)
+
   await page.getByLabel('Published by').selectOption('community')
   await expect(page.getByRole('status')).toHaveText('1 recipe')
-  await expect(page.getByTestId('recipe-card')).toContainText('by Sam')
   await expect(page).toHaveURL(/author=community/)
 })
 
@@ -134,7 +141,7 @@ test.describe('theme', () => {
 test('include and exclude tags, from a card and by searching', async ({
   page,
 }) => {
-  await page.goto('/?q=test+roasters')
+  await page.goto('/?q=testbed+roasters')
   await expect(page.getByRole('status')).toHaveText('3 recipes')
 
   // Include from a card: only the two natural-process fixtures remain.
@@ -202,7 +209,7 @@ test('roast and growing region filter as tags; badges set the dropdowns', async 
     (
       (
         await (
-          await request.get(`/api/catalog?q=test+roasters&${query}`)
+          await request.get(`/api/catalog?q=testbed+roasters&${query}`)
         ).json()
       ).items as { title: string }[]
     )
@@ -220,7 +227,7 @@ test('roast and growing region filter as tags; badges set the dropdowns', async 
   expect(await titles('tags=roast:nonsense')).toEqual([])
 
   // UI: roast and region chips add namespaced tags.
-  await page.goto('/?q=test+roasters')
+  await page.goto('/?q=testbed+roasters')
   const guji = page
     .getByTestId('recipe-card')
     .filter({ hasText: 'Guji Natural' })
@@ -254,7 +261,7 @@ test('roast and growing region filter as tags; badges set the dropdowns', async 
 })
 
 test('everything clickable shows a pointer cursor', async ({ page }) => {
-  await page.goto('/?q=test+roasters&tags=Natural')
+  await page.goto('/?q=testbed+roasters&tags=Natural')
   const card = page.getByTestId('recipe-card').first()
   await expect(card).toBeVisible()
 

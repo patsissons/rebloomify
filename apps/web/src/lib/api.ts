@@ -264,18 +264,6 @@ export async function fetchRecipe(
   )
 }
 
-/** Where a recipe page from before iterations stood alone now leads. */
-export async function fetchMovedBranch(
-  branchId: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  const body = await getJson(
-    `/api/branches/${encodeURIComponent(branchId)}`,
-    signal,
-  )
-  return z.object({ iterationId: z.string() }).parse(body).iterationId
-}
-
 /** The signed-in person's own recipes, most recently changed first. */
 export async function fetchMyIterations(
   signal?: AbortSignal,

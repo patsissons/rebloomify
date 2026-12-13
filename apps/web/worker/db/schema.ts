@@ -308,15 +308,6 @@ export const iterations = sqliteTable(
   ],
 )
 
-/**
- * Where the pages of recipes from before iterations stood on their own
- * (`/branches/:id`) now lead.
- */
-export const branchRedirects = sqliteTable('branch_redirects', {
-  branchId: text('branch_id').primaryKey(),
-  iterationId: text('iteration_id').notNull(),
-})
-
 export const favourites = sqliteTable(
   'favourites',
   {

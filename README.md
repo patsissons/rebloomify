@@ -21,6 +21,16 @@ The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/
 - `GET /api/catalog/facets` — filter values with counts.
 - `GET /api/catalog/tags?q=` — live tag search (partial, case-insensitive; up to 12 matches, prefix matches first). It reads the `catalog_tags` index, which is rebuilt at the end of every sync.
 
+### Coffees made on ReBloomify
+
+The home page lists everything in one place. A coffee or tea made here is in the catalogue too, as an entry of a second source, `rebloomify` (`apps/web/worker/catalog/reblooms.ts`), so search, tags and filters cover it like any xBloom recipe.
+
+- **Published by** has three values: xBloom official, Community (xBloom's hub) and **ReBloom** (`author=rebloom`). A card's publisher badge sets the filter.
+- A brewable has a ReBloom entry unless its first recipe came from an xBloom recipe the catalogue already lists; then that listing stands for it. A recipe pasted by share link, which xBloom's hub does not list, is listed as a ReBloom.
+- A ReBloom card stands for the coffee's root recipe: **View**, **Remix**, **Brew** and the heart act on it, and **All recipes** opens the coffee's page. It has no xBloom link.
+- The entry follows the brewable: it is written when a coffee is created, changed, merged or deleted (`syncBrewableEntry`), and the daily sync brings every one up to date as a safety net (`syncAllBrewableEntries`, also run by `POST /api/admin/sync`).
+- **The count on a card** (the branch icon) is how many recipes it stands for: the recipe itself plus everything based on it, or for a ReBloom every recipe for the coffee. It is never less than 1. An xBloom recipe nobody has stored yet shows 1 with the control disabled, since there is nothing here to open until it is stored.
+
 ### Growing regions
 
 Sources describe origin as free text in many spellings and languages. `growingRegions` in `packages/core/src/regions.ts` normalises it to a country (`Ethiopia`) and, where the text names a well-known area, a country and area (`Ethiopia/Guji`). An area always implies its country, a blend yields several countries, and recipes with no origin fall back to their title. Add spellings or areas to the table in that file; a resync applies them. Roaster location is not captured, and the sources' recipe lists do not say who roasted the coffee (a recipe's full record sometimes does: see Tea, below).
@@ -38,7 +48,7 @@ brewable  ──<  iteration  ──<  brew
 (a coffee or tea)   (a recipe)      (one person's cup)
 ```
 
-- A **brewable** is one coffee or tea (`brewables` table; on screen it is a coffee or a tea, and the page that lists them is **ReBlooms**). It is owned by whoever created it.
+- A **brewable** is one coffee or tea (`brewables` table; on screen it is a coffee or a tea; one made here is a **ReBloom**). It is owned by whoever created it.
 - An **iteration** is a recipe (`iterations` table). Every recipe is an iteration. A brewable's first recipe is its **root**; every other one is based on exactly one other iteration of the same brewable (`parent_id`, `baseId` in the API). There is no separate "branch": a branch is just where two iterations share a base, so a brewable's recipes form a tree. A unique index allows one root per brewable.
 - A **brew** is one person's report of brewing one exact iteration (`brews` table).
 
@@ -80,12 +90,11 @@ The catalogue holds links, not recipes. A recipe's settings are fetched from xBl
 ### Pages
 
 - **A recipe's page** (`/recipes/:iterationId`, `RecipePage.tsx`) shows the recipe, the coffee it is for, its lineage (from the root down to it, each linked), a comparison with any recipe it descends from, brews of it, and the recipes based on it.
-- **A coffee's page** (`/reblooms/:id`) shows its details and photo, who owns it, every recipe for it (each saying what it is based on) and recent brews. **ReBlooms** (`/reblooms`) searches coffees by name, roaster or growing region, or (with the **Recipes** switch, `/reblooms?show=recipes`) the recipes themselves by name, author, coffee or roaster (`searchIterations`).
+- **A coffee's page** (`/reblooms/:id`) shows its details and photo, who owns it, every recipe for it (each saying what it is based on) and recent brews. Coffees are found on the home page, where each one made here is listed next to xBloom's recipes (see The catalogue). `GET /api/recipes?q=` searches the recipes themselves by name, author, coffee or roaster (`searchIterations`); the compare page uses it.
 - **Favourites come in two kinds.** A catalogue favourite bookmarks a catalogue recipe and stores it. An iteration favourite marks one exact recipe (the heart on its page); both are listed on the person's own page.
 - The editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's own recipes. Coffee details are only on the form for a new coffee; otherwise the recipe is for the coffee it is based on.
 - The comparison has two views (`apps/web/src/recipes/Comparison.tsx`): **Changes only**, a short list of what changed, and **Side by side**, every setting of both in two columns with the differing rows highlighted (`compareRecipes` in `apps/web/src/recipes/describe.ts`).
 - **Compare recipes** (`/compare?a=…&b=…`) compares any two recipes. A side is a recipe saved here (its iteration id), which can be stepped back through its lineage, or a recipe straight from the xBloom catalogue that nobody has saved (`entry:<catalogue id>`). A missing side is chosen by searching both. Comparing a catalogue recipe reads it from xBloom for the comparison and stores nothing. Comparing starts from a recipe's page, from a card on the home page, or from any list of recipes: each has a **Compare** button, and picking two offers **Compare these two** (`CompareBar.tsx`).
-- **Old addresses.** Before every recipe had a page of its own, a recipe page was `/branches/:id`. Those addresses lead to the latest iteration that recipe had (`branch_redirects`, filled once by the migration).
 
 API: `POST /api/iterations`, `GET`/`PATCH`/`DELETE /api/iterations/:id`, `GET /api/me/iterations`, `GET /api/recipes?q=`, `POST /api/share-link/preview`, `POST /api/share-link/import`, `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `POST`/`DELETE /api/iterations/:id/publish`, `PUT`/`DELETE /api/iterations/:id/favourite`, `POST /api/iterations/:id/hub-share`, `GET /api/reblooms?q=`, `GET`/`PATCH`/`DELETE /api/reblooms/:id`, `POST /api/reblooms/:id/merge`.
 
@@ -149,7 +158,7 @@ xBloom stores a tea recipe exactly like a coffee one: the brewer is the tea brew
 - **Ranges.** `TEA_LIMITS` in `packages/core/src/recipe.ts` comes from the full records of the 48 tea recipes on xBloom's hub (3–15 g of tea, ratio up to 1:90, 2–5 steeps of up to 90 ml, steeping up to 345 s). `limitsFor(recipe)` picks tea or Studio ranges, and the compatibility note uses them.
 - **Words.** For a tea recipe the editor, recipe view and diffs say "Steep 1", "Steep time" and "Tea"; the coffee details read "Tea" and "Producer".
 - **Starting one.** `/new?type=tea` starts from a two-steep default (`STARTER_TEA_RECIPE`).
-- **Shared record.** A tea attaches to a shared record like a coffee does, marked `kind: 'tea'` and shown with a Tea badge under ReBlooms.
+- **Shared record.** A tea attaches to a shared record like a coffee does, marked `kind: 'tea'` and shown with a Tea badge.
 
 xBloom's recipe records also name the roaster (or tea producer) of its own pods, so a stored xBloom recipe carries the roaster where the record gives one, and its shared coffee is matched on name and roaster. The catalogue list still has no roaster: only the full record does.
 
@@ -252,7 +261,7 @@ REBLOOMIFY_MEDIA=off pnpm run deploy
 
 The site is a single-page app, so on its own every address would send the same HTML. For the public pages the Worker fills that HTML in before sending it (`apps/web/worker/seo`):
 
-- **Recipes** (`/recipes/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id` or `/u/:username`), **brews** (`/brews/:id`), the **feed** (`/feed`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
+- **Recipes** (`/recipes/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id` or `/u/:username`), **brews** (`/brews/:id`) and the **feed** (`/feed`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
 - A recipe, coffee, brew or person that does not exist answers 404 and is marked `noindex`.
 - Personal pages and tools (`/me`, `/settings`, `/new`, `/remix/*`, `/compare`) are marked `noindex`.
 - `/sitemap.xml` lists every recipe, coffee and profile; `/robots.txt` points at it and keeps crawlers out of `/api/` (photos excepted).

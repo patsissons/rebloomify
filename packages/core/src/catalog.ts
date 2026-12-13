@@ -41,8 +41,15 @@ export const catalogEntrySchema = z.object({
    */
   iterationId: z.string().nullable(),
   /**
-   * Recipes on ReBloomify that come from this one: the recipe as published
-   * plus every iteration based on it, directly or not.
+   * For a coffee or tea made on ReBloomify (source `rebloomify`), its
+   * brewable; null for an xBloom recipe.
+   */
+  brewableId: z.string().nullable().default(null),
+  /**
+   * How many recipes this stands for: the recipe itself plus every
+   * iteration based on it, directly or not (for a ReBloomify coffee, every
+   * recipe for it). Never less than 1: an xBloom recipe nobody has stored
+   * yet is still one recipe.
    */
   iterations: z.number().int(),
   shareUrl: z.string(),
@@ -53,8 +60,17 @@ export type CatalogEntry = z.infer<typeof catalogEntrySchema>
 export const catalogSortSchema = z.enum(['relevance', 'popular', 'title'])
 export type CatalogSort = z.infer<typeof catalogSortSchema>
 
-/** Who published a recipe: xBloom itself, or a community member. */
-export const catalogAuthorSchema = z.enum(['official', 'community'])
+/**
+ * The catalogue source for coffees and teas made on ReBloomify, listed
+ * next to xBloom's recipes.
+ */
+export const REBLOOM_SOURCE_ID = 'rebloomify'
+
+/**
+ * Who published a recipe: xBloom itself, a community member on xBloom's
+ * hub, or someone on ReBloomify.
+ */
+export const catalogAuthorSchema = z.enum(['official', 'community', 'rebloom'])
 export type CatalogAuthor = z.infer<typeof catalogAuthorSchema>
 
 export const MAX_TAG_FILTERS = 8
@@ -179,6 +195,7 @@ export function approximateCount(count: number): string {
 export const AUTHOR_LABELS = {
   official: 'xBloom official',
   community: 'Community',
+  rebloom: 'ReBloom',
 } as const
 
 export const MACHINE_LABELS = {

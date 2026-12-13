@@ -2,7 +2,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { STARTER_RECIPE, type CoffeeDetails } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
-import { getBrewable } from '../brewables/store'
+import { editBrewable, getBrewable, mergeBrewable } from '../brewables/store'
+import { catalogFacets, searchCatalog } from '../catalog/search'
 import { logBrew } from '../brews/store'
 import { testDatabase, testUser } from '../testing/d1'
 import { devShareFetcher } from './devShareFetcher'
@@ -10,15 +11,18 @@ import {
   createIteration,
   deleteBrewable,
   deleteIteration,
+  ensureStoredEntry,
   ensureStoredShareLink,
   getIteration,
   getRecipeDetail,
   listIterationsForBrewable,
   listIterationsForUser,
-  redirectedBranch,
+  previewEntryRecipe,
   searchIterations,
   updateIteration,
 } from './store'
+
+const LINK = 'https://share-h5.xbloom.com/?id=TESTDYN4242'
 
 let db: D1Database
 let alex: SessionUser
@@ -362,8 +366,6 @@ describe('deleting a brewable', () => {
 })
 
 describe('recipes stored from xBloom', () => {
-  const LINK = 'https://share-h5.xbloom.com/?id=TESTDYN4242'
-
   it('belong to whoever stored them, with a brewable that keeps xBloom’s details', async () => {
     const stored = await ensureStoredShareLink(db, alex, LINK, devShareFetcher)
     if (!stored.ok) throw new Error(stored.reason)
@@ -431,14 +433,161 @@ describe('recipes stored from xBloom', () => {
   })
 })
 
-describe('old recipe addresses', () => {
-  it('lead to the iteration they were moved to', async () => {
+describe('coffees made here are listed in the catalogue', () => {
+  const listed = async () =>
+    (
+      await searchCatalog(db, {
+        author: 'rebloom',
+        tags: [],
+        notTags: [],
+        page: 1,
+      })
+    ).items
+
+  it('lists a new coffee as a ReBloom, standing for its root recipe', async () => {
+    const made = await save(alex, {
+      coffee: coffee('Harvest Moon', {
+        roaster: 'Agro',
+        origin: 'Peru, Sumatra',
+        process: 'Washed',
+        roast: 4,
+      }),
+    })
+    await save(sam, { baseId: made.iterationId })
+    const [entry] = await listed()
+    expect(entry).toMatchObject({
+      sourceId: 'rebloomify',
+      title: 'Agro · Harvest Moon',
+      author: 'Alex',
+      official: false,
+      recipeType: 'coffee',
+      machine: 'studio',
+      roast: 4,
+      origins: ['Peru', 'Sumatra'],
+      processes: ['Washed'],
+      regions: expect.arrayContaining(['Peru', 'Indonesia']) as string[],
+      brewableId: made.brewableId,
+      iterationId: made.iterationId,
+      // Every recipe for the coffee.
+      iterations: 2,
+    })
+    // It is found by searching, and by its tags, like any catalogue entry.
+    const found = await searchCatalog(db, {
+      q: 'harvest agro',
+      tags: ['Washed', 'roast:medium-dark'],
+      notTags: [],
+      page: 1,
+    })
+    expect(found.items.map((item) => item.id)).toEqual([entry!.id])
+    // xBloom's own recipes are told apart from it.
+    for (const author of ['official', 'community'] as const) {
+      expect(
+        (await searchCatalog(db, { author, tags: [], notTags: [], page: 1 }))
+          .items,
+      ).toEqual([])
+    }
+    expect((await catalogFacets(db)).authors).toEqual([
+      { value: 'rebloom', count: 1 },
+    ])
+  })
+
+  it('follows the coffee as it is corrected, merged and deleted', async () => {
+    const first = await save(alex, { coffee: coffee('Guij Natural') })
+    const second = await save(alex, { coffee: coffee('Guji Lot 4') })
+    await editBrewable(db, alex.id, first.brewableId, {
+      name: 'Guji Natural',
+      roaster: null,
+      roasterRegion: null,
+      origin: 'Ethiopia',
+      process: null,
+      varietal: null,
+      roast: null,
+      pageUrl: null,
+    })
+    expect((await listed()).map((item) => item.title).sort()).toEqual([
+      'Guji Lot 4',
+      'Guji Natural',
+    ])
+    await mergeBrewable(db, alex.id, second.brewableId, first.brewableId)
+    expect(await listed()).toMatchObject([
+      { title: 'Guji Natural', origins: ['Ethiopia'], iterations: 2 },
+    ])
+    await deleteBrewable(db, alex.id, first.brewableId)
+    expect(await listed()).toEqual([])
+  })
+
+  it('acts on the root recipe when its card is favourited, brewed or iterated on', async () => {
+    const made = await save(alex, { coffee: coffee('Harvest Moon') })
+    const [entry] = await listed()
+    expect(await ensureStoredEntry(db, sam, entry!.id)).toEqual({
+      ok: true,
+      iterationId: made.iterationId,
+      brewableId: made.brewableId,
+    })
+    expect(await previewEntryRecipe(db, entry!.id)).toMatchObject({
+      ok: true,
+      preview: { existing: { iterationId: made.iterationId } },
+    })
+  })
+
+  it('leaves a coffee out when xBloom’s own listing already stands for it', async () => {
     await db
       .prepare(
-        `INSERT INTO branch_redirects (branch_id, iteration_id) VALUES ('b1', 'i9')`,
+        `INSERT INTO sources (id, name, url) VALUES ('h', 'H', 'https://h.test')`,
       )
       .run()
-    expect(await redirectedBranch(db, 'b1')).toBe('i9')
-    expect(await redirectedBranch(db, 'other')).toBeNull()
+    await db
+      .prepare(
+        `INSERT INTO catalog_entries (source_id, external_id, recipe_id, title,
+           author, official, recipe_type, machine, origins, varietals,
+           processes, flavors, share_url, source_url)
+         VALUES ('h', '1', '4243', 'Listed', 'xBloom', 1, 'coffee', 'studio',
+           '[]', '[]', '[]', '[]',
+           'https://share-h5.xbloom.com/?id=TESTDYN4243', 'https://h.test/1')`,
+      )
+      .run()
+    const entryId = (await db
+      .prepare('SELECT id FROM catalog_entries')
+      .first<{ id: number }>())!.id
+    const stored = await ensureStoredEntry(db, alex, entryId, devShareFetcher)
+    expect(stored.ok).toBe(true)
+    // The recipe is stored and counted on xBloom's listing…
+    const all = await searchCatalog(db, { tags: [], notTags: [], page: 1 })
+    expect(all.items).toHaveLength(1)
+    expect(all.items[0]).toMatchObject({
+      sourceId: 'h',
+      brewableId: null,
+      iterations: 1,
+    })
+    expect(all.items[0]!.iterationId).not.toBeNull()
+    // …and its coffee is not listed a second time as a ReBloom.
+    expect(await listed()).toEqual([])
+    // A recipe pasted by link, which xBloom's catalogue does not list, is.
+    const pasted = await ensureStoredShareLink(db, alex, LINK, devShareFetcher)
+    expect(pasted.ok).toBe(true)
+    expect(await listed()).toHaveLength(1)
+  })
+
+  it('counts an xBloom recipe nobody has stored as one recipe', async () => {
+    await db
+      .prepare(
+        `INSERT INTO sources (id, name, url) VALUES ('h', 'H', 'https://h.test')`,
+      )
+      .run()
+    await db
+      .prepare(
+        `INSERT INTO catalog_entries (source_id, external_id, title, author,
+           official, recipe_type, origins, varietals, processes, flavors,
+           share_url, source_url)
+         VALUES ('h', '1', 'Unstored', 'xBloom', 1, 'coffee', '[]', '[]', '[]',
+           '[]', 'https://share-h5.xbloom.com/?id=TESTAAAA', 'https://h.test/1')`,
+      )
+      .run()
+    const { items } = await searchCatalog(db, {
+      tags: [],
+      notTags: [],
+      page: 1,
+    })
+    expect(items[0]).toMatchObject({ iterationId: null, iterations: 1 })
   })
 })

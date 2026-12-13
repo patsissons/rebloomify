@@ -6,6 +6,7 @@ import {
   type BrewableChange,
   type EditBrewable,
 } from '@rebloomify/core'
+import { syncBrewableEntry } from '../catalog/reblooms'
 import { ulid } from '../lib/id'
 
 /**
@@ -392,6 +393,7 @@ export async function editBrewable(
         now,
       ),
   ])
+  await syncBrewableEntry(db, id)
   return { ok: true }
 }
 
@@ -522,6 +524,9 @@ export async function mergeBrewable(
         now,
       ),
   ])
+  // The merged coffee leaves the catalogue; the other may have changed.
+  await syncBrewableEntry(db, fromId)
+  await syncBrewableEntry(db, intoId)
   return { ok: true }
 }
 
@@ -640,6 +645,7 @@ export async function revertBrewableChange(
         .bind(nameKey, roasterKey),
       mark,
     ])
+    await syncBrewableEntry(db, change.brewable_id)
     return { ok: true, brewableId: change.brewable_id }
   }
 
@@ -718,5 +724,7 @@ export async function revertBrewableChange(
       .bind(rootId, change.brewable_id, row.id),
     mark,
   ])
+  await syncBrewableEntry(db, row.id)
+  await syncBrewableEntry(db, change.brewable_id)
   return { ok: true, brewableId: row.id }
 }

@@ -91,7 +91,7 @@ test('log a brew from the catalogue; it shows on the recipe, your page and your 
   const who = `brewer${unique()}`
   await page.request.post(`/api/dev/login?as=${who}`)
   const title = 'Test Roasters Guji Natural'
-  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  await page.goto(`/?author=official&q=${encodeURIComponent(title)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: title })
 
   await card.getByRole('button', { name: 'Brew' }).click()
@@ -343,24 +343,40 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   expect(secondDetail.iteration.baseId).toBe(first.iterationId)
   expect(secondDetail.brewable.rootIterationId).toBe(first.iterationId)
 
-  // Find the coffee by searching, and see both recipes on its page.
+  // The coffee is in the catalogue on the home page, next to xBloom's
+  // recipes, published as a ReBloom. Find it by searching.
   await page.goto('/')
-  await page.getByRole('link', { name: 'ReBlooms' }).click()
-  await page.getByLabel('Search ReBlooms').fill(`prueba ${number} tostador`)
-  const result = page.getByTestId('brewable')
-  await expect(result).toHaveCount(1)
-  // Switching to Recipes lists the recipes made for it instead: the same
-  // search, one list at a time.
-  await page.getByRole('button', { name: 'Recipes', exact: true }).click()
-  await expect(page).toHaveURL(/show=recipes/)
-  await expect(page.getByTestId('recipe')).toHaveCount(2)
-  await expect(page.getByTestId('brewable')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Coffees and teas' }).click()
-  await expect(page.getByTestId('recipe')).toHaveCount(0)
-  await expect(result).toHaveCount(1)
-  await expect(result).toContainText(`Café Tostador · Finca Prueba ${number}`)
-  await expect(result).toContainText('2 recipes')
-  await result.click()
+  await page
+    .getByRole('searchbox', { name: 'Search recipes' })
+    .fill(`prueba ${number} tostador`)
+  const card = page.getByTestId('recipe-card')
+  await expect(card).toHaveCount(1)
+  await expect(card).toContainText(`Café Tostador · Finca Prueba ${number}`)
+  await expect(card).toContainText(`by Test first${number}`)
+  await expect(card).toContainText('Made on ReBloomify')
+  // It counts every recipe for the coffee and has no xBloom page to open.
+  await expect(
+    card.getByRole('link', { name: '2 iterations: view history and remixes' }),
+  ).toHaveAttribute('href', `/recipes/${first.iterationId}`)
+  await expect(card.getByRole('link', { name: 'Open on xBloom' })).toHaveCount(
+    0,
+  )
+  // Its badge filters to coffees made here; xBloom's filters leave it out.
+  await card
+    .getByRole('button', {
+      name: 'Show only coffees and teas made on ReBloomify',
+    })
+    .click()
+  await expect(page).toHaveURL(/author=rebloom/)
+  await expect(card).toHaveCount(1)
+  await page.getByLabel('Published by').selectOption('official')
+  await expect(page.getByText('No recipes match')).toBeVisible()
+  await page.getByLabel('Published by').selectOption('rebloom')
+  await card
+    .getByRole('link', {
+      name: `All recipes for Café Tostador · Finca Prueba ${number}`,
+    })
+    .click()
   await expect(
     page.getByRole('heading', { name: `Finca Prueba ${number}` }),
   ).toBeVisible()
@@ -564,7 +580,6 @@ test('write a tea recipe from scratch', async ({ page }) => {
 })
 
 test('search recipes by title, author, coffee or roaster', async ({
-  page,
   request,
 }) => {
   const number = unique()
@@ -592,17 +607,6 @@ test('search recipes by title, author, coffee or roaster', async ({
   expect(await search(`1_0%_sure ${number}`)).toEqual([])
   // With nothing typed, recipes are listed without a filter.
   expect((await search('')).length).toBeGreaterThan(0)
-
-  // On the page, the recipe links to itself and to its author.
-  await page.goto('/reblooms?show=recipes')
-  await page.getByLabel('Search ReBlooms').fill(`zesty ${number}`)
-  const found = page
-    .getByRole('region', { name: 'Recipes' })
-    .getByTestId('recipe')
-  await expect(found).toHaveCount(1)
-  await expect(found).toContainText(`by Test finder${number}`)
-  await found.getByRole('link', { name: /Zesty/ }).click()
-  await expect(page).toHaveURL(new RegExp(`/recipes/${made.iterationId}$`))
 })
 
 test('compare iterations side by side, and any two recipes', async ({
@@ -756,7 +760,9 @@ test('compare a saved recipe with one straight from the xBloom catalogue', async
 
   // Comparing it has not saved it on ReBloomify.
   const found = await (
-    await page.request.get(`/api/catalog?q=${encodeURIComponent(UNSAVED)}`)
+    await page.request.get(
+      `/api/catalog?author=official&q=${encodeURIComponent(UNSAVED)}`,
+    )
   ).json()
   expect(found.items[0].iterationId).toBeNull()
 
@@ -777,7 +783,9 @@ test('pick two recipes to compare from their cards on the home page', async ({
   page,
 }) => {
   await page.request.post('/api/dev/login')
-  await page.goto(`/?q=${encodeURIComponent('Look, do not save')}`)
+  await page.goto(
+    `/?author=official&q=${encodeURIComponent('Look, do not save')}`,
+  )
   const card = (title: string) =>
     page.getByTestId('recipe-card').filter({ hasText: title })
   await card('Look, do not save')

@@ -3,7 +3,7 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
-import { MovedRecipePage, RecipePage } from './recipes/RecipePage'
+import { RecipePage } from './recipes/RecipePage'
 import { ComparePage } from './recipes/ComparePage'
 import { MePage } from './recipes/MePage'
 import {
@@ -14,7 +14,6 @@ import {
   RemixPage,
 } from './recipes/RemixPage'
 import { BrewablePage } from './brewables/BrewablePage'
-import { BrewablesPage } from './brewables/BrewablesPage'
 import { BrewPage } from './feed/BrewPage'
 import { FeedPage } from './feed/FeedPage'
 import { EntryViewPage } from '@/catalog/EntryViewPage'
@@ -68,9 +67,6 @@ function Shell() {
         {/* Wraps on the narrowest phones instead of widening the page. */}
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="ghost" size="sm">
-            <Link to="/reblooms">ReBlooms</Link>
-          </Button>
-          <Button asChild variant="ghost" size="sm">
             <Link to="/feed">Feed</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
@@ -94,7 +90,6 @@ function Shell() {
           <Route path="/remix/entry/:entryId" element={<RemixEntryPage />} />
           <Route path="/recipes/entry/:entryId" element={<EntryViewPage />} />
           <Route path="/remix/link" element={<RemixLinkPage />} />
-          <Route path="/reblooms" element={<BrewablesPage />} />
           <Route path="/reblooms/:brewableId" element={<BrewablePage />} />
           <Route path="/users/:userId" element={<ProfilePage />} />
           <Route path="/u/:userId" element={<ProfilePage />} />
@@ -103,7 +98,6 @@ function Shell() {
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/edit/:iterationId" element={<EditRecipePage />} />
           <Route path="/recipes/:iterationId" element={<RecipePage />} />
-          <Route path="/branches/:branchId" element={<MovedRecipePage />} />
           <Route path="/compare" element={<ComparePage />} />
           <Route path="/me" element={<MePage />} />
           <Route path="/settings" element={<SettingsPage />} />

@@ -10,7 +10,7 @@ describe('mapHubItem', () => {
       externalId: '900001',
       recipeId: '123456',
       title: 'Test Roasters Guji Natural',
-      author: 'Test Roasters',
+      author: 'Testbed Roasters',
       official: true,
       recipeType: 'coffee',
       machine: 'studio',

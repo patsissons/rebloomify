@@ -1,6 +1,7 @@
 import {
   CATALOG_PAGE_SIZE,
   ORIGIN_TAG_PREFIX,
+  REBLOOM_SOURCE_ID,
   regionFromTag,
   roastFromTag,
   ROAST_TAG_PREFIX,
@@ -19,6 +20,7 @@ export interface EntryRow {
   source_name: string
   title: string
   author: string
+  external_id: string
   official: number
   recipe_type: CatalogEntry['recipeType']
   machine: CatalogEntry['machine']
@@ -61,6 +63,7 @@ export function toEntry(row: EntryRow): CatalogEntry {
     syncedAt: row.last_seen_at * 1000,
     favourites: row.favourite_count,
     iterationId: row.iteration_id,
+    brewableId: row.source_id === REBLOOM_SOURCE_ID ? row.external_id : null,
     iterations: row.iteration_count,
     shareUrl: row.share_url,
     sourceUrl: row.source_url,
@@ -104,13 +107,22 @@ export function tagCondition(tag: string): {
  */
 const FAVOURITE_COUNT = `(SELECT count(*) FROM favourites fc
   WHERE fc.catalog_entry_id = e.id) AS favourite_count,
-  (SELECT si.id FROM iterations si
-   WHERE si.catalog_entry_id = e.id ORDER BY si.id LIMIT 1) AS iteration_id,
-  (WITH RECURSIVE tree(id) AS (
-     SELECT id FROM iterations WHERE catalog_entry_id = e.id
-     UNION
-     SELECT i.id FROM iterations i JOIN tree t ON i.parent_id = t.id
-   ) SELECT count(*) FROM tree) AS iteration_count`
+  CASE WHEN e.source_id = '${REBLOOM_SOURCE_ID}'
+    THEN (SELECT ri.id FROM iterations ri
+          WHERE ri.brewable_id = e.external_id AND ri.parent_id IS NULL)
+    ELSE (SELECT si.id FROM iterations si
+          WHERE si.catalog_entry_id = e.id ORDER BY si.id LIMIT 1)
+  END AS iteration_id,
+  CASE WHEN e.source_id = '${REBLOOM_SOURCE_ID}'
+    THEN (SELECT count(*) FROM iterations ri
+          WHERE ri.brewable_id = e.external_id)
+    -- An xBloom recipe nobody has stored yet is still one recipe.
+    ELSE max(1, (WITH RECURSIVE tree(id) AS (
+       SELECT id FROM iterations WHERE catalog_entry_id = e.id
+       UNION
+       SELECT i.id FROM iterations i JOIN tree t ON i.parent_id = t.id
+     ) SELECT count(*) FROM tree))
+  END AS iteration_count`
 
 export async function searchCatalog(
   db: D1Database,
@@ -138,8 +150,10 @@ export async function searchCatalog(
     where.push('e.recipe_type = ?')
     params.push(query.type)
   }
-  if (query.author) {
-    where.push('e.official = ?')
+  if (query.author === 'rebloom') {
+    where.push(`e.source_id = '${REBLOOM_SOURCE_ID}'`)
+  } else if (query.author) {
+    where.push(`e.official = ? AND e.source_id <> '${REBLOOM_SOURCE_ID}'`)
     params.push(query.author === 'official' ? 1 : 0)
   }
   for (const tag of query.tags) {
@@ -198,9 +212,12 @@ export async function catalogFacets(db: D1Database): Promise<CatalogFacets> {
   >([
     db.prepare('SELECT count(*) AS total FROM catalog_entries'),
     db.prepare(
-      `SELECT CASE official WHEN 1 THEN 'official' ELSE 'community' END AS value,
+      `SELECT CASE WHEN source_id = '${REBLOOM_SOURCE_ID}' THEN 'rebloom'
+           WHEN official = 1 THEN 'official' ELSE 'community' END AS value,
          count(*) AS count
-       FROM catalog_entries GROUP BY official ORDER BY official DESC`,
+       FROM catalog_entries GROUP BY value
+       ORDER BY CASE value WHEN 'official' THEN 0 WHEN 'community' THEN 1
+         ELSE 2 END`,
     ),
     group('machine'),
     group('cup_type'),

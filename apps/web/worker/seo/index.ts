@@ -3,14 +3,8 @@ import {
   getRecipeDetail,
   listIterationsForBrewable,
   listIterationsForUser,
-  redirectedBranch,
-  searchIterations,
 } from '../recipes/store'
-import {
-  getBrewable,
-  redirectedBrewableId,
-  searchBrewables,
-} from '../brewables/store'
+import { getBrewable, redirectedBrewableId } from '../brewables/store'
 import { getBrew, getPublicUser, listComments, listFeed } from '../brews/store'
 import {
   brewPage,
@@ -20,7 +14,6 @@ import {
   privatePage,
   profilePage,
   recipePage,
-  rebloomsPage,
   type PageMeta,
 } from './pages'
 
@@ -39,13 +32,6 @@ export async function pageFor(
   pathname: string,
 ): Promise<PageMeta | null> {
   if (PRIVATE.test(pathname)) return privatePage(pathname)
-  if (/^\/reblooms\/?$/.test(pathname)) {
-    const [brewables, iterations] = await Promise.all([
-      searchBrewables(db, '', 100),
-      searchIterations(db, '', 100),
-    ])
-    return rebloomsPage(brewables, iterations)
-  }
   if (/^\/feed\/?$/.test(pathname)) {
     const { brews } = await listFeed(db, {
       scope: 'everyone',
@@ -54,21 +40,15 @@ export async function pageFor(
     })
     return feedPage(brews)
   }
-  const match =
-    /^\/(recipes|branches|reblooms|users|u|brews)\/([^/]+)\/?$/.exec(pathname)
+  const match = /^\/(recipes|reblooms|users|u|brews)\/([^/]+)\/?$/.exec(
+    pathname,
+  )
   if (!match) return null
   const [, kind, rawId] = match
   const id = decodeURIComponent(rawId!)
   if (kind === 'recipes') {
     const detail = await getRecipeDetail(db, id, null)
     return detail ? recipePage(detail) : notFoundPage(pathname, 'recipe')
-  }
-  if (kind === 'branches') {
-    // Recipe pages from before every iteration had a page of its own.
-    const moved = await redirectedBranch(db, id)
-    return moved
-      ? { ...privatePage(pathname), redirect: `/recipes/${moved}` }
-      : notFoundPage(pathname, 'recipe')
   }
   if (kind === 'brews') {
     const brew = await getBrew(db, id)
@@ -223,7 +203,6 @@ export async function sitemap(db: D1Database): Promise<string> {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     entry('/'),
-    entry('/reblooms'),
     entry('/feed'),
     ...brewables!.results
       .filter(safe)

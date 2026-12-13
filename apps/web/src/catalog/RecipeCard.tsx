@@ -33,6 +33,18 @@ import { BrewDialog } from '@/brews/BrewDialog'
 import { logEntryBrew } from '@/lib/api'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
+const PUBLISHER_BADGES = {
+  official: 'Official',
+  community: 'Community',
+  rebloom: 'ReBloom',
+} as const
+
+const PUBLISHER_FILTERS = {
+  official: 'Show only official xBloom recipes',
+  community: 'Show only community recipes',
+  rebloom: 'Show only coffees and teas made on ReBloomify',
+} as const
+
 interface Chip {
   /** The tag added to the filters when the chip is clicked. */
   tag: string
@@ -191,6 +203,14 @@ export function RecipeCard({
       : []),
   ]
 
+  // Who published it: xBloom, someone on xBloom's hub, or someone here.
+  const publisher = entry.brewableId
+    ? 'rebloom'
+    : entry.official
+      ? 'official'
+      : 'community'
+  const iterations = `${entry.iterations} ${entry.iterations === 1 ? 'iteration' : 'iterations'}`
+
   return (
     <Card data-testid="recipe-card" className="flex flex-col">
       <CardHeader>
@@ -199,13 +219,9 @@ export function RecipeCard({
           <span>by {entry.author}</span>
           <FilterBadge
             variant="secondary"
-            label={entry.official ? 'Official' : 'Community'}
-            describe={`Show only ${entry.official ? 'official xBloom' : 'community'} recipes`}
-            onClick={
-              onFilter &&
-              (() =>
-                onFilter('author', entry.official ? 'official' : 'community'))
-            }
+            label={PUBLISHER_BADGES[publisher]}
+            describe={PUBLISHER_FILTERS[publisher]}
+            onClick={onFilter && (() => onFilter('author', publisher))}
           />
         </CardDescription>
       </CardHeader>
@@ -281,23 +297,26 @@ export function RecipeCard({
               <Link
                 to={`/recipes/${entry.iterationId}`}
                 title="See this recipe's iterations and remixes"
-                aria-label={`${entry.iterations} ${entry.iterations === 1 ? 'iteration' : 'iterations'}: view history and remixes`}
+                aria-label={`${iterations}: view history and remixes`}
               >
                 <GitBranch aria-hidden="true" />
                 {entry.iterations}
               </Link>
             </Button>
           ) : (
-            // Always in the row so every card lines up; there is nothing
-            // to open until someone favourites, brews or remixes it.
+            // The recipe itself counts as one. There is nothing to open
+            // until someone favourites, brews or iterates on it, which is
+            // what stores it here.
             <Button
               variant="ghost"
               size="sm"
               disabled
-              aria-label="No iterations yet"
+              aria-label={`${iterations}, not stored here yet`}
+              title="Not stored here yet: favourite, brew or remix it to keep it"
               className="gap-1.5 px-2 tabular-nums"
             >
-              <GitBranch aria-hidden="true" />0
+              <GitBranch aria-hidden="true" />
+              {entry.iterations}
             </Button>
           )}
           <Button
@@ -344,17 +363,29 @@ export function RecipeCard({
           >
             <Eye aria-hidden="true" /> View
           </Button>
-          <Button asChild size="sm" className="flex-1">
-            <a
-              href={entry.shareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open on xBloom"
-              title="Open on xBloom (new window)"
-            >
-              xBloom <ExternalLink aria-hidden="true" />
-            </a>
-          </Button>
+          {entry.brewableId ? (
+            // Made here: there is no xBloom page, but there is the coffee's.
+            <Button asChild size="sm" className="flex-1">
+              <Link
+                to={`/reblooms/${entry.brewableId}`}
+                aria-label={`All recipes for ${entry.title}`}
+              >
+                All recipes
+              </Link>
+            </Button>
+          ) : (
+            <Button asChild size="sm" className="flex-1">
+              <a
+                href={entry.shareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open on xBloom"
+                title="Open on xBloom (new window)"
+              >
+                xBloom <ExternalLink aria-hidden="true" />
+              </a>
+            </Button>
+          )}
           {compare && (
             <Button
               type="button"
@@ -372,14 +403,18 @@ export function RecipeCard({
           )}
         </div>
         <p className="text-muted-foreground text-xs">
-          <a
-            href={entry.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline-offset-4 hover:underline"
-          >
-            via {entry.sourceName}
-          </a>
+          {entry.brewableId ? (
+            <span>Made on ReBloomify</span>
+          ) : (
+            <a
+              href={entry.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline-offset-4 hover:underline"
+            >
+              via {entry.sourceName}
+            </a>
+          )}
           {entry.likes > 0 && (
             <span
               data-testid="source-likes"

@@ -7,6 +7,7 @@ import {
   isEmptyDiff,
   mapShareRecord,
   parseShareLink,
+  REBLOOM_SOURCE_ID,
   type Brewable,
   type Coffee,
   type CreateIteration,
@@ -23,6 +24,7 @@ import {
 } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
 import { findOrCreateBrewable, getBrewable } from '../brewables/store'
+import { syncBrewableEntry } from '../catalog/reblooms'
 import { ulid } from '../lib/id'
 import { fetchShareRecord } from './share'
 
@@ -395,6 +397,7 @@ export async function createIteration(
 ): Promise<CreateResult> {
   let brewableId: string
   let baseId: string | null
+  let listNew = false
   if (input.baseId) {
     const base = await db
       .prepare('SELECT brewable_id FROM iterations WHERE id = ?1')
@@ -424,6 +427,7 @@ export async function createIteration(
     )
     brewableId = found.id
     baseId = found.created ? null : await rootOf(db, found.id)
+    listNew = found.created
   }
   const iterationId = await insertIteration(db, {
     brewableId,
@@ -434,6 +438,8 @@ export async function createIteration(
     message: input.message,
     recipe: input.recipe,
   })
+  // A new coffee is listed in the catalogue, next to xBloom's recipes.
+  if (listNew) await syncBrewableEntry(db, brewableId)
   return { ok: true, iterationId, brewableId }
 }
 
@@ -548,6 +554,8 @@ export async function deleteIteration(
         ]
       : []),
   ])
+  // A brewable that is gone leaves the catalogue too.
+  if (isRoot) await syncBrewableEntry(db, row.brewable_id)
   return {
     ok: true,
     photoKeys: [
@@ -679,6 +687,7 @@ async function ingestShare(
 
   let brewableId: string | null = null
   let baseId: string | null = null
+  let createdBrewable = false
   if (context.followRelated && shared.relatedOfficial) {
     // A related recipe that cannot be loaded just leaves this one unlinked.
     const related = await ensureStoredRecipe(
@@ -708,6 +717,7 @@ async function ingestShare(
     )
     brewableId = found.id
     baseId = found.created ? null : await rootOf(db, found.id)
+    createdBrewable = found.created
   }
   // A pasted share link may be a recipe the catalogue already lists.
   const catalogEntryId =
@@ -733,6 +743,9 @@ async function ingestShare(
       sourceRecipeId: shared.externalId,
       sourceUrl: context.sourceUrl ?? shareUrl,
     })
+    // A recipe xBloom's catalogue does not list (a pasted link) is listed
+    // as a coffee here; one it does list already stands for itself.
+    if (createdBrewable) await syncBrewableEntry(db, brewableId)
     return { ok: true, iterationId, brewableId }
   } catch (error) {
     // Two people acting on the same recipe at once: the other one's copy.
@@ -748,6 +761,8 @@ async function ingestShare(
 
 interface EntryRef {
   id: number
+  source_id: string
+  external_id: string
   title: string
   author: string
   machine: Machine | null
@@ -756,7 +771,19 @@ interface EntryRef {
 }
 
 const ENTRY_REF =
-  'SELECT id, title, author, machine, share_url, source_url FROM catalog_entries'
+  'SELECT id, source_id, external_id, title, author, machine, share_url, source_url FROM catalog_entries'
+
+/**
+ * The stored recipe a catalogue entry stands for, if it has one. An entry
+ * for a coffee made on ReBloomify stands for that brewable's root.
+ */
+async function storedForEntry(db: D1Database, entry: EntryRef) {
+  if (entry.source_id !== REBLOOM_SOURCE_ID) {
+    return storedIteration(db, 'catalog_entry_id = ?1', entry.id)
+  }
+  const root = await rootOf(db, entry.external_id)
+  return root ? { iterationId: root, brewableId: entry.external_id } : null
+}
 
 async function ingestEntry(
   db: D1Database,
@@ -765,8 +792,12 @@ async function ingestEntry(
   followRelated: boolean,
   fetcher: typeof fetch,
 ): Promise<IngestResult> {
-  const existing = await storedIteration(db, 'catalog_entry_id = ?1', entry.id)
+  const existing = await storedForEntry(db, entry)
   if (existing) return { ok: true, ...existing }
+  // A coffee made here has nothing to fetch: without its root it is gone.
+  if (entry.source_id === REBLOOM_SOURCE_ID) {
+    return { ok: false, reason: 'not-found' }
+  }
   return ingestShare(
     db,
     user,
@@ -884,7 +915,7 @@ export async function previewEntryRecipe(
     .first<EntryRef>()
   if (!entry) return { ok: false, reason: 'not-found' }
 
-  const existing = await storedIteration(db, 'catalog_entry_id = ?1', entry.id)
+  const existing = await storedForEntry(db, entry)
   const stored = existing ? await getIteration(db, existing.iterationId) : null
   if (existing && stored) {
     return {
@@ -900,6 +931,9 @@ export async function previewEntryRecipe(
     }
   }
 
+  if (entry.source_id === REBLOOM_SOURCE_ID) {
+    return { ok: false, reason: 'not-found' }
+  }
   const shareId = parseShareLink(entry.share_url)
   if (!shareId) return { ok: false, reason: 'malformed' }
   const raw = await fetchShareRecord(shareId, fetcher)
@@ -1129,16 +1163,4 @@ export async function listFavouriteIterations(
     authorName: row.authorName,
     brewableLabel: brewableLabel({ name: row.coffee, roaster: row.roaster }),
   }))
-}
-
-/** Where an old recipe page (`/branches/:id`) now leads, if it was one. */
-export async function redirectedBranch(
-  db: D1Database,
-  branchId: string,
-): Promise<string | null> {
-  const row = await db
-    .prepare('SELECT iteration_id FROM branch_redirects WHERE branch_id = ?1')
-    .bind(branchId)
-    .first<{ iteration_id: string }>()
-  return row?.iteration_id ?? null
 }

@@ -108,8 +108,7 @@ async function loadSide(
       },
     }
   }
-  // An address from before recipes stood alone may say `recipe:<id>`.
-  return savedSide(spec.replace(/^recipe:/, ''), signal)
+  return savedSide(spec, signal)
 }
 
 const choiceClass =
