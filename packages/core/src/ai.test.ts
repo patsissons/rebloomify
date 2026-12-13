@@ -250,3 +250,28 @@ describe('AI model choice', () => {
     ).toBe(false)
   })
 })
+
+describe('draftToRecipe water balance', () => {
+  it('never leaves a target of something-and-a-half millilitres', () => {
+    for (const [doseG, ratio] of [
+      [15, 15.5],
+      [15.5, 15],
+      [17, 24.5],
+      [15, 16],
+    ] as const) {
+      const recipe = draftToRecipe(
+        {
+          doseG,
+          ratio,
+          grindSize: 58,
+          rpm: 100,
+          pours: [pour(60, 92), pour(180, 92)],
+        },
+        'coffee',
+      )!
+      expect(recipe.doseG).toBe(doseG)
+      expect(isWaterBalanced(recipe)).toBe(true)
+      expect(Math.abs(recipe.ratio - ratio)).toBeLessThanOrEqual(0.5)
+    }
+  })
+})

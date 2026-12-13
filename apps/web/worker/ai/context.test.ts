@@ -6,7 +6,15 @@ import { createBranch } from '../branches/store'
 import { logBrew } from '../brews/store'
 import { testDatabase, testUser } from '../testing/d1'
 import { devAiFetcher } from './devAiFetcher'
-import { pageText, readPage, similarRecipes } from './context'
+import {
+  officialLines,
+  pageText,
+  rankCatalogEntries,
+  readPage,
+  similarCatalogEntries,
+  similarRecipes,
+  type CatalogCandidate,
+} from './context'
 
 describe('pageText', () => {
   const html = `<html><head><title>Harvest Moon &ndash; Agro</title>
@@ -130,6 +138,8 @@ describe('similarRecipes', () => {
     varietal: null,
     roast: 5,
     url: null,
+    doseG: null,
+    evidence: [],
   }
 
   beforeEach(async () => {
@@ -198,5 +208,131 @@ describe('similarRecipes', () => {
   it('finds nothing when nothing is alike', async () => {
     await add('Unrelated', { process: 'Natural', roast: 1 })
     expect(await similarRecipes(db, wanted)).toEqual([])
+  })
+})
+
+describe('rankCatalogEntries', () => {
+  const entry = (
+    id: number,
+    details: Partial<CatalogCandidate>,
+  ): CatalogCandidate => ({
+    id,
+    title: `Entry ${id}`,
+    shareUrl: `https://share-h5.xbloom.com/?id=TEST${id}`,
+    roast: null,
+    regions: [],
+    processes: [],
+    varietals: [],
+    likes: 0,
+    ...details,
+  })
+  const coffee = {
+    roast: 4,
+    process: 'Washed, Wet Hulled',
+    origin: 'Peru, Sumatra',
+    varietal: null,
+  }
+
+  it('puts the same roast and process first, then shared regions, then likes', () => {
+    const rows = [
+      entry(1, { roast: 1, processes: ['Natural'] }),
+      entry(2, { roast: 4, processes: ['Wet Hulled'], likes: 1 }),
+      entry(3, { roast: 4, processes: ['wet hulled'], likes: 9 }),
+      entry(4, {
+        roast: 4,
+        processes: ['Washed'],
+        regions: ['Indonesia', 'Indonesia/Sumatra'],
+      }),
+      entry(5, { roast: 3 }),
+    ]
+    expect(rankCatalogEntries(rows, coffee, 3).map((row) => row.id)).toEqual([
+      4, 3, 2,
+    ])
+  })
+
+  it('returns nothing when nothing is alike', () => {
+    expect(
+      rankCatalogEntries(
+        [entry(1, { roast: 1, processes: ['Natural'] })],
+        coffee,
+        5,
+      ),
+    ).toEqual([])
+  })
+})
+
+describe('similarCatalogEntries', () => {
+  it('looks only at xBloom’s own Studio coffee recipes', async () => {
+    const db = await testDatabase()
+    await db
+      .prepare(
+        `INSERT INTO sources (id, name, url) VALUES ('s', 'S', 'https://s.test')`,
+      )
+      .run()
+    const add = (
+      externalId: string,
+      official: number,
+      machine: string,
+      recipeType: string,
+    ) =>
+      db
+        .prepare(
+          `INSERT INTO catalog_entries (source_id, external_id, title, author,
+             official, recipe_type, machine, roast, regions, origins, varietals,
+             processes, flavors, likes, share_url, source_url, first_seen_at,
+             last_seen_at)
+           VALUES ('s', ?1, ?1, 'xBloom', ?2, ?4, ?3, 4, '["Peru"]', '[]', '[]',
+             '["Washed"]', '[]', 1, 'https://share-h5.xbloom.com/?id=TESTAAAA',
+             'https://s.test', 0, 0)`,
+        )
+        .bind(externalId, official, machine, recipeType)
+        .run()
+    await add('official-studio', 1, 'studio', 'coffee')
+    await add('community', 0, 'studio', 'coffee')
+    await add('original', 1, 'original', 'coffee')
+    await add('tea', 1, 'studio', 'tea')
+
+    const wanted: DraftRecipeRequest = {
+      kind: 'coffee',
+      name: 'Harvest Moon',
+      roaster: null,
+      origin: 'Peru',
+      process: 'Washed',
+      varietal: null,
+      roast: 4,
+      url: null,
+      doseG: null,
+      evidence: [],
+    }
+    const found = await similarCatalogEntries(db, wanted, 5)
+    expect(found.map((row) => row.title)).toEqual(['official-studio'])
+    expect(
+      await similarCatalogEntries(db, { ...wanted, kind: 'tea' }, 5),
+    ).toEqual([])
+  })
+})
+
+describe('officialLines', () => {
+  it('describes each recipe in one line', () => {
+    expect(
+      officialLines([
+        {
+          entryId: 3,
+          title: 'Sumatra Wet Hulled',
+          recipe: STARTER_RECIPE,
+          roast: 5,
+          process: 'Wet Hulled',
+          origin: null,
+        },
+      ]),
+    ).toEqual([
+      {
+        entryId: 3,
+        title: 'Sumatra Wet Hulled',
+        summary: expect.stringMatching(
+          /^Sumatra Wet Hulled \(Wet Hulled, Dark roast\): 15 g, 1:16, grind .* RPM\. Pours: .* ml at .* C, .*, then .* s\.$/,
+        ) as string,
+      },
+    ])
   })
 })

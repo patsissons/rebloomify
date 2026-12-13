@@ -973,7 +973,9 @@ test('a scanned bag is matched to its coffee, and a recipe is drafted from the r
     'Drafted from the roaster’s advice. Check it before saving',
   )
   await expect(draft.getByRole('status')).toContainText('35 second bloom')
-  await expect(page.getByLabel('Dose (g)')).toHaveValue('16')
+  // The dose in the editor is kept (the model suggested 16 g); the rest
+  // of the recipe is the draft's.
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
   await expect(page.getByLabel('Grind', { exact: true })).toHaveValue('62')
   const sources = draft.getByRole('list', { name: 'Sources' })
   await expect(sources.getByRole('listitem')).toHaveCount(1)
@@ -987,7 +989,7 @@ test('a scanned bag is matched to its coffee, and a recipe is drafted from the r
 
   // Undo brings back the recipe the draft replaced.
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await expect(page.getByLabel('Grind', { exact: true })).not.toHaveValue('62')
 
   // A coffee the model finds nothing usable for is a failure, said plainly.
   await page.getByLabel('Coffee', { exact: true }).fill('Unsearchable')
@@ -1051,7 +1053,7 @@ test('start a new recipe from one photo of the bag, connecting AI on the way', a
   await expect(start).toBeEnabled()
 
   // One photo fills in the coffee, names the recipe and drafts it.
-  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await expect(page.getByLabel('Grind', { exact: true })).not.toHaveValue('62')
   await card
     .getByLabel('Photo of the bag to start from')
     .setInputFiles('e2e/fixtures/bag.png')
@@ -1067,11 +1069,12 @@ test('start a new recipe from one photo of the bag, connecting AI on the way', a
   await expect(page.getByLabel('Coffee', { exact: true })).toHaveValue(
     'La Esperanza Lot 12',
   )
-  await expect(page.getByLabel('Dose (g)')).toHaveValue('16')
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await expect(page.getByLabel('Grind', { exact: true })).toHaveValue('62')
   await expect(page.getByRole('img', { name: 'The coffee bag' })).toBeVisible()
   // Undo brings back the recipe the draft replaced.
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await expect(page.getByLabel('Grind', { exact: true })).not.toHaveValue('62')
 
   // Pasting a key connects without leaving the page.
   const other = await browser.newContext()
@@ -1180,7 +1183,18 @@ test('draft again on your own recipe, with the roaster’s page and a clear reas
     'https://roaster.test/la-esperanza',
   )
   await expect(draft.getByTestId('draft-page-problem')).toHaveCount(0)
-  await expect(page.getByLabel('Dose (g)')).toHaveValue('16')
+  await expect(page.getByLabel('Grind', { exact: true })).toHaveValue('62')
+
+  // The draft is made for the dose in the editor.
+  await page.getByLabel('Dose (g)').fill('18')
+  await again.click()
+  await expect(draft.getByRole('status')).toContainText(
+    'Read from the page given.',
+  )
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('18')
+  await expect(
+    page.getByRole('note', { name: 'xBloom compatibility' }),
+  ).toHaveCount(0)
   await page.getByRole('button', { name: 'Save iteration' }).click()
   await expect(page).toHaveURL(/\/branches\//)
   await expect(page.getByText('Iteration 2').first()).toBeVisible()
@@ -1284,13 +1298,16 @@ test('choose which model reads bags and which drafts recipes', async ({
   const card = page.getByRole('listitem', { name: 'OpenRouter' })
   const scan = card.getByLabel('Reading a bag photo')
   const draft = card.getByLabel('Drafting a recipe')
-  await expect(scan).toHaveValue('anthropic/claude-haiku-5.5')
-  await expect(draft).toHaveValue('anthropic/claude-sonnet-5.5')
+  await expect(scan).toHaveValue('deepseek/deepseek-v4.1-flash-1017')
+  await expect(draft).toHaveValue('deepseek/deepseek-v4.1-flash-1017')
   await expect(draft.locator('option:checked')).toContainText(
-    'Claude Sonnet 5.5 (about 4¢ each) · default',
+    'DeepSeek V4.1 Flash (under 1¢ each) · default',
   )
+  await expect(
+    draft.locator('option', { hasText: 'Claude Sonnet 5.5' }),
+  ).toContainText('about 4¢ each')
 
-  await draft.selectOption('deepseek/deepseek-v4.1-flash-1017')
+  await draft.selectOption('anthropic/claude-sonnet-5.5')
   await expect(card.getByRole('status')).toHaveText('Saved.')
   await scan.selectOption('google/gemini-4-hydrogen')
   await expect(card.getByRole('status')).toHaveText('Saved.')
@@ -1298,11 +1315,11 @@ test('choose which model reads bags and which drafts recipes', async ({
   // The choice is kept, and is what the connection reports.
   await page.reload()
   await expect(scan).toHaveValue('google/gemini-4-hydrogen')
-  await expect(draft).toHaveValue('deepseek/deepseek-v4.1-flash-1017')
+  await expect(draft).toHaveValue('anthropic/claude-sonnet-5.5')
   const connection = await (await page.request.get('/api/ai/connection')).json()
   expect(connection.models).toEqual({
     scan: 'google/gemini-4-hydrogen',
-    draft: 'deepseek/deepseek-v4.1-flash-1017',
+    draft: 'anthropic/claude-sonnet-5.5',
   })
 
   // Only the models on offer can be chosen.
@@ -1313,4 +1330,75 @@ test('choose which model reads bags and which drafts recipes', async ({
       })
     ).status(),
   ).toBe(400)
+})
+
+test('a draft is shown xBloom’s own recipes for similar coffees, fetched by the browser', async ({
+  page,
+}) => {
+  await page.request.post(`/api/dev/login?as=evidence${Date.now()}`)
+  await page.request.put('/api/ai/key', {
+    data: { provider: 'openrouter', key: 'dev-openrouter-key' },
+  })
+  // The server only names similar catalogue recipes: official ones for
+  // the Studio, and never their brew settings.
+  const named = await page.request.post('/api/ai/draft-evidence', {
+    data: {
+      name: 'Some natural Ethiopian',
+      process: 'Natural',
+      origin: 'Guji, Ethiopia',
+      roast: 1,
+    },
+  })
+  expect(named.ok()).toBe(true)
+  const { entries } = await named.json()
+  const titles = entries.map((entry: { title: string }) => entry.title)
+  expect(titles).toContain('Test Roasters Guji Natural')
+  expect(titles).not.toContain('Home dial-in: Kenya AA')
+  expect(titles).not.toContain('Test Roasters Huila Washed')
+  expect(Object.keys(entries[0]).sort()).toEqual(['id', 'shareUrl', 'title'])
+
+  // The browser fetches those recipes itself (from the stand-in here,
+  // from xBloom in production) and sends them with the draft.
+  const fetched: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('RecipeDetail.html')) fetched.push(request.url())
+  })
+  await page.goto('/new')
+  await page
+    .getByLabel('Coffee', { exact: true })
+    .fill('Some natural Ethiopian')
+  await page.getByLabel('Process').fill('Natural')
+  await page.getByLabel('Growing region').fill('Guji, Ethiopia')
+  await page.getByLabel('Roast', { exact: true }).selectOption('1')
+  const draft = page.getByTestId('draft-recipe')
+  await draft
+    .getByRole('button', { name: 'Draft a recipe for this coffee' })
+    .click()
+  await expect(draft.getByRole('status')).toContainText(
+    'Official recipes were compared.',
+  )
+  const official = draft.getByTestId('draft-official')
+  await expect(official).toContainText(
+    'Built like xBloom’s own recipes for similar coffees',
+  )
+  await expect(
+    official.getByRole('link', { name: 'Test Roasters Guji Natural' }),
+  ).toHaveAttribute('href', /^\/recipes\/entry\/\d+$/)
+  expect(fetched.length).toBeGreaterThan(0)
+  expect(
+    fetched.every((url) =>
+      url.startsWith('http://localhost:5173/api/dev/xbloom/'),
+    ),
+  ).toBe(true)
+
+  // Signed out, nothing is named.
+  const visitor = await page.context().browser()!.newContext()
+  expect(
+    (
+      await visitor.request.post('/api/ai/draft-evidence', {
+        data: { name: 'x' },
+      })
+    ).status(),
+  ).toBe(401)
+  await visitor.close()
 })

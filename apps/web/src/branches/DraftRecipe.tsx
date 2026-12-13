@@ -23,6 +23,8 @@ export const draftRequest = (
   coffee: Partial<CoffeeDetails>,
   tea: boolean,
   url: string,
+  /** The dose in the editor, which the draft keeps. */
+  doseG: number | null = null,
 ) => ({
   kind: tea ? ('tea' as const) : ('coffee' as const),
   name: coffee.name ?? null,
@@ -32,6 +34,7 @@ export const draftRequest = (
   varietal: coffee.varietal ?? null,
   roast: coffee.roast ?? null,
   url: url.trim() || null,
+  doseG,
 })
 
 /** An optional address of the roaster's own page for the coffee. */
@@ -141,6 +144,24 @@ export function DraftResult({
           ))}
         </ul>
       )}
+      {draft.official.length > 0 && (
+        <p data-testid="draft-official">
+          Built like xBloom’s own recipes for similar {what}s:{' '}
+          {draft.official.map((item, index) => (
+            <span key={item.entryId}>
+              {index > 0 && ', '}
+              <Link
+                to={`/recipes/entry/${item.entryId}`}
+                target="_blank"
+                className="underline"
+              >
+                {item.title}
+              </Link>
+            </span>
+          ))}
+          .
+        </p>
+      )}
       {draft.basedOn.length > 0 && (
         <p data-testid="draft-based-on">
           Also shaped by recipes here for similar {what}s:{' '}
@@ -173,10 +194,13 @@ export function DraftResult({
 export function DraftRecipe({
   coffee,
   tea,
+  doseG,
   onDraft,
 }: {
   coffee: Partial<CoffeeDetails>
   tea: boolean
+  /** The dose in the editor: the draft is made for it. */
+  doseG: number
   onDraft: (recipe: Recipe) => void
 }) {
   const [version, setVersion] = useState(0)
@@ -205,9 +229,9 @@ export function DraftRecipe({
 
   async function draft() {
     setState({ kind: 'working' })
-    const result = await draftRecipe(draftRequest(coffee, tea, url)).catch(
-      () => ({ ok: false, reason: 'failed', detail: null }) as const,
-    )
+    const result = await draftRecipe(
+      draftRequest(coffee, tea, url, doseG),
+    ).catch(() => ({ ok: false, reason: 'failed', detail: null }) as const)
     if (result.ok) {
       onDraft(result.draft.recipe)
       setState({ kind: 'done', draft: result.draft })
@@ -249,7 +273,7 @@ export function DraftRecipe({
       </Button>
       <p className="text-muted-foreground text-xs">
         {named
-          ? `Looks up the ${tea ? 'producer' : 'roaster'}’s brewing advice, compares recipes here for similar ${what}s, and turns both into a recipe for the Studio. It replaces the recipe in the editor, and costs a few cents on your AI account.`
+          ? `Looks up the ${tea ? 'producer' : 'roaster'}’s brewing advice, compares ${tea ? '' : 'xBloom’s own recipes and '}recipes here for similar ${what}s, and turns them into a recipe for the Studio at the dose set above (${doseG} g). It replaces the recipe in the editor, and costs about a cent on your AI account with the default model.`
           : `Fill in the ${what}’s name or ${tea ? 'producer' : 'roaster'} first.`}
       </p>
       {state.kind === 'done' && <DraftResult draft={state.draft} tea={tea} />}

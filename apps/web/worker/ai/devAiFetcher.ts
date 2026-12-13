@@ -96,6 +96,9 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
             (prompt.includes('<<<PAGE') ? ' Read from the page given.' : '') +
             (prompt.includes('on this same machine')
               ? ' Similar recipes were compared.'
+              : '') +
+            (prompt.includes("xBloom's own recipes for similar")
+              ? ' Official recipes were compared.'
               : ''),
           sources: [
             { title: 'Made up by the model', url: 'https://ignored.test/' },

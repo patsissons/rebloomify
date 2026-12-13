@@ -269,6 +269,24 @@ export async function scanLabel(
   }
 }
 
+/**
+ * What xBloom's own coffee recipes for the Studio look like, measured in
+ * December 2026 from the 1,920 Studio recipes in its Recipe Hub list
+ * (dose, ratio, grind, speed, pour count) and 80 of them read in full,
+ * 16 per roast level (temperatures, bloom, flow). They turned out much
+ * the same at every roast level, so this is given as the house style, and
+ * the similar recipes and the roaster's advice decide where within it.
+ */
+export const STUDIO_NORMS = `What xBloom's own recipes for this machine have in common (about 1,900 of them):
+- Dose: 15 g in more than 95% of them.
+- Ratio: 1:16 most often, nearly always between 1:15 and 1:17.
+- Grinder setting: 57 at the median; half of them are between 50 and 64.
+- Grinder speed: 120 RPM in about two thirds of them.
+- Pours: 4 or 5 (3 is less common). The first is a bloom of about 3 times the dose in ml, followed by a pause of about 20 s.
+- Water: about 92 C for the first pour, and between 89 and 95 C for most; in over half of them it falls by a few degrees over the later pours.
+- Flow: 3 to 3.5 ml/s.
+These numbers are much the same at every roast level. Treat them as the starting point, and say in the notes why you moved away from any of them.`
+
 /** What the model is told about the machine, so its numbers fit it. */
 export function draftPrompt(
   input: DraftRecipeRequest,
@@ -324,7 +342,20 @@ ${context.similar.map((item) => `- ${item.summary}`).join('\n')}
 
 `
     : ''
-}The machine works like this:
+}${
+    context.official && context.official.length > 0
+      ? `These are xBloom's own recipes for similar ${what === 'tea' ? 'teas' : 'coffees'}, written for this machine. They are the best evidence of what works on it: stay close to how they are built (number of pours, bloom, temperatures, grind, grinder speed) and move away only where the ${maker} advice or the differences between the coffees give a reason, which you then say in the notes:
+${context.official.map((item) => `- ${item.summary}`).join('\n')}
+
+`
+      : ''
+  }${tea ? '' : STUDIO_NORMS + '\n\n'}${
+    input.doseG === null
+      ? ''
+      : `Brew size: this recipe is for a dose of ${input.doseG} g. Use exactly that dose. A ${maker} guide is written for a manual brewer and usually a bigger brew: take its ratio, temperatures, timing and style, never its dose or total water.
+
+`
+  }The machine works like this:
 - Dose ${limits.doseG.min}-${limits.doseG.max} g. Ratio 1:${limits.ratio.min} to 1:${limits.ratio.max}. The ${step}s must add up to dose x ratio in ml.
 ${
   tea
@@ -385,7 +416,13 @@ export async function draftRecipe(
         { role: 'user', content: draftPrompt(input, context, search) },
       ],
     })
-    const raw = extractJson(message.content)
+    const reply = extractJson(message.content)
+    // The dose was given, so it is not the model's to change: whatever it
+    // answered is brought back to it, and the pours are scaled to match.
+    const raw =
+      input.doseG !== null && reply !== null && typeof reply === 'object'
+        ? { ...reply, doseG: input.doseG }
+        : reply
     const recipe = draftToRecipe(raw, input.kind)
     if (!recipe) {
       const said = message.content.replace(/\s+/g, ' ').trim().slice(0, 160)
@@ -468,6 +505,10 @@ export async function draftRecipe(
     basedOn: context.similar.map(({ brewableId, label }) => ({
       brewableId,
       label,
+    })),
+    official: (context.official ?? []).map(({ entryId, title }) => ({
+      entryId,
+      title,
     })),
     searched,
     pageProblem: context.pageProblem,

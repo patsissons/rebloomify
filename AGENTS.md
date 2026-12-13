@@ -13,7 +13,7 @@ After making changes from a prompt and BEFORE committing:
 - Cloudflare config is `apps/web/cloudflare.config.ts` (the `cf` CLI, not Wrangler). After changing it, run `pnpm typecheck`, which regenerates the uncommitted binding types in `apps/web/.cloudflare/types`.
 - Linting is oxlint (`.oxlintrc.json`), not ESLint.
 - The dev server uses port 5173 (`apps/web/vite.config.ts`); `apps/web/playwright.config.ts` must match.
-- Recipes from xBloom-run sources are link-out only: store title, coffee, roaster, tags and the link. Full recipe parameters may be fetched and stored only when a user favourites, brews, keeps or remixes that recipe.
+- Recipes from xBloom-run sources are link-out only: store title, coffee, roaster, tags and the link. Full recipe parameters may be fetched and stored only when a user favourites, brews, keeps or remixes that recipe. Reading a recipe without storing it is allowed for one viewing (the view page, the remix editor) and as evidence for one AI draft, where the browser fetches it from xBloom itself (`collectDraftEvidence`); in development that fetch goes to a stand-in at `/api/dev/xbloom/`.
 - Database schema changes go through `apps/web/worker/db/schema.ts` and `pnpm --filter @rebloomify/web db:generate`; never edit an applied migration file.
 - E2e tests seed fixture catalogue entries from `apps/web/e2e/fixtures/hub-items.json` and must not call xBloom or depend on a locally synced catalogue.
 - Sign-in goes through the lgtm.page identity broker (`apps/web/worker/auth/oidc.ts`). Tests never contact it: unit tests inject keys and a token endpoint, e2e uses the dev-only `POST /api/dev/login`.

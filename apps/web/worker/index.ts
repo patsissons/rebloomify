@@ -174,6 +174,15 @@ if (import.meta.env.DEV) {
     return c.json({ ok: true })
   })
 
+  // Stands in for xBloom's recipe endpoint when the browser fetches a
+  // recipe itself (evidence for a draft), so tests never contact xBloom.
+  app.post('/dev/xbloom/RecipeDetail.html', async (c) =>
+    devShareFetcher('https://client-api.xbloom.com/RecipeDetail.html', {
+      method: 'POST',
+      body: await c.req.text(),
+    }),
+  )
+
   // E2e only: what has been submitted to the stand-in hub.
   app.get('/dev/hub-shares', (c) => c.json(devHubShares()))
 

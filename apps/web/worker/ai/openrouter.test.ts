@@ -110,6 +110,8 @@ describe('recipe drafts (against the stand-in)', () => {
     varietal: null,
     roast: null,
     url: null,
+    doseG: null,
+    evidence: [],
   }
 
   it('asks for a web search and tidies the numbers to fit the machine', async () => {
@@ -331,40 +333,90 @@ describe('choosing the model', () => {
     varietal: null,
     roast: null,
     url: null,
+    doseG: null,
+    evidence: [],
   }
 
   it('uses the defaults when nothing is chosen', async () => {
     const [scan] = await sentBy((spy) =>
       scanLabel(spy, 'dev-openrouter-key', photo),
     )
-    expect(scan!.model).toBe('anthropic/claude-haiku-5.5')
-    expect(scan).not.toHaveProperty('reasoning')
-    const [draft] = await sentBy((spy) =>
-      draftRecipe(spy, 'dev-openrouter-key', coffee),
-    )
-    expect(draft!.model).toBe('anthropic/claude-sonnet-5.5')
-  })
-
-  it('asks the chosen model, with the effort set for it', async () => {
-    const deepseek = modelSetting('deepseek/deepseek-v4.1-flash-1017')
-    expect(deepseek).toEqual({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
-      effort: 'high',
-    })
-    const [scan] = await sentBy((spy) =>
-      scanLabel(spy, 'dev-openrouter-key', photo, deepseek),
-    )
     expect(scan).toMatchObject({
       model: 'deepseek/deepseek-v4.1-flash-1017',
       reasoning: { effort: 'high' },
     })
     const [draft] = await sentBy((spy) =>
-      draftRecipe(spy, 'dev-openrouter-key', coffee, undefined, deepseek),
+      draftRecipe(spy, 'dev-openrouter-key', coffee),
     )
-    expect(draft).toMatchObject({
-      model: 'deepseek/deepseek-v4.1-flash-1017',
-      reasoning: { effort: 'high' },
+    expect(draft!.model).toBe('deepseek/deepseek-v4.1-flash-1017')
+  })
+
+  it('asks the chosen model, with the effort set for it', async () => {
+    const sonnet = modelSetting('anthropic/claude-sonnet-5.5')
+    expect(sonnet).toEqual({ id: 'anthropic/claude-sonnet-5.5', effort: null })
+    const [scan] = await sentBy((spy) =>
+      scanLabel(spy, 'dev-openrouter-key', photo, sonnet),
+    )
+    expect(scan!.model).toBe('anthropic/claude-sonnet-5.5')
+    expect(scan).not.toHaveProperty('reasoning')
+    const [draft] = await sentBy((spy) =>
+      draftRecipe(spy, 'dev-openrouter-key', coffee, undefined, sonnet),
+    )
+    expect(draft!.model).toBe('anthropic/claude-sonnet-5.5')
+    expect(draft).not.toHaveProperty('reasoning')
+  })
+
+  it('keeps the dose it was given, whatever the model answers', async () => {
+    // The stand-in answers 16.2 g; the pours are scaled to the dose asked for.
+    const draft = await draftRecipe(devAiFetcher, 'dev-openrouter-key', {
+      ...coffee,
+      doseG: 15,
     })
+    expect(draft.recipe.doseG).toBe(15)
+    const water = draft.recipe.pours.reduce(
+      (sum, pour) => sum + pour.volumeMl,
+      0,
+    )
+    expect(Math.abs(water - 15 * draft.recipe.ratio)).toBeLessThanOrEqual(1)
+    const prompt = draftPrompt({ ...coffee, doseG: 15 })
+    expect(prompt).toContain('this recipe is for a dose of 15 g')
+    expect(prompt).toContain('never its dose or total water')
+    expect(draftPrompt(coffee)).not.toContain('this recipe is for a dose of')
+  })
+
+  it('gives the model xBloom’s house style and its recipes for similar coffees', async () => {
+    const context = {
+      page: null,
+      pageProblem: null,
+      similar: [],
+      official: [
+        {
+          entryId: 7,
+          title: 'Sumatra Wet Hulled',
+          summary: 'Sumatra Wet Hulled (Wet Hulled, Dark roast): 15 g, 1:16.',
+        },
+      ],
+    }
+    const prompt = draftPrompt(coffee, context)
+    expect(prompt).toContain('Dose: 15 g in more than 95% of them.')
+    expect(prompt).toContain('Grinder speed: 120 RPM')
+    expect(prompt).toContain(
+      '- Sumatra Wet Hulled (Wet Hulled, Dark roast): 15 g, 1:16.',
+    )
+    // Tea has no such style to follow.
+    expect(draftPrompt({ ...coffee, kind: 'tea' })).not.toContain(
+      'Grinder speed: 120 RPM',
+    )
+    const draft = await draftRecipe(
+      devAiFetcher,
+      'dev-openrouter-key',
+      coffee,
+      context,
+    )
+    expect(draft.official).toEqual([
+      { entryId: 7, title: 'Sumatra Wet Hulled' },
+    ])
+    expect(draft.notes).toContain('Official recipes were compared.')
   })
 })
 

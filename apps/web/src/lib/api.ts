@@ -54,6 +54,10 @@ import {
   type IngestFailure,
   type LabelScan,
   draftRecipeRequestSchema,
+  evidenceCandidatesSchema,
+  mapShareRecord,
+  parseShareLink,
+  type DraftEvidence,
   type AiModelChoice,
   type RecipeDraft,
   type Iteration,
@@ -474,14 +478,94 @@ export type RecipeDraftOutcome =
   | { ok: false; reason: AiProblem; detail: string | null }
 
 /**
- * Draft a recipe for a coffee from what a web search finds about it, with
- * the user's own AI account. Nothing is stored.
+ * Where the browser fetches one xBloom recipe from. In development and
+ * tests a stand-in on our own server answers, so xBloom is never called.
+ */
+const XBLOOM_RECIPE_API = import.meta.env.DEV
+  ? '/api/dev/xbloom/RecipeDetail.html'
+  : 'https://client-api.xbloom.com/RecipeDetail.html'
+
+/** One xBloom recipe, fetched by this browser; null if it cannot be had. */
+async function fetchXbloomRecipe(shareUrl: string) {
+  const shareId = parseShareLink(shareUrl)
+  if (!shareId) return null
+  try {
+    const response = await fetch(XBLOOM_RECIPE_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // The values xBloom's own public share page sends.
+      body: JSON.stringify({
+        tableIdOfRSA: shareId,
+        interfaceVersion: 19700101,
+        skey: 'testskey',
+      }),
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!response.ok) return null
+    const mapped = mapShareRecord(await response.json())
+    return mapped.ok ? mapped.shared : null
+  } catch {
+    return null
+  }
+}
+
+type DraftInput = z.input<typeof draftRecipeRequestSchema>
+
+/**
+ * xBloom's own recipes for coffees like this one, as evidence for a
+ * draft. The server names the most similar ones in the catalogue and this
+ * browser fetches each from xBloom; nothing is stored. Any failure just
+ * means less evidence.
+ */
+export async function collectDraftEvidence(
+  coffee: DraftInput,
+): Promise<DraftEvidence[]> {
+  try {
+    const { entries } = evidenceCandidatesSchema.parse(
+      await send('POST', '/api/ai/draft-evidence', coffee),
+    )
+    const found = await Promise.all(
+      entries.map(async (entry) => {
+        const shared = await fetchXbloomRecipe(entry.shareUrl)
+        return shared
+          ? {
+              entryId: entry.id,
+              title: entry.title.slice(0, 120),
+              recipe: shared.recipe,
+              roast:
+                shared.coffee.roast !== null &&
+                Number.isInteger(shared.coffee.roast) &&
+                shared.coffee.roast >= 1 &&
+                shared.coffee.roast <= 5
+                  ? shared.coffee.roast
+                  : null,
+              process: shared.coffee.process?.slice(0, 120) ?? null,
+              origin: shared.coffee.origin?.slice(0, 120) ?? null,
+            }
+          : null
+      }),
+    )
+    return found.filter((item) => item !== null)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Draft a recipe for a coffee with the user's own AI account: from the
+ * roaster's advice, xBloom's own recipes for similar coffees (collected
+ * here first) and recipes on ReBloomify for similar coffees. Nothing is
+ * stored.
  */
 export async function draftRecipe(
-  coffee: z.input<typeof draftRecipeRequestSchema>,
+  coffee: DraftInput,
 ): Promise<RecipeDraftOutcome> {
   try {
-    const body = await send('POST', '/api/ai/draft-recipe', coffee)
+    const evidence = await collectDraftEvidence(coffee)
+    const body = await send('POST', '/api/ai/draft-recipe', {
+      ...coffee,
+      evidence,
+    })
     return { ok: true, draft: recipeDraftSchema.parse(body) }
   } catch (error) {
     return {

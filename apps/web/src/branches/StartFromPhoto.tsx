@@ -43,11 +43,14 @@ type State =
  */
 export function StartFromPhoto({
   tea,
+  doseG,
   onPhoto,
   onScan,
   onDraft,
 }: {
   tea: boolean
+  /** The dose in the editor: the draft is made for it. */
+  doseG: number
   /** The photo, scaled down, to keep with the recipe. */
   onPhoto: (photo: string) => void
   /** The details read from the bag, and coffees here that it looks like. */
@@ -123,9 +126,9 @@ export function StartFromPhoto({
       return
     }
     setState({ kind: 'drafting' })
-    const drafted = await draftRecipe(draftRequest(read.scan, tea, url)).catch(
-      () => ({ ok: false, reason: 'failed', detail: null }) as const,
-    )
+    const drafted = await draftRecipe(
+      draftRequest(read.scan, tea, url, doseG),
+    ).catch(() => ({ ok: false, reason: 'failed', detail: null }) as const)
     if (!drafted.ok) {
       setState({
         kind: 'problem',

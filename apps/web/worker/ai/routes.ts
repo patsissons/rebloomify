@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import {
   aiModelChoiceSchema,
+  DRAFT_EVIDENCE_MAX,
   aiProviderIdSchema,
   setAiModelsSchema,
   draftRecipeRequestSchema,
@@ -17,7 +18,12 @@ import {
 } from '../auth/sessions'
 import { matchBrewables } from '../brewables/store'
 import { seal, unseal } from '../hub/crypto'
-import { readPage, similarRecipes } from './context'
+import {
+  officialLines,
+  readPage,
+  similarCatalogEntries,
+  similarRecipes,
+} from './context'
 import { AiError, modelSetting } from './openrouter'
 import { PROVIDERS } from './providers'
 
@@ -282,6 +288,33 @@ export function aiRoutes(
   })
 
   /**
+   * Which of xBloom's own recipes in the catalogue are most like a coffee.
+   * Only their titles and links: the browser fetches the recipes from
+   * xBloom itself and sends them with the draft request, so they are read
+   * for the one draft and never stored here.
+   */
+  routes.post('/ai/draft-evidence', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const body = draftRecipeRequestSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'invalid-coffee' }, 400)
+    const entries = await similarCatalogEntries(
+      c.env.DB,
+      body.data,
+      DRAFT_EVIDENCE_MAX,
+    )
+    return c.json({
+      entries: entries.map(({ id, title, shareUrl }) => ({
+        id,
+        title,
+        shareUrl,
+      })),
+    })
+  })
+
+  /**
    * Draft a recipe for a coffee from what a web search finds about it
    * (the roaster's own brewing advice above all). Nothing is stored: the
    * draft goes into the editor for the user to check and save.
@@ -310,6 +343,7 @@ export function aiRoutes(
           page: page && 'text' in page ? page : null,
           pageProblem: page && 'problem' in page ? page.problem : null,
           similar,
+          official: officialLines(body.data.evidence),
         },
         connection.draftModel,
       )

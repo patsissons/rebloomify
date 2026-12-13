@@ -166,10 +166,10 @@ export const aiModelIdSchema = z.enum(
 
 /** What each job uses until the person chooses otherwise. */
 export const DEFAULT_AI_MODELS = {
-  /** Reading a bag photo: small and inexpensive. */
-  scan: 'anthropic/claude-haiku-5.5',
-  /** Drafting a recipe: stronger. */
-  draft: 'anthropic/claude-sonnet-5.5',
+  // DeepSeek at high effort read a real bag as well as any model tried and
+  // drafted as good a recipe, for a fraction of the others' price.
+  scan: 'deepseek/deepseek-v4.1-flash-1017',
+  draft: 'deepseek/deepseek-v4.1-flash-1017',
 } as const satisfies Record<string, AiModelId>
 
 /** The model for each job. */
@@ -244,6 +244,36 @@ export function isPageUrl(value: string): boolean {
 }
 
 /**
+ * One of xBloom's own recipes for a similar coffee, given to the model as
+ * evidence of what works on the machine. The browser fetches these from
+ * xBloom for the one draft; they are not stored.
+ */
+export const draftEvidenceSchema = z.object({
+  /** The catalogue entry it came from. */
+  entryId: z.number().int(),
+  title: z
+    .string()
+    .max(200)
+    .transform((value) => value.replace(/\s+/g, ' ').trim().slice(0, 120)),
+  recipe: recipeSchema,
+  roast: z.number().int().min(1).max(5).nullish().default(null),
+  process: draftDetail,
+  origin: draftDetail,
+})
+export type DraftEvidence = z.infer<typeof draftEvidenceSchema>
+export const DRAFT_EVIDENCE_MAX = 5
+
+/**
+ * Reply of `POST /api/ai/draft-evidence`: the catalogue recipes most like
+ * the coffee, for the browser to fetch from xBloom.
+ */
+export const evidenceCandidatesSchema = z.object({
+  entries: z.array(
+    z.object({ id: z.number().int(), title: z.string(), shareUrl: z.string() }),
+  ),
+})
+
+/**
  * Body of `POST /api/ai/draft-recipe`: the coffee or tea to draft a recipe
  * for. It needs at least a name or a roaster to search for.
  */
@@ -270,6 +300,14 @@ export const draftRecipeRequestSchema = z
       .refine((value) => value === null || isPageUrl(value), {
         message: 'Give a full https address',
       }),
+    /**
+     * How much coffee the recipe is for: the dose in the editor. A
+     * roaster's guide is written for a bigger brew, so the model is told
+     * the dose instead of choosing one.
+     */
+    doseG: z.number().min(1).max(25).nullish().default(null),
+    /** xBloom's own recipes for similar coffees, fetched by the browser. */
+    evidence: z.array(draftEvidenceSchema).max(DRAFT_EVIDENCE_MAX).default([]),
   })
   .refine((body) => body.name !== null || body.roaster !== null, {
     message: 'Give a name or a roaster',
@@ -301,6 +339,10 @@ export const recipeDraftSchema = z.object({
    */
   basedOn: z
     .array(z.object({ brewableId: z.string(), label: z.string() }))
+    .default([]),
+  /** xBloom's own recipes for similar coffees that the model was shown. */
+  official: z
+    .array(z.object({ entryId: z.number().int(), title: z.string() }))
     .default([]),
   /** False when the web search failed and the draft was made without it. */
   searched: z.boolean().default(true),
@@ -352,7 +394,13 @@ export function draftToRecipe(
   const draft = parsed.data
   // Half grams and half ratios, as the editor's dials step.
   const doseG = clamp(Math.round(draft.doseG * 2) / 2, limits.doseG)
-  const ratio = clamp(Math.round(draft.ratio * 2) / 2, limits.ratio)
+  let ratio = clamp(Math.round(draft.ratio * 2) / 2, limits.ratio)
+  // A half-step of one and an odd number of the other multiply to
+  // something-and-a-half millilitres, which whole-millilitre pours can
+  // never add up to. Half a step more (or less, at the top) avoids it.
+  if (Math.abs(((doseG * ratio) % 1) - 0.5) < 1e-9) {
+    ratio += ratio + 0.5 <= limits.ratio.max ? 0.5 : -0.5
+  }
   const pours: Pour[] = draft.pours.slice(0, limits.pours.max).map((pour) => {
     const pattern = pourPatternSchema.safeParse(pour.pattern)
     return {

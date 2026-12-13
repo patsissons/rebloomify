@@ -1,11 +1,14 @@
 import {
   brewableKey,
   brewableLabel,
+  growingRegions,
   isPageUrl,
   recipeHeadline,
   recipeSchema,
   ROAST_LABELS,
+  type DraftEvidence,
   type DraftRecipeRequest,
+  type Recipe,
 } from '@rebloomify/core'
 
 /** What a recipe draft is given besides the coffee's own details. */
@@ -16,6 +19,8 @@ export interface DraftContext {
   pageProblem: string | null
   /** Recipes people here brew for similar coffees. */
   similar: SimilarRecipe[]
+  /** xBloom's own recipes for similar coffees, one line each. */
+  official?: { entryId: number; title: string; summary: string }[]
 }
 
 export interface PageText {
@@ -223,21 +228,152 @@ export async function similarRecipes(
     ]
       .filter(Boolean)
       .join(', ')
-    const pours = recipe.data.pours
-      .map(
-        (pour) =>
-          `${pour.volumeMl} ml at ${pour.temperatureC} C then ${pour.pauseS} s`,
-      )
-      .join('; ')
     const label = brewableLabel(row)
     similar.push({
       brewableId: row.id,
       label,
-      summary: `${label} (${attributes}): ${recipeHeadline(recipe.data)}${
-        recipe.data.rpm === null ? '' : `, ${recipe.data.rpm} RPM`
-      }. Pours: ${pours}.`,
+      summary: `${label} (${attributes}): ${recipeLine(recipe.data)}`,
     })
     if (similar.length === limit) break
   }
   return similar
+}
+
+/** A recipe as one line for the model: headline numbers, then each pour. */
+export function recipeLine(recipe: Recipe): string {
+  const pours = recipe.pours
+    .map(
+      (pour) =>
+        `${pour.volumeMl} ml at ${pour.temperatureC} C, ${pour.pattern}${
+          pour.agitateBefore || pour.agitateAfter ? ', agitated' : ''
+        }, then ${pour.pauseS} s`,
+    )
+    .join('; ')
+  return `${recipeHeadline(recipe)}${
+    recipe.rpm === null ? '' : `, ${recipe.rpm} RPM`
+  }. Pours: ${pours}.`
+}
+
+/** The evidence the browser sent, as lines for the model. */
+export function officialLines(
+  evidence: DraftEvidence[],
+): NonNullable<DraftContext['official']> {
+  return evidence.map((item) => {
+    const attributes = [
+      item.process,
+      item.origin,
+      item.roast === null ? null : `${ROAST_LABELS[item.roast]} roast`,
+    ]
+      .filter(Boolean)
+      .join(', ')
+    return {
+      entryId: item.entryId,
+      title: item.title,
+      summary: `${item.title}${attributes ? ` (${attributes})` : ''}: ${recipeLine(item.recipe)}`,
+    }
+  })
+}
+
+export interface CatalogCandidate {
+  id: number
+  title: string
+  shareUrl: string
+  roast: number | null
+  regions: string[]
+  processes: string[]
+  varietals: string[]
+  likes: number
+}
+
+const lowered = (values: string[]) =>
+  values.map((value) => value.trim().toLowerCase()).filter(Boolean)
+
+/**
+ * The catalogue recipes most like a coffee: the same roast and process
+ * count most, then a shared growing region and variety. Ties go to the
+ * better liked. Only recipes with something in common are returned.
+ */
+export function rankCatalogEntries(
+  rows: CatalogCandidate[],
+  input: Pick<DraftRecipeRequest, 'roast' | 'process' | 'origin' | 'varietal'>,
+  limit: number,
+): CatalogCandidate[] {
+  const processes = lowered((input.process ?? '').split(/[,/&+]| and /i))
+  const regions = new Set(growingRegions([input.origin ?? '']))
+  const varietals = lowered((input.varietal ?? '').split(/[,/&+]| and /i))
+  return rows
+    .map((row) => {
+      let score = 0
+      if (input.roast !== null && row.roast !== null) {
+        const apart = Math.abs(input.roast - row.roast)
+        score += apart === 0 ? 3 : apart === 1 ? 1 : 0
+      }
+      const theirs = lowered(row.processes)
+      if (processes.some((process) => theirs.includes(process))) score += 3
+      score += Math.min(
+        4,
+        2 * row.regions.filter((region) => regions.has(region)).length,
+      )
+      const grown = lowered(row.varietals)
+      if (varietals.some((varietal) => grown.includes(varietal))) score += 1
+      return { row, score }
+    })
+    .filter(({ score }) => score >= 3)
+    .sort((a, b) => b.score - a.score || b.row.likes - a.row.likes)
+    .slice(0, limit)
+    .map(({ row }) => row)
+}
+
+/**
+ * xBloom's own Studio recipes in the catalogue that are most like this
+ * coffee. Only their links are known here: the browser fetches the
+ * recipes themselves from xBloom for the one draft.
+ */
+export async function similarCatalogEntries(
+  db: D1Database,
+  input: DraftRecipeRequest,
+  limit: number,
+): Promise<CatalogCandidate[]> {
+  if (input.kind !== 'coffee') return []
+  const { results } = await db
+    .prepare(
+      `SELECT id, title, share_url, roast, regions, processes, varietals, likes
+       FROM catalog_entries
+       WHERE recipe_type = 'coffee' AND official = 1 AND machine = 'studio'
+         AND (?1 IS NULL OR roast IS NULL OR roast BETWEEN ?1 - 1 AND ?1 + 1)
+       ORDER BY likes DESC LIMIT 2500`,
+    )
+    .bind(input.roast)
+    .all<{
+      id: number
+      title: string
+      share_url: string
+      roast: number | null
+      regions: string
+      processes: string
+      varietals: string
+      likes: number
+    }>()
+  const list = (json: string): string[] => {
+    try {
+      const parsed: unknown = JSON.parse(json)
+      return Array.isArray(parsed) ? parsed.map(String) : []
+    } catch {
+      return []
+    }
+  }
+  return rankCatalogEntries(
+    results.map((row) => ({
+      id: row.id,
+      title: row.title,
+      shareUrl: row.share_url,
+      roast: row.roast,
+      regions: list(row.regions),
+      processes: list(row.processes),
+      varietals: list(row.varietals),
+      likes: row.likes,
+    })),
+    input,
+    limit,
+  )
 }

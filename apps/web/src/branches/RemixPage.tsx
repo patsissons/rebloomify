@@ -406,6 +406,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
       {scratch && !base.brewableId && (
         <StartFromPhoto
           tea={tea}
+          doseG={recipe.doseG}
           onPhoto={setPhoto}
           onScan={(scan, found) => {
             // Only what the label showed is filled in; the rest is kept.
@@ -532,6 +533,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
             <DraftRecipe
               coffee={coffee}
               tea={tea}
+              doseG={recipe.doseG}
               // Its own step, so Undo brings back the recipe it replaced.
               onDraft={(draft) => setRecipe(draft, { separate: true })}
             />
