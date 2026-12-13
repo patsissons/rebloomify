@@ -1,3 +1,4 @@
+import type { PhotoCrop } from '@rebloomify/core'
 import { useState } from 'react'
 import { Pencil } from 'lucide-react'
 import {
@@ -23,6 +24,7 @@ import {
   editBrewable,
   mergeBrewable,
   removeBrewablePhoto,
+  setBrewablePhotoCrop,
   uploadBrewablePhoto,
 } from '@/lib/api'
 
@@ -62,7 +64,13 @@ export function EditBrewable({
   const [open, setOpen] = useState(false)
   const [details, setDetails] = useState<Details>(brewable)
   // The coffee's photo: a saved URL, a newly chosen one (a data URL), or none.
-  const [photo, setPhoto] = useState<string | null>(brewable.photoUrl)
+  const [photo, setPhotoOnly] = useState<string | null>(brewable.photoUrl)
+  // The part of the photo to show. A different photo starts uncropped.
+  const [crop, setCrop] = useState<PhotoCrop | null>(brewable.photoCrop)
+  const setPhoto = (next: string | null) => {
+    setPhotoOnly(next)
+    setCrop(null)
+  }
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<
     | { kind: 'failed' }
@@ -86,7 +94,8 @@ export function EditBrewable({
             roast: brewable.roast,
             pageUrl: brewable.pageUrl,
           })
-          setPhoto(brewable.photoUrl)
+          setPhotoOnly(brewable.photoUrl)
+          setCrop(brewable.photoCrop)
           setProblem(null)
         }
         setOpen(next)
@@ -123,6 +132,15 @@ export function EditBrewable({
                   : removeBrewablePhoto(brewable.id)
               ).catch(() => {})
             }
+            // A new photo arrives uncropped, so its crop is set after it;
+            // a kept photo only needs telling when its crop changed.
+            const cropChanged =
+              photo !== brewable.photoUrl
+                ? crop !== null
+                : crop !== brewable.photoCrop
+            if (result.ok && photo && cropChanged) {
+              await setBrewablePhotoCrop(brewable.id, crop).catch(() => {})
+            }
             setBusy(false)
             if (result.ok) {
               setOpen(false)
@@ -149,7 +167,12 @@ export function EditBrewable({
               />
             </label>
           ))}
-          <BagPhoto photo={photo} onPhoto={setPhoto} />
+          <BagPhoto
+            photo={photo}
+            onPhoto={setPhoto}
+            crop={crop}
+            onCrop={setCrop}
+          />
           <PagePhotoOffer
             url={details.pageUrl ?? ''}
             hasPhoto={photo !== null}

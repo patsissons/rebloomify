@@ -1,3 +1,4 @@
+import type { PhotoCrop } from '@rebloomify/core'
 import { useState } from 'react'
 import { RotateCcw, Undo2 } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -29,6 +30,7 @@ import {
   fetchShareLinkRecipe,
   importShareLink,
   updateIteration,
+  setBrewablePhotoCrop,
   uploadBrewablePhoto,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
@@ -376,7 +378,13 @@ function RemixEditor({ base }: { base: RemixBase }) {
   })
   // A coffee already here, picked on the form: the recipe is saved for it.
   const [brewableId, setBrewableId] = useState<string | null>(null)
-  const [photo, setPhoto] = useState<string | null>(null)
+  const [photo, setPhotoOnly] = useState<string | null>(null)
+  // The part of the photo to show. A different photo starts uncropped.
+  const [photoCrop, setPhotoCrop] = useState<PhotoCrop | null>(null)
+  const setPhoto = (next: string | null) => {
+    setPhotoOnly(next)
+    setPhotoCrop(null)
+  }
   // Coffees already here that a scanned bag looks like.
   const [matches, setMatches] = useState<Brewable[]>([])
   const [saving, setSaving] = useState(false)
@@ -448,7 +456,13 @@ function RemixEditor({ base }: { base: RemixBase }) {
       // The recipe is saved either way. The photo belongs to the coffee,
       // so it is only kept when the coffee is yours; one that fails to
       // upload can be added from the coffee's page.
-      await uploadBrewablePhoto(result.brewableId, photo).catch(() => {})
+      await uploadBrewablePhoto(result.brewableId, photo)
+        .then(() =>
+          photoCrop
+            ? setBrewablePhotoCrop(result.brewableId, photoCrop)
+            : undefined,
+        )
+        .catch(() => {})
     }
     await navigate(`/recipes/${result.iterationId}`)
   }
@@ -585,6 +599,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
               onChange={setCoffee}
               photo={photo}
               onPhoto={setPhoto}
+              photoCrop={photoCrop}
+              onPhotoCrop={setPhotoCrop}
               brewableId={brewableId}
               onBrewableId={setBrewableId}
               tea={tea}

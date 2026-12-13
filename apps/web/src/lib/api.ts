@@ -34,6 +34,7 @@ import {
   type LogBrew,
   type Profile,
   type Brewable,
+  type PhotoCrop,
   type ShareLinkPreview,
   type AiProviderId,
   type CatalogFacets,
@@ -652,6 +653,18 @@ export function uploadBrewablePhoto(
   return putPhoto(
     `/api/reblooms/${encodeURIComponent(brewableId)}/photo`,
     dataUrl,
+  )
+}
+
+/** Choose the part of a brewable's photo to show; null shows all of it. */
+export async function setBrewablePhotoCrop(
+  brewableId: string,
+  crop: PhotoCrop | null,
+): Promise<void> {
+  await send(
+    'PUT',
+    `/api/reblooms/${encodeURIComponent(brewableId)}/photo/crop`,
+    { crop },
   )
 }
 

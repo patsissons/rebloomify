@@ -62,6 +62,7 @@ const brewable: Brewable = {
   pageUrl: null,
   flavor: null,
   photoUrl: '/api/media/reblooms/c1/bag.jpg',
+  photoCrop: null,
   imported: false,
   rootIterationId: 'i1',
   createdBy: 'u1',

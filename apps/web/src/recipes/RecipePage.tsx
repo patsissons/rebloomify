@@ -1,3 +1,4 @@
+import { CroppedPhoto } from '@/photos/CroppedPhoto'
 import { useState } from 'react'
 import {
   Coffee as CoffeeIcon,
@@ -149,11 +150,12 @@ function RecipeDetailView({
           )}
         </p>
         {brewable.photoUrl && (
-          <img
+          <CroppedPhoto
             data-testid="recipe-photo"
             src={brewable.photoUrl}
+            crop={brewable.photoCrop}
             alt={`The ${what} bag for ${brewable.name}`}
-            className="max-h-72 max-w-sm rounded-xl border object-contain"
+            className="rounded-xl border"
           />
         )}
         {iteration.message && (

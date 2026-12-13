@@ -1,0 +1,1 @@
+ALTER TABLE `brewables` ADD `photo_crop` text;

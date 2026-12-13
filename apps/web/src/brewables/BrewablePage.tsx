@@ -1,3 +1,4 @@
+import { CroppedPhoto } from '@/photos/CroppedPhoto'
 import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -100,11 +101,12 @@ export function BrewablePage() {
           <p className="text-muted-foreground text-sm">{brewable.flavor}</p>
         )}
         {brewable.photoUrl && (
-          <img
+          <CroppedPhoto
             data-testid="brewable-photo"
             src={brewable.photoUrl}
+            crop={brewable.photoCrop}
             alt={`The ${what} bag for ${brewable.name}`}
-            className="max-h-72 max-w-sm rounded-xl border object-contain"
+            className="rounded-xl border"
           />
         )}
         {brewable.pageUrl && isPageUrl(brewable.pageUrl) && (

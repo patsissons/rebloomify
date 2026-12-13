@@ -1,3 +1,6 @@
+import { CropPhoto } from '@/photos/CropPhoto'
+import { CroppedPhoto } from '@/photos/CroppedPhoto'
+import type { PhotoCrop } from '@rebloomify/core'
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Sparkles, Trash2 } from 'lucide-react'
 import type { Brewable, LabelScan } from '@rebloomify/core'
@@ -31,11 +34,17 @@ export function BagPhoto({
   photo,
   onPhoto,
   onScan,
+  crop = null,
+  onCrop,
 }: {
   /** The current photo: a freshly chosen data URL, or a saved photo's URL. */
   photo: string | null
   /** Called with a new photo (data URL), or null when it is removed. */
   onPhoto: (photo: string | null) => void
+  /** The part of the photo that is shown, when it has been cropped. */
+  crop?: PhotoCrop | null
+  /** Called with a new crop (null for the whole photo); offers cropping. */
+  onCrop?: (crop: PhotoCrop | null) => void
   /**
    * The details read from the bag, and coffees here that it looks like.
    * Left out where there are no details to fill in, which hides scanning.
@@ -153,10 +162,14 @@ export function BagPhoto({
         }}
       >
         {photo ? (
-          <img
+          <CroppedPhoto
             src={photo}
+            crop={crop}
             alt="The coffee bag"
-            className="max-h-56 max-w-full rounded-md object-contain"
+            maxWidthRem={24}
+            maxHeightRem={14}
+            className="rounded-md"
+            data-testid="photo-preview"
           />
         ) : (
           <>
@@ -184,6 +197,7 @@ export function BagPhoto({
           >
             <Trash2 aria-hidden="true" /> Remove photo
           </Button>
+          {onCrop && <CropPhoto photo={photo} crop={crop} onCrop={onCrop} />}
           {onScan && scannable && ai?.connected && (
             <Button
               type="button"

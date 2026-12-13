@@ -170,6 +170,7 @@ A coffee or tea can carry one photo, normally of the bag. It belongs to the brew
 
 - **Processed in the browser first** (`apps/web/src/lib/image.ts`): scaled so the longest edge is at most 1280 px and re-encoded as JPEG. The original is never uploaded, and re-encoding drops embedded metadata such as location.
 - **Stored in R2** (`MEDIA` bucket, `apps/web/worker/media`): `PUT`/`DELETE /api/reblooms/:id/photo` (the brewable's owner only, and not for one imported from xBloom), served from `/api/media/…` with a long cache lifetime. The server accepts only real JPEG, PNG or WebP data up to 2 MB, judged by the bytes rather than the claimed type.
+- **Cropping** (`apps/web/src/photos`): **Crop photo**, next to Remove photo, opens the photo to drag a crop area or trim plain margins in one go (`findContent` in `trim.ts` takes the margin colour from the corners). The stored photo is never changed: the crop is saved beside it as fractions of the photo (`photo_crop` on the brewable, `photoCropSchema` in core; `PUT /api/reblooms/:id/photo/crop`, owner only) and applied where the photo is shown (`CroppedPhoto`). A new photo starts uncropped. Link previews (`og:image`) use the whole photo.
 - **Needs R2.** Without the bucket bound (`REBLOOMIFY_MEDIA=off`, see Deploying), `/api/media` reports uploads as unavailable and the form says the photo will not be kept.
 
 ## Bag scanning and recipe drafts (AI, bring your own key)

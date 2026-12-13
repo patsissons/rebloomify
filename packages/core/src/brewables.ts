@@ -1,6 +1,39 @@
 import { isPageUrl } from './urls'
 import { z } from 'zod'
 
+const fraction = z.number().min(0).max(1)
+
+/**
+ * The part of a photo to show, as fractions of the whole photo measured
+ * from its top left. The photo itself is kept as it was uploaded; the crop
+ * is applied where it is shown. `aspect` is the cropped part's width over
+ * its height in pixels, so the space for it is known before it loads.
+ */
+export const photoCropSchema = z
+  .object({
+    x: fraction,
+    y: fraction,
+    width: fraction.min(0.02),
+    height: fraction.min(0.02),
+    aspect: z.number().min(0.05).max(20),
+  })
+  .refine(
+    (crop) => crop.x + crop.width <= 1.0001 && crop.y + crop.height <= 1.0001,
+    'The crop must lie inside the photo',
+  )
+export type PhotoCrop = z.infer<typeof photoCropSchema>
+
+/** Read a stored crop; anything unreadable counts as not cropped. */
+export function parsePhotoCrop(stored: string | null | undefined) {
+  if (!stored) return null
+  try {
+    const crop = photoCropSchema.safeParse(JSON.parse(stored))
+    return crop.success ? crop.data : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * A brewable is a coffee or a tea: the thing a recipe is for. One is shared
  * by every recipe made for it: the root that recipes from
@@ -29,6 +62,8 @@ export const brewableSchema = z.object({
   flavor: z.string().nullable().default(null),
   /** Where its photo (usually the bag) is served from, if it has one. */
   photoUrl: z.string().nullable().default(null),
+  /** The part of the photo to show, when it has been cropped. */
+  photoCrop: photoCropSchema.nullable().default(null),
   /** Created from an xBloom recipe: its details are kept as published. */
   imported: z.boolean().default(false),
   /** Its first recipe, which every other one descends from. */

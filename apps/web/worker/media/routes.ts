@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { PHOTO_MAX_BYTES, PHOTO_TYPES } from '@rebloomify/core'
+import { z } from 'zod'
+import { PHOTO_MAX_BYTES, PHOTO_TYPES, photoCropSchema } from '@rebloomify/core'
 import {
   getSessionUser,
   SESSION_COOKIE,
@@ -123,7 +124,8 @@ export function mediaRoutes() {
     const stored = await storeUpload(c, media, `reblooms/${c.req.param('id')}`)
     if ('error' in stored) return stored.error
     await c.env.DB.prepare(
-      'UPDATE brewables SET photo_key = ?2, updated_at = ?3 WHERE id = ?1',
+      // A new photo starts uncropped: the old crop was of the old one.
+      'UPDATE brewables SET photo_key = ?2, photo_crop = NULL, updated_at = ?3 WHERE id = ?1',
     )
       .bind(c.req.param('id'), stored.key, Date.now())
       .run()
@@ -154,13 +156,39 @@ export function mediaRoutes() {
     return c.json({ photoUrl: `/api/media/${stored.key}` })
   })
 
+  /**
+   * Choose the part of a brewable's photo to show (`{ crop }`), or show
+   * all of it again (`{ crop: null }`). The stored photo is not changed.
+   */
+  routes.put('/reblooms/:id/photo/crop', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const body = z
+      .object({ crop: photoCropSchema.nullable() })
+      .safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'Invalid crop' }, 400)
+    const found = await owned(c, user)
+    if (found.error) return found.error
+    if (!found.brewable.photo_key) return c.json({ error: 'no-photo' }, 409)
+    await c.env.DB.prepare(
+      'UPDATE brewables SET photo_crop = ?2, updated_at = ?3 WHERE id = ?1',
+    )
+      .bind(
+        c.req.param('id'),
+        body.data.crop ? JSON.stringify(body.data.crop) : null,
+        Date.now(),
+      )
+      .run()
+    return c.json({ photoCrop: body.data.crop })
+  })
+
   routes.delete('/reblooms/:id/photo', async (c) => {
     const user = await currentUser(c)
     if (!user) return c.json({ error: 'Sign in required' }, 401)
     const found = await owned(c, user)
     if (found.error) return found.error
     await c.env.DB.prepare(
-      'UPDATE brewables SET photo_key = NULL, updated_at = ?2 WHERE id = ?1',
+      'UPDATE brewables SET photo_key = NULL, photo_crop = NULL, updated_at = ?2 WHERE id = ?1',
     )
       .bind(c.req.param('id'), Date.now())
       .run()

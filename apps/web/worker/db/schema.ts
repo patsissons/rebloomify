@@ -166,6 +166,11 @@ export const brewables = sqliteTable(
     /** Object key of its photo (normally the bag) in the MEDIA bucket. */
     photoKey: text('photo_key'),
     /**
+     * The part of the photo to show, as JSON (`photoCropSchema`). The photo
+     * itself is never changed; a new photo starts uncropped.
+     */
+    photoCrop: text('photo_crop'),
+    /**
      * Created from an xBloom recipe: its details are xBloom's, so nobody
      * changes them. Its owner can still delete it.
      */

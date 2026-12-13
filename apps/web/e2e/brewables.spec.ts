@@ -1102,3 +1102,129 @@ test('merge a coffee that is listed twice; its recipes and its address move', as
     ).status(),
   ).toBe(404)
 })
+
+test('crop a coffee photo: the photo is kept whole and shown cropped', async ({
+  page,
+  browser,
+}) => {
+  const number = unique()
+  await page.request.post(`/api/dev/login?as=cropper${number}`)
+  const made = await createRecipe(page.request, `Cropped ${number}`, {
+    name: `Cropped coffee ${number}`,
+  })
+  // A 200×400 picture: a dark bag in the middle of a wide white margin.
+  await page.goto('/')
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 200
+    canvas.height = 400
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, 200, 400)
+    context.fillStyle = '#3a2a1a'
+    context.fillRect(50, 100, 100, 200)
+    return canvas.toDataURL('image/png').split(',')[1]!
+  })
+  const photo = await page.request.put(
+    `/api/reblooms/${made.brewableId}/photo`,
+    {
+      headers: { 'Content-Type': 'image/png' },
+      data: Buffer.from(png, 'base64'),
+    },
+  )
+  expect(photo.ok()).toBe(true)
+  const { photoUrl } = await photo.json()
+
+  await page.goto(`/reblooms/${made.brewableId}`)
+  await expect(page.getByTestId('brewable-photo')).not.toHaveAttribute(
+    'data-cropped',
+    'true',
+  )
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  await page.getByRole('button', { name: 'Crop photo' }).click()
+  const cropper = page.getByRole('dialog', { name: 'Crop the photo' })
+  const area = cropper.getByTestId('crop-area')
+  await expect(area).toHaveAttribute('data-area', '0.000 0.000 1.000 1.000')
+  // The bag is the middle half each way; trimming leaves a little room.
+  await cropper.getByRole('button', { name: 'Trim the margins' }).click()
+  await expect(area).toHaveAttribute('data-area', '0.240 0.240 0.520 0.520')
+  // A corner moves with the arrow keys.
+  await cropper
+    .getByRole('button', { name: /^Top left corner/ })
+    .press('ArrowRight')
+  await expect(area).toHaveAttribute('data-area', '0.250 0.240 0.510 0.520')
+  await cropper.getByRole('button', { name: 'Use this crop' }).click()
+  await expect(cropper).toHaveCount(0)
+  await expect(page.getByTestId('photo-preview')).toHaveAttribute(
+    'data-cropped',
+    'true',
+  )
+  await page.getByRole('button', { name: 'Save details' }).click()
+
+  // Shown cropped on the coffee and on its recipes; the photo is the same.
+  const shown = page.getByTestId('brewable-photo')
+  await expect(shown).toHaveAttribute('data-cropped', 'true')
+  await expect(shown.locator('img')).toHaveAttribute('src', photoUrl)
+  const box = (await shown.boundingBox())!
+  // 51% of 200 wide by 52% of 400 tall.
+  expect(box.width / box.height).toBeCloseTo(102 / 208, 1)
+  await page.goto(`/recipes/${made.iterationId}`)
+  await expect(page.getByTestId('recipe-photo')).toHaveAttribute(
+    'data-cropped',
+    'true',
+  )
+  const saved = await (
+    await page.request.get(`/api/reblooms/${made.brewableId}`)
+  ).json()
+  expect(saved.brewable.photoUrl).toBe(photoUrl)
+  expect(saved.brewable.photoCrop).toMatchObject({ x: 0.25, y: 0.24 })
+  expect((await page.request.get(photoUrl)).ok()).toBe(true)
+
+  // Only the owner crops it, and only to something inside the photo.
+  const crop = `/api/reblooms/${made.brewableId}/photo/crop`
+  const stranger = await browser.newContext()
+  expect(
+    (await stranger.request.put(crop, { data: { crop: null } })).status(),
+  ).toBe(401)
+  await stranger.request.post(`/api/dev/login?as=noncropper${number}`)
+  expect(
+    (await stranger.request.put(crop, { data: { crop: null } })).status(),
+  ).toBe(403)
+  await stranger.close()
+  expect(
+    (
+      await page.request.put(crop, {
+        data: { crop: { x: 0.6, y: 0, width: 0.6, height: 1, aspect: 1 } },
+      })
+    ).status(),
+  ).toBe(400)
+
+  // Showing the whole photo again, then a new photo, which starts whole.
+  await page.goto(`/reblooms/${made.brewableId}`)
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  await page.getByRole('button', { name: 'Crop photo' }).click()
+  await cropper.getByRole('button', { name: 'Show the whole photo' }).click()
+  await cropper.getByRole('button', { name: 'Use this crop' }).click()
+  await page.getByRole('button', { name: 'Save details' }).click()
+  await expect(page.getByTestId('brewable-photo')).not.toHaveAttribute(
+    'data-cropped',
+    'true',
+  )
+  expect(
+    (
+      await page.request.put(crop, {
+        data: {
+          crop: { x: 0.25, y: 0.25, width: 0.5, height: 0.5, aspect: 0.5 },
+        },
+      })
+    ).ok(),
+  ).toBe(true)
+  await page.request.put(`/api/reblooms/${made.brewableId}/photo`, {
+    headers: { 'Content-Type': 'image/png' },
+    data: Buffer.from(png, 'base64'),
+  })
+  const replaced = await (
+    await page.request.get(`/api/reblooms/${made.brewableId}`)
+  ).json()
+  expect(replaced.brewable.photoCrop).toBeNull()
+})

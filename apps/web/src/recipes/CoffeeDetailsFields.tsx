@@ -1,3 +1,4 @@
+import type { PhotoCrop } from '@rebloomify/core'
 import { useState } from 'react'
 import {
   brewableKey,
@@ -92,6 +93,8 @@ export function CoffeeDetailsFields({
   onChange,
   photo,
   onPhoto,
+  photoCrop,
+  onPhotoCrop,
   brewableId = null,
   onBrewableId,
   tea = false,
@@ -103,6 +106,9 @@ export function CoffeeDetailsFields({
   /** The recipe's photo: a newly chosen data URL, a saved URL, or none. */
   photo: string | null
   onPhoto: (photo: string | null) => void
+  /** The part of the photo to show; giving `onPhotoCrop` offers cropping. */
+  photoCrop?: PhotoCrop | null
+  onPhotoCrop?: (crop: PhotoCrop | null) => void
   /**
    * The shared coffee the recipe is kept with, when one has been chosen.
    * Without one, the coffee is matched by its name and roaster on saving.
@@ -143,6 +149,8 @@ export function CoffeeDetailsFields({
       <BagPhoto
         photo={photo}
         onPhoto={onPhoto}
+        crop={photoCrop ?? null}
+        onCrop={onPhotoCrop}
         onScan={(scan, similar) => {
           // Only what the label showed is filled in; the rest is kept.
           const found = Object.fromEntries(

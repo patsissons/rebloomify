@@ -1,4 +1,5 @@
 import {
+  parsePhotoCrop,
   brewableKey,
   isPageUrl,
   type Coffee,
@@ -50,6 +51,7 @@ interface BrewableRow {
   page_url: string | null
   flavor: string | null
   photo_key: string | null
+  photo_crop: string | null
   imported: number
   root_iteration_id: string | null
   kind: 'coffee' | 'tea'
@@ -63,7 +65,7 @@ interface BrewableRow {
 /** Coffee columns plus how many recipes and brews hang from it. */
 const BREWABLE_SELECT = `
   SELECT c.id, c.name, c.roaster, c.roaster_region, c.origin, c.process,
-    c.varietal, c.roast, c.page_url, c.flavor, c.photo_key, c.imported,
+    c.varietal, c.roast, c.page_url, c.flavor, c.photo_key, c.photo_crop, c.imported,
     c.kind, c.created_by,
     (SELECT u.name FROM users u WHERE u.id = c.created_by) AS created_by_name,
     (SELECT i.id FROM iterations i
@@ -89,6 +91,7 @@ const toBrewable = (row: BrewableRow): Brewable => ({
   pageUrl: row.page_url,
   flavor: row.flavor,
   photoUrl: row.photo_key ? `/api/media/${row.photo_key}` : null,
+  photoCrop: row.photo_key ? parsePhotoCrop(row.photo_crop) : null,
   imported: row.imported === 1,
   rootIterationId: row.root_iteration_id,
   createdBy: row.created_by,
@@ -260,6 +263,7 @@ interface StoredBrewable {
   page_url?: string | null
   flavor?: string | null
   photo_key?: string | null
+  photo_crop?: string | null
   imported?: number | null
   kind: 'coffee' | 'tea'
   created_by: string | null
@@ -469,6 +473,8 @@ export async function mergeBrewable(
            updated_at = ?7,
            page_url = coalesce(page_url, ?8),
            flavor = coalesce(flavor, ?9),
+           -- A photo that comes across brings its crop with it.
+           photo_crop = CASE WHEN photo_key IS NULL THEN ?11 ELSE photo_crop END,
            photo_key = coalesce(photo_key, ?10)
          WHERE id = ?1`,
       )
@@ -483,6 +489,7 @@ export async function mergeBrewable(
         from.page_url ?? null,
         from.flavor ?? null,
         from.photo_key ?? null,
+        from.photo_crop ?? null,
       ),
     // Everything that led to the merged coffee now leads to the other one.
     db
@@ -685,9 +692,9 @@ export async function revertBrewableChange(
         `INSERT INTO brewables (id, name, name_key, roaster, roaster_key,
            roaster_region, origin, process, varietal, roast, kind,
            created_by, created_at, updated_at, page_url, flavor, photo_key,
-           imported)
+           imported, photo_crop)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-           ?15, ?16, ?17, ?18)`,
+           ?15, ?16, ?17, ?18, ?19)`,
       )
       .bind(
         row.id,
@@ -708,6 +715,7 @@ export async function revertBrewableChange(
         row.flavor ?? null,
         row.photo_key ?? null,
         row.imported ?? 0,
+        row.photo_crop ?? null,
       ),
     db
       .prepare(
