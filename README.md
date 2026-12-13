@@ -2,6 +2,8 @@
 
 A web app (and later Android/iOS apps) for [xBloom](https://xbloom.com/) coffee machine owners: a searchable recipe catalogue, recipes that iterate on one another, rooted on a coffee, with diffs between iterations, brewing from the browser over Bluetooth, and a social brew feed.
 
+The name: **Re**peatable **Bloom**s, Simpl**ify** (simplified), shortened to ReBloomify, the way Shopify is Shopping, Simplify. The site says so in its footer.
+
 Domains: rebloomify.com and rebloomify.app. rebloomify is not affiliated with xBloom.
 
 ## Layout
@@ -125,7 +127,7 @@ API: `POST /api/iterations/:id/brews`, `POST /api/catalog/:id/brews`, `DELETE /a
 
 Every brew is a post (`BrewPost` in `apps/web/src/brews/BrewList.tsx`): who brewed which iteration of which recipe, the recipe's numbers in one line (`recipeHeadline` in core), the coffee, the rating, notes and photo.
 
-- **Feed** (`/feed`) lists brews newest first, 20 at a time (`GET /api/feed?scope=everyone|following|me&before=<brew id>`). **Everyone** is public. **Following** (`/feed?show=following`) is the brews of the people you follow plus your own, and **Me** (`/feed?show=me`) is only your own; both need an account.
+- **Feed** (`/feed`, in the menu at the end of the top bar) lists brews newest first, 20 at a time (`GET /api/feed?scope=everyone|following&before=<brew id>`). **Following** (`/feed?show=following`) is the brews of the people you follow plus your own; it needs an account and is what someone signed in sees first. **Everyone** (`/feed?show=everyone`) is public and is what a visitor sees first. Your own brews alone are on your profile.
 - **Likes**: `PUT`/`DELETE /api/brews/:id/like`. One like per person per brew.
 - **Comments** live on the brew's own page (`/brews/:id`, `GET /api/brews/:id`): `POST /api/brews/:id/comments` (1 to 1,000 characters), `DELETE /api/comments/:id`. A comment can be removed by whoever wrote it or by the person whose brew it is on.
 - **Follows**: `PUT`/`DELETE /api/users/:id/follow`, from the **Follow** button on a profile. Nobody can follow themselves.

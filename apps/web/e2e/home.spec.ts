@@ -127,13 +127,15 @@ test.describe('theme', () => {
     const html = page.locator('html')
     await expect(html).toHaveClass(/dark/)
 
-    await page.getByRole('button', { name: 'Switch to light theme' }).click()
+    await page.getByRole('button', { name: 'Menu' }).click()
+    await page.getByRole('menuitem', { name: 'Switch to light theme' }).click()
     await expect(html).not.toHaveClass(/dark/)
 
     await page.reload()
     await expect(html).not.toHaveClass(/dark/)
+    await page.getByRole('button', { name: 'Menu' }).click()
     await expect(
-      page.getByRole('button', { name: 'Switch to dark theme' }),
+      page.getByRole('menuitem', { name: 'Switch to dark theme' }),
     ).toBeVisible()
   })
 })
@@ -267,12 +269,13 @@ test('everything clickable shows a pointer cursor', async ({ page }) => {
 
   for (const target of [
     page.getByRole('button', { name: 'Sign in' }),
-    page.getByRole('button', { name: 'Switch to dark theme' }),
+    page.getByRole('button', { name: 'Menu' }),
     page.getByLabel('Machine'),
     page.getByRole('button', { name: 'Clear filters' }),
     page.getByRole('button', { name: 'Including Natural. Switch to exclude.' }),
     page.getByRole('button', { name: 'Remove Natural filter' }),
-    card.getByRole('button', { name: 'Remix' }),
+    card.getByRole('link', { name: 'Remix', exact: true }),
+    card.getByRole('link', { name: /^View / }),
     card.getByRole('button', { name: 'Add to favourites' }),
     card.getByRole('button', { name: /^Show only .* recipes$/ }).first(),
     card.getByRole('button', { name: /^Filter by / }).first(),

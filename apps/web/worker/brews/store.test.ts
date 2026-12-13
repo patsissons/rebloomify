@@ -200,9 +200,6 @@ describe('following and the feed', () => {
       viewerId: alex.id,
     })
     expect(following.brews.map((item) => item.id)).toEqual([bySam, byAlex])
-
-    const mine = await listFeed(db, { scope: 'me', viewerId: alex.id })
-    expect(mine.brews.map((item) => item.id)).toEqual([byAlex])
   })
 
   it('pages with a cursor', async () => {

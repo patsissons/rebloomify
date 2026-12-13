@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import {
   Coffee,
   ExternalLink,
   Eye,
   GitBranch,
   GitCompareArrows,
+  GitFork,
   Heart,
 } from 'lucide-react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import {
   CUP_TYPE_LABELS,
   approximateCount,
@@ -83,6 +84,19 @@ function TagChips({
   )
 }
 
+/**
+ * A link to a page of the app. Pages that need an account go by way of
+ * sign-in for a signed-out visitor, who then lands on the page.
+ */
+function PageLink({
+  to,
+  signIn,
+  ...props
+}: Omit<ComponentProps<'a'>, 'href'> & { to: string; signIn: boolean }) {
+  if (signIn) return <a href={signInUrl(to)} {...props} />
+  return <Link to={to} {...props} />
+}
+
 /** A badge that sets the matching filter dropdown when clicked. */
 function FilterBadge({
   label,
@@ -129,7 +143,6 @@ export function RecipeCard({
   compare?: { picked: boolean; disabled: boolean; onToggle: () => void }
 }) {
   const { user, favourites, toggleFavourite } = useSession()
-  const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // Where the brew just logged from this card can be seen.
@@ -162,23 +175,15 @@ export function RecipeCard({
     }
   }
 
-  // Opening the editor stores nothing; the recipe is fetched for viewing
-  // and only kept if a remix is saved.
-  function onRemix() {
-    if (needsSignIn()) return
-    void navigate(`/remix/entry/${entry.id}`)
-  }
-
-  // Looking at a recipe stores nothing either. One that is already stored
-  // has a page of its own, with its history and brews.
-  function onView() {
-    if (entry.iterationId) {
-      void navigate(`/recipes/${entry.iterationId}`)
-      return
-    }
-    if (needsSignIn()) return
-    void navigate(`/recipes/entry/${entry.id}`)
-  }
+  // Opening the editor or the recipe stores nothing; the recipe is
+  // fetched for viewing and only kept if a remix is saved. One that is
+  // already stored has a page of its own, with its history and brews,
+  // which anyone can read.
+  const remixTo = `/remix/entry/${entry.id}`
+  const viewTo = entry.iterationId
+    ? `/recipes/${entry.iterationId}`
+    : `/recipes/entry/${entry.id}`
+  const viewNeedsAccount = !entry.iterationId
 
   // Normalised regions and the roast are namespaced tags; everything else
   // filters as written. Raw origin text is kept unless a region already
@@ -214,7 +219,15 @@ export function RecipeCard({
   return (
     <Card data-testid="recipe-card" className="flex flex-col">
       <CardHeader>
-        <CardTitle className="text-base leading-snug">{entry.title}</CardTitle>
+        <CardTitle className="text-base leading-snug">
+          <PageLink
+            to={viewTo}
+            signIn={viewNeedsAccount && !user}
+            className="underline-offset-4 hover:underline"
+          >
+            {entry.title}
+          </PageLink>
+        </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-2">
           <span>by {entry.author}</span>
           <FilterBadge
@@ -265,10 +278,10 @@ export function RecipeCard({
             </Link>
           </p>
         )}
-        {/* One row of actions on ReBloomify, then the way out to xBloom
-            and the pick for comparing. The row wraps on the narrowest
-            phones instead of pushing the card wider than the screen. */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Looking: favourite, its recipes, compare and view. Then doing:
+            remix, brew, and the way out to xBloom. Rows wrap on the
+            narrowest phones instead of pushing the card wider. */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             variant="ghost"
             size="sm"
@@ -278,7 +291,7 @@ export function RecipeCard({
               favourite ? 'Remove from favourites' : 'Add to favourites'
             }
             title={`${favouriteCount} on ReBloomify`}
-            className="gap-1.5 px-2 tabular-nums"
+            className="gap-1 px-1.5 tabular-nums"
             onClick={onFavourite}
           >
             <Heart
@@ -292,12 +305,24 @@ export function RecipeCard({
               asChild
               variant="ghost"
               size="sm"
-              className="gap-1.5 px-2 tabular-nums"
+              className="gap-1 px-1.5 tabular-nums"
             >
               <Link
-                to={`/recipes/${entry.iterationId}`}
-                title="See this recipe's iterations and remixes"
-                aria-label={`${iterations}: view history and remixes`}
+                to={
+                  entry.brewableId
+                    ? `/reblooms/${entry.brewableId}`
+                    : `/recipes/${entry.iterationId}`
+                }
+                title={
+                  entry.brewableId
+                    ? 'See every recipe for it'
+                    : "See this recipe's iterations and remixes"
+                }
+                aria-label={
+                  entry.brewableId
+                    ? `${iterations}: all recipes for ${entry.title}`
+                    : `${iterations}: view history and remixes`
+                }
               >
                 <GitBranch aria-hidden="true" />
                 {entry.iterations}
@@ -313,20 +338,57 @@ export function RecipeCard({
               disabled
               aria-label={`${iterations}, not stored here yet`}
               title="Not stored here yet: favourite, brew or remix it to keep it"
-              className="gap-1.5 px-2 tabular-nums"
+              className="gap-1 px-1.5 tabular-nums"
             >
               <GitBranch aria-hidden="true" />
               {entry.iterations}
             </Button>
           )}
+          {compare && (
+            <Button
+              type="button"
+              variant={compare.picked ? 'secondary' : 'outline'}
+              size="sm"
+              className="flex-1 gap-1.5 px-2"
+              aria-pressed={compare.picked}
+              aria-label={`Compare ${entry.title}`}
+              title="Pick this recipe to compare with another"
+              disabled={compare.disabled}
+              onClick={compare.onToggle}
+            >
+              <GitCompareArrows aria-hidden="true" /> Compare
+            </Button>
+          )}
           <Button
+            asChild
             variant="outline"
             size="sm"
-            className="flex-1"
-            disabled={busy}
-            onClick={onRemix}
+            className="flex-1 gap-1.5 px-2"
           >
-            Remix
+            <PageLink
+              to={viewTo}
+              signIn={viewNeedsAccount && !user}
+              aria-label={`View ${entry.title}`}
+              title="See the recipe's settings and pours"
+            >
+              <Eye aria-hidden="true" /> View
+            </PageLink>
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="flex-1 gap-1.5"
+          >
+            <PageLink
+              to={remixTo}
+              signIn={!user}
+              title="Start a recipe of your own from this one"
+            >
+              <GitFork aria-hidden="true" /> Remix
+            </PageLink>
           </Button>
           <BrewDialog
             recipeName={entry.title}
@@ -351,29 +413,7 @@ export function RecipeCard({
                 : INGEST_FAILURE_MESSAGES[result.reason]
             }}
           />
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            aria-label={`View ${entry.title}`}
-            title="See the recipe's settings and pours"
-            onClick={onView}
-          >
-            <Eye aria-hidden="true" /> View
-          </Button>
-          {entry.brewableId ? (
-            // Made here: there is no xBloom page, but there is the coffee's.
-            <Button asChild size="sm" className="flex-1">
-              <Link
-                to={`/reblooms/${entry.brewableId}`}
-                aria-label={`All recipes for ${entry.title}`}
-              >
-                All recipes
-              </Link>
-            </Button>
-          ) : (
+          {!entry.brewableId && (
             <Button asChild size="sm" className="flex-1">
               <a
                 href={entry.shareUrl}
@@ -384,21 +424,6 @@ export function RecipeCard({
               >
                 xBloom <ExternalLink aria-hidden="true" />
               </a>
-            </Button>
-          )}
-          {compare && (
-            <Button
-              type="button"
-              variant={compare.picked ? 'secondary' : 'outline'}
-              size="sm"
-              className="gap-1.5"
-              aria-pressed={compare.picked}
-              aria-label={`Compare ${entry.title}`}
-              title="Pick this recipe to compare with another"
-              disabled={compare.disabled}
-              onClick={compare.onToggle}
-            >
-              <GitCompareArrows aria-hidden="true" /> Compare
             </Button>
           )}
         </div>

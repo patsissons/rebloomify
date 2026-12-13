@@ -215,7 +215,8 @@ describe('App', () => {
     expect(await screen.findByText('Test Brewer')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await userEvent.click(screen.getByTestId('account-menu'))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
 
     await vi.waitFor(() =>
       expect(assign).toHaveBeenCalledWith('https://auth.example/logout'),
@@ -255,29 +256,32 @@ describe('App', () => {
     render(<App />)
 
     // System is dark and nothing is saved, so the offer is to go light.
+    await userEvent.click(await screen.findByRole('button', { name: 'Menu' }))
     await userEvent.click(
-      screen.getByRole('button', { name: 'Switch to light theme' }),
+      screen.getByRole('menuitem', { name: 'Switch to light theme' }),
     )
 
     expect(document.documentElement).not.toHaveClass('dark')
     expect(window.localStorage.getItem('rb-theme')).toBe('light')
 
+    await userEvent.click(screen.getByRole('button', { name: 'Menu' }))
     await userEvent.click(
-      screen.getByRole('button', { name: 'Switch to dark theme' }),
+      screen.getByRole('menuitem', { name: 'Switch to dark theme' }),
     )
 
     expect(document.documentElement).toHaveClass('dark')
     expect(window.localStorage.getItem('rb-theme')).toBe('dark')
   })
 
-  it('prefers the saved theme over the system setting', () => {
+  it('prefers the saved theme over the system setting', async () => {
     window.localStorage.setItem('rb-theme', 'light')
     vi.stubGlobal('matchMedia', () => ({ matches: true }))
     stubApi(onePage([entry]))
     render(<App />)
 
+    await userEvent.click(await screen.findByRole('button', { name: 'Menu' }))
     expect(
-      screen.getByRole('button', { name: 'Switch to dark theme' }),
+      screen.getByRole('menuitem', { name: 'Switch to dark theme' }),
     ).toBeInTheDocument()
   })
 

@@ -354,9 +354,16 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   await expect(card).toContainText(`Café Tostador · Finca Prueba ${number}`)
   await expect(card).toContainText(`by Test first${number}`)
   await expect(card).toContainText('Made on ReBloomify')
-  // It counts every recipe for the coffee and has no xBloom page to open.
+  // It counts every recipe for the coffee, opens on the coffee's first
+  // recipe, and has no xBloom page to open.
   await expect(
-    card.getByRole('link', { name: '2 iterations: view history and remixes' }),
+    card.getByRole('link', { name: /^2 iterations: all recipes for / }),
+  ).toHaveAttribute('href', `/reblooms/${first.brewableId}`)
+  await expect(
+    card.getByRole('link', {
+      name: `Café Tostador · Finca Prueba ${number}`,
+      exact: true,
+    }),
   ).toHaveAttribute('href', `/recipes/${first.iterationId}`)
   await expect(card.getByRole('link', { name: 'Open on xBloom' })).toHaveCount(
     0,

@@ -41,10 +41,8 @@ function Feed({ scope }: { scope: FeedScope }) {
     return (
       <p className="text-muted-foreground text-sm">
         {scope === 'following'
-          ? 'Nothing yet. Follow people from their pages to see their brews here.'
-          : scope === 'me'
-            ? 'You have not logged a brew yet. Use Brew on a recipe to log one.'
-            : 'Nobody has logged a brew yet.'}
+          ? 'Nothing yet. Follow people from their pages to see their brews here, or look at Everyone.'
+          : 'Nobody has logged a brew yet.'}
       </p>
     )
   }
@@ -83,15 +81,18 @@ function Feed({ scope }: { scope: FeedScope }) {
 
 /**
  * The feed: what people have been brewing, newest first. One list at a
- * time: everyone's brews, (`?show=following`) those of the people you
- * follow together with your own, or (`?show=me`) only your own.
+ * time: the brews of the people you follow together with your own
+ * (`?show=following`), or everyone's (`?show=everyone`). With neither in
+ * the address it is Following for someone signed in, who has people to
+ * follow, and Everyone for a visitor.
  */
 export function FeedPage() {
   const { user, ready } = useSession()
   const [params, setParams] = useSearchParams()
   const show = params.get('show')
-  const scope: FeedScope =
-    show === 'following' || show === 'me' ? show : 'everyone'
+  const chosen = show === 'following' || show === 'everyone' ? show : null
+  if (!chosen && !ready) return <p>Loading…</p>
+  const scope: FeedScope = chosen ?? (user ? 'following' : 'everyone')
   const personal = scope !== 'everyone'
   return (
     <section aria-label="Feed" className="flex flex-col gap-4">
@@ -105,9 +106,8 @@ export function FeedPage() {
       <div role="group" aria-label="Whose brews" className="flex gap-1">
         {(
           [
-            ['everyone', 'Everyone'],
             ['following', 'Following'],
-            ['me', 'Me'],
+            ['everyone', 'Everyone'],
           ] as const
         ).map(([value, name]) => (
           <Button
@@ -116,11 +116,7 @@ export function FeedPage() {
             size="sm"
             variant={scope === value ? 'secondary' : 'ghost'}
             aria-pressed={scope === value}
-            onClick={() =>
-              setParams(value === 'everyone' ? {} : { show: value }, {
-                replace: true,
-              })
-            }
+            onClick={() => setParams({ show: value }, { replace: true })}
           >
             {name}
           </Button>
@@ -130,11 +126,7 @@ export function FeedPage() {
         <p>Loading…</p>
       ) : personal && !user ? (
         <div className="flex flex-col items-start gap-3">
-          <p>
-            {scope === 'me'
-              ? 'Sign in to see your own brews.'
-              : 'Sign in to see brews from the people you follow.'}
-          </p>
+          <p>Sign in to see brews from the people you follow.</p>
           <Button asChild>
             <a href={signInUrl()}>Sign in</a>
           </Button>

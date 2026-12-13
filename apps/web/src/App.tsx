@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { AccountMenu } from './account/AccountMenu'
-import { ThemeToggle } from './theme/ThemeToggle'
+import { Logo } from './brand/Logo'
 import { RecipePage } from './recipes/RecipePage'
 import { ComparePage } from './recipes/ComparePage'
 import { MePage } from './recipes/MePage'
@@ -34,11 +34,7 @@ function Wordmark() {
         aria-label="ReBloomify"
         className="flex items-center gap-2.5"
       >
-        <img
-          src="/favicon.svg"
-          alt=""
-          className="size-8 rounded-lg sm:size-10"
-        />
+        <Logo className="size-8 rounded-lg sm:size-10" />
         <span aria-hidden="true">
           <span className="text-muted-foreground font-light">Re</span>
           <span className="bg-gradient-to-br from-amber-600 to-orange-700 bg-clip-text font-extrabold text-transparent dark:from-amber-300 dark:to-orange-400">
@@ -66,15 +62,11 @@ function Shell() {
         </div>
         {/* Wraps on the narrowest phones instead of widening the page. */}
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/feed">Feed</Link>
-          </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/new">
               <Plus aria-hidden="true" /> New recipe
             </Link>
           </Button>
-          <ThemeToggle />
           <AccountMenu />
         </div>
       </header>
@@ -105,8 +97,14 @@ function Shell() {
         </Routes>
       </main>
       <footer className="text-muted-foreground mt-auto text-xs">
-        ReBloomify is an independent project and is not affiliated with xBloom.
-        Recipes belong to their authors and are linked, not copied.
+        <p>
+          ReBloomify is short for Repeatable Blooms, Simplified: brew a recipe
+          again, change one thing, and see what it did.
+        </p>
+        <p>
+          It is an independent project and is not affiliated with xBloom.
+          Recipes belong to their authors and are linked, not copied.
+        </p>
       </footer>
     </div>
   )

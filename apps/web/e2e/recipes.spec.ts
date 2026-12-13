@@ -43,7 +43,7 @@ test('iterate on a catalogue recipe, publish it, edit it and iterate again', asy
   await page.goto(`/?author=official&q=${encodeURIComponent(GUJI)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: GUJI })
 
-  await card.getByRole('button', { name: 'Remix' }).click()
+  await card.getByRole('link', { name: 'Remix', exact: true }).click()
 
   // The editor opens on the recipe as published.
   await expect(
@@ -479,11 +479,11 @@ test('recipes that cannot be loaded say why', async ({ page }) => {
   await page.request.post('/api/dev/login')
 
   await page.goto('/?author=official&q=Huila')
-  await page.getByRole('button', { name: 'Remix' }).click()
+  await page.getByRole('link', { name: 'Remix', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('without its pours')
 
   await page.goto('/?author=official&q=House+Espresso')
-  await page.getByRole('button', { name: 'Remix' }).click()
+  await page.getByRole('link', { name: 'Remix', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('xBloom did not respond')
 })
 
@@ -617,7 +617,9 @@ test('only its owner can change a recipe, until others depend on it; recipes are
   await expect(
     page.getByRole('link', { name: 'Edit', exact: true }),
   ).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Delete', exact: true }),
+  ).toHaveCount(0)
   await page.goto(`/edit/${iterationId}`)
   await expect(page.getByRole('alert')).toContainText(
     'This recipe cannot be changed.',
@@ -658,7 +660,7 @@ test('opening a recipe in the editor stores nothing until it is saved', async ({
   }
 
   await page.goto(`/?author=official&q=${encodeURIComponent(title)}`)
-  await page.getByRole('button', { name: 'Remix' }).click()
+  await page.getByRole('link', { name: 'Remix', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: `New iteration: ${title}` }),
   ).toBeVisible()
@@ -847,7 +849,8 @@ test('settings: connect an AI provider by pasting a key, and disconnect', async 
   await page.request.post('/api/dev/login?as=keyholder')
   await page.request.delete('/api/ai/connect')
   await page.goto('/')
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByTestId('account-menu').click()
+  await page.getByRole('menuitem', { name: 'Settings' }).click()
   await expect(
     page.getByRole('heading', { name: 'AI connections' }),
   ).toBeVisible()
@@ -1368,7 +1371,7 @@ test('view a catalogue recipe without keeping it', async ({
   await page.request.post(`/api/dev/login?as=viewer${number}`)
   await page.goto(`/?author=official&q=${encodeURIComponent(title)}`)
   const card = page.getByTestId('recipe-card').filter({ hasText: title })
-  await card.getByRole('button', { name: `View ${title}` }).click()
+  await card.getByRole('link', { name: `View ${title}` }).click()
   await expect(page).toHaveURL(/\/recipes\/entry\/\d+$/)
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
   await expect(page.getByText('as published on xBloom')).toBeVisible()
@@ -1396,7 +1399,7 @@ test('view a catalogue recipe without keeping it', async ({
   await card.getByRole('button', { name: /favourite/i }).click()
   await expect(card.getByTestId('favourite-count')).toHaveText('1')
   await page.reload()
-  await card.getByRole('button', { name: `View ${title}` }).click()
+  await card.getByRole('link', { name: `View ${title}` }).click()
   await expect(page).toHaveURL(/\/recipes\/[^/]+$/)
 
   // Signed out, viewing asks for an account.
@@ -1568,7 +1571,7 @@ test('generate a recipe, look at it, then delete it', async ({
     strangerPage.getByRole('heading', { name: `Throwaway ${number}` }),
   ).toBeVisible()
   await expect(
-    strangerPage.getByRole('button', { name: 'Delete' }),
+    strangerPage.getByRole('button', { name: 'Delete', exact: true }),
   ).toHaveCount(0)
 
   // Someone else's brew stands in the way: neither the recipe nor its
@@ -1583,7 +1586,9 @@ test('generate a recipe, look at it, then delete it', async ({
   await expect(page.getByTestId('locked-note')).toContainText(
     'can no longer be changed or deleted',
   )
-  await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Delete', exact: true }),
+  ).toHaveCount(0)
   expect(
     (await page.request.delete(`/api/iterations/${iterationId}`)).status(),
   ).toBe(409)
@@ -1618,7 +1623,7 @@ test('generate a recipe, look at it, then delete it', async ({
 
   // Deleting the coffee's first recipe deletes the coffee, after saying so.
   await page.goto(`/recipes/${iterationId}`)
-  await page.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Delete this recipe?' })
   await expect(dialog).toContainText(
     'Your recipes based on it, and their brews, go with it.',
@@ -1627,7 +1632,7 @@ test('generate a recipe, look at it, then delete it', async ({
     'It is the first recipe for this coffee, so the coffee itself',
   )
   await dialog.getByRole('button', { name: 'Keep it' }).click()
-  await page.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await dialog.getByRole('button', { name: 'Delete recipe' }).click()
   await expect(page).toHaveURL(/\/me$/)
   for (const path of [
@@ -1673,7 +1678,7 @@ test('delete a later recipe and keep the coffee; delete a whole coffee from its 
 
   // Deleting a recipe that is not the first leaves the coffee and the rest.
   await page.goto(`/recipes/${later.iterationId}`)
-  await page.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Delete this recipe?' })
   await expect(dialog).not.toContainText('the coffee itself')
   await dialog.getByRole('button', { name: 'Delete recipe' }).click()

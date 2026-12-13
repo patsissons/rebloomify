@@ -136,3 +136,86 @@
     cursor: pointer;
   }
 }
+
+/*
+ * The moving logo (`src/brand/Logo.tsx`). SVG lengths here are in the
+ * logo's own 64-unit box, whose centre is 32,32.
+ */
+.logo-ring-outer,
+.logo-ring-inner,
+.logo-coffee,
+.logo-stream-orbit {
+  transform-box: view-box;
+  transform-origin: 32px 32px;
+}
+.logo-ring-outer {
+  animation: logo-turn-outer 14s linear infinite;
+}
+.logo-ring-inner {
+  animation: logo-turn-inner 10s linear infinite;
+}
+.logo-coffee {
+  animation: logo-pulse 2.4s ease-in-out infinite;
+}
+/* The stream circles quickly while drifting between the two rings. */
+.logo-stream-orbit {
+  animation: logo-orbit 2.5s linear infinite;
+}
+.logo-stream {
+  transform: translateX(21px);
+  animation: logo-drift 10s ease-in-out infinite;
+}
+@keyframes logo-turn-outer {
+  from {
+    transform: rotate(-70deg);
+  }
+  to {
+    transform: rotate(290deg);
+  }
+}
+@keyframes logo-turn-inner {
+  from {
+    transform: rotate(60deg);
+  }
+  to {
+    transform: rotate(-300deg);
+  }
+}
+@keyframes logo-pulse {
+  0%,
+  100% {
+    transform: scale(0.85);
+    fill: #9a5e30;
+  }
+  50% {
+    transform: scale(1.25);
+    fill: #d6995f;
+  }
+}
+@keyframes logo-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes logo-drift {
+  0%,
+  35% {
+    transform: translateX(21px);
+  }
+  50%,
+  85% {
+    transform: translateX(13px);
+  }
+  100% {
+    transform: translateX(21px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo-ring-outer,
+  .logo-ring-inner,
+  .logo-coffee,
+  .logo-stream-orbit,
+  .logo-stream {
+    animation: none;
+  }
+}

@@ -40,9 +40,9 @@ const SessionContext = createContext<SessionValue>({
 })
 
 /** Where "sign in, then come back here" should send the browser. */
-export function signInUrl(): string {
+export function signInUrl(returnTo?: string): string {
   const here = window.location.pathname + window.location.search
-  return `/api/auth/login?return_to=${encodeURIComponent(here)}`
+  return `/api/auth/login?return_to=${encodeURIComponent(returnTo ?? here)}`
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {

@@ -66,7 +66,8 @@ test('a signed-in user sees their name and can sign out', async ({ page }) => {
     user: { name: 'Test Brewer', provider: 'dev' },
   })
 
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByTestId('account-menu').click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
 
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   expect(await (await page.request.get('/api/auth/me')).json()).toEqual({
