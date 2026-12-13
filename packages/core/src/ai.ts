@@ -77,10 +77,123 @@ export const aiProviderIdSchema = z.enum(
   ],
 )
 
+/**
+ * The models a person can choose between, each for reading a bag photo
+ * and for drafting a recipe. All read images. Ids are OpenRouter's.
+ * Prices are US dollars per million tokens, for showing roughly what a
+ * model costs; the provider's own prices are what is charged.
+ */
+export const AI_MODELS = [
+  {
+    id: 'anthropic/claude-haiku-5.5',
+    name: 'Claude Haiku 5.5',
+    maker: 'Anthropic',
+    inputPrice: 0.1,
+    outputPrice: 0.5,
+    scanCents: 0.05,
+    draftCents: 0.9,
+    effort: null,
+  },
+  {
+    id: 'anthropic/claude-sonnet-5.5',
+    name: 'Claude Sonnet 5.5',
+    maker: 'Anthropic',
+    inputPrice: 2,
+    outputPrice: 10,
+    scanCents: 0.5,
+    draftCents: 3.7,
+    effort: null,
+  },
+  {
+    id: 'deepseek/deepseek-v4.1-flash-1017',
+    name: 'DeepSeek V4.1 Flash',
+    maker: 'DeepSeek',
+    inputPrice: 0.15,
+    outputPrice: 0.6,
+    scanCents: 0.05,
+    draftCents: 0.8,
+    effort: 'high',
+  },
+  {
+    id: 'openai/gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
+    maker: 'OpenAI',
+    inputPrice: 2,
+    outputPrice: 10,
+    scanCents: 0.3,
+    draftCents: 2,
+    effort: null,
+  },
+  {
+    id: 'google/gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
+    maker: 'Google',
+    inputPrice: 1.5,
+    outputPrice: 7.5,
+    scanCents: 0.8,
+    draftCents: 3.5,
+    effort: null,
+  },
+  {
+    id: 'google/gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    maker: 'Google',
+    inputPrice: 3,
+    outputPrice: 15,
+    scanCents: 1.3,
+    draftCents: 7,
+    effort: null,
+  },
+] as const satisfies readonly {
+  id: string
+  name: string
+  maker: string
+  inputPrice: number
+  outputPrice: number
+  /**
+   * Roughly what one bag scan and one recipe draft cost with it, in US
+   * cents, as measured on a real bag in December 2026. A guide only.
+   */
+  scanCents: number
+  draftCents: number
+  /** How hard the model is asked to think; null leaves it to the model. */
+  effort: 'low' | 'medium' | 'high' | null
+}[]
+export type AiModelId = (typeof AI_MODELS)[number]['id']
+export const aiModelIdSchema = z.enum(
+  AI_MODELS.map((model) => model.id) as [AiModelId, ...AiModelId[]],
+)
+
+/** What each job uses until the person chooses otherwise. */
+export const DEFAULT_AI_MODELS = {
+  /** Reading a bag photo: small and inexpensive. */
+  scan: 'anthropic/claude-haiku-5.5',
+  /** Drafting a recipe: stronger. */
+  draft: 'anthropic/claude-sonnet-5.5',
+} as const satisfies Record<string, AiModelId>
+
+/** The model for each job. */
+export const aiModelChoiceSchema = z.object({
+  scan: aiModelIdSchema.catch(DEFAULT_AI_MODELS.scan),
+  draft: aiModelIdSchema.catch(DEFAULT_AI_MODELS.draft),
+})
+export type AiModelChoice = z.infer<typeof aiModelChoiceSchema>
+
+/** Body of `PUT /api/ai/models`. Unlike the stored choice, it is strict. */
+export const setAiModelsSchema = z.object({
+  scan: aiModelIdSchema,
+  draft: aiModelIdSchema,
+})
+
+export const aiModel = (id: AiModelId) =>
+  AI_MODELS.find((model) => model.id === id)!
+
 /** Which AI provider, if any, the signed-in user has connected. */
 export const aiConnectionSchema = z.object({
   connected: z.boolean(),
   provider: aiProviderIdSchema.nullable().default(null),
+  /** The model used for each job. */
+  models: aiModelChoiceSchema.default(DEFAULT_AI_MODELS),
 })
 
 /** Body of `PUT /api/ai/key`: connect by pasting an existing API key. */

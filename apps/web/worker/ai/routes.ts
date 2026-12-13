@@ -1,7 +1,9 @@
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import {
+  aiModelChoiceSchema,
   aiProviderIdSchema,
+  setAiModelsSchema,
   draftRecipeRequestSchema,
   saveAiKeySchema,
   scanLabelRequestSchema,
@@ -16,7 +18,7 @@ import {
 import { matchBrewables } from '../brewables/store'
 import { seal, unseal } from '../hub/crypto'
 import { readPage, similarRecipes } from './context'
-import { AiError } from './openrouter'
+import { AiError, modelSetting } from './openrouter'
 import { PROVIDERS } from './providers'
 
 type Bindings = { Bindings: Env }
@@ -71,17 +73,35 @@ export function aiRoutes(
   /** The user's connected provider and decrypted key, if they have one. */
   const connected = async (c: Context<Bindings>, userId: string) => {
     const row = await c.env.DB.prepare(
-      'SELECT provider, key_cipher, key_nonce FROM ai_keys WHERE user_id = ?1',
+      `SELECT provider, key_cipher, key_nonce, scan_model, draft_model
+       FROM ai_keys WHERE user_id = ?1`,
     )
       .bind(userId)
-      .first<{ provider: string; key_cipher: string; key_nonce: string }>()
+      .first<{
+        provider: string
+        key_cipher: string
+        key_nonce: string
+        scan_model: string | null
+        draft_model: string | null
+      }>()
     const provider = aiProviderIdSchema.safeParse(row?.provider)
     if (!row || !provider.success) return null
     const key = await unseal(secretKey(c.env)!, {
       cipher: row.key_cipher,
       nonce: row.key_nonce,
     })
-    return key ? { provider: provider.data, key } : null
+    if (!key) return null
+    // A stored model that is no longer offered falls back to the default.
+    const models = aiModelChoiceSchema.parse({
+      scan: row.scan_model,
+      draft: row.draft_model,
+    })
+    return {
+      provider: provider.data,
+      key,
+      scanModel: modelSetting(models.scan),
+      draftModel: modelSetting(models.draft),
+    }
   }
 
   /** Turn a provider failure into the reply the app understands. */
@@ -114,15 +134,23 @@ export function aiRoutes(
     const user = await currentUser(c)
     const row = user
       ? await c.env.DB.prepare(
-          'SELECT provider FROM ai_keys WHERE user_id = ?1',
+          'SELECT provider, scan_model, draft_model FROM ai_keys WHERE user_id = ?1',
         )
           .bind(user.id)
-          .first<{ provider: string }>()
+          .first<{
+            provider: string
+            scan_model: string | null
+            draft_model: string | null
+          }>()
       : null
     const provider = aiProviderIdSchema.safeParse(row?.provider)
     return c.json({
       connected: provider.success,
       provider: provider.success ? provider.data : null,
+      models: aiModelChoiceSchema.parse({
+        scan: row?.scan_model,
+        draft: row?.draft_model,
+      }),
     })
   })
 
@@ -195,6 +223,25 @@ export function aiRoutes(
     return c.json({ connected: true, provider: body.data.provider })
   })
 
+  /** Choose which model reads bags and which drafts recipes. */
+  routes.put('/ai/models', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const body = setAiModelsSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'invalid-model' }, 400)
+    const result = await c.env.DB.prepare(
+      'UPDATE ai_keys SET scan_model = ?2, draft_model = ?3 WHERE user_id = ?1',
+    )
+      .bind(user.id, body.data.scan, body.data.draft)
+      .run()
+    if (result.meta.changes === 0) {
+      return c.json({ error: 'not-connected' }, 409)
+    }
+    return c.json({ models: body.data })
+  })
+
   routes.delete('/ai/connect', async (c) => {
     const user = await currentUser(c)
     if (!user) return c.json({ error: 'Sign in required' }, 401)
@@ -221,6 +268,7 @@ export function aiRoutes(
         aiFetcher,
         connection.key,
         body.data.image,
+        connection.scanModel,
       )
       // Coffees already here that the bag looks like, so the recipe can be
       // kept with them (or one of their recipes used instead).
@@ -263,6 +311,7 @@ export function aiRoutes(
           pageProblem: page && 'problem' in page ? page.problem : null,
           similar,
         },
+        connection.draftModel,
       )
       return c.json(draft)
     } catch (error) {

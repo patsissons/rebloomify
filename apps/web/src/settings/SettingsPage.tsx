@@ -1,5 +1,12 @@
 import { useState } from 'react'
-import { AI_PROVIDERS, type AiConnection } from '@rebloomify/core'
+import {
+  AI_MODELS,
+  AI_PROVIDERS,
+  DEFAULT_AI_MODELS,
+  type AiConnection,
+  type AiModelChoice,
+  type AiModelId,
+} from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
 import { HubConnect } from '@/branches/HubSharePanel'
 import {
@@ -7,10 +14,100 @@ import {
   disconnectHub,
   fetchAiConnection,
   fetchHubConnection,
+  saveAiModels,
 } from '@/lib/api'
 import { ConnectProvider, type Provider } from './ConnectProvider'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
+
+const cents = (value: number) =>
+  value < 1 ? `under 1¢` : `about ${Math.round(value)}¢`
+
+const JOBS = [
+  {
+    key: 'scan',
+    label: 'Reading a bag photo',
+    cost: (model: (typeof AI_MODELS)[number]) => cents(model.scanCents),
+  },
+  {
+    key: 'draft',
+    label: 'Drafting a recipe',
+    cost: (model: (typeof AI_MODELS)[number]) => cents(model.draftCents),
+  },
+] as const
+
+/** Which model does each job. Saved as soon as it is changed. */
+function ModelChoice({
+  models,
+  onChanged,
+}: {
+  models: AiModelChoice
+  onChanged: () => void
+}) {
+  const [chosen, setChosen] = useState(models)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>(
+    'idle',
+  )
+  return (
+    <fieldset className="flex flex-col gap-2 text-sm">
+      <legend className="mb-1 font-medium">Models</legend>
+      {JOBS.map((job) => (
+        <div key={job.key} className="flex flex-col gap-1">
+          <label
+            htmlFor={`ai-model-${job.key}`}
+            className="text-muted-foreground"
+          >
+            {job.label}
+          </label>
+          <select
+            id={`ai-model-${job.key}`}
+            className="border-input bg-background h-9 max-w-full rounded-md border px-2 text-sm"
+            value={chosen[job.key]}
+            disabled={state === 'saving'}
+            onChange={async (event) => {
+              const next = {
+                ...chosen,
+                [job.key]: event.target.value as AiModelId,
+              }
+              setChosen(next)
+              setState('saving')
+              try {
+                await saveAiModels(next)
+                setState('saved')
+                onChanged()
+              } catch {
+                setChosen(chosen)
+                setState('failed')
+              }
+            }}
+          >
+            {AI_MODELS.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.name} ({job.cost(model)} each)
+                {DEFAULT_AI_MODELS[job.key] === model.id ? ' · default' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      ))}
+      <p className="text-muted-foreground text-xs">
+        Costs are rough, measured on one real bag, and are charged by OpenRouter
+        to your account. Every model here reads photos and searches the web;
+        they differ in price and in how carefully they reason.
+      </p>
+      {state === 'saved' && (
+        <p role="status" className="text-xs">
+          Saved.
+        </p>
+      )}
+      {state === 'failed' && (
+        <p role="alert" className="text-destructive text-xs">
+          That could not be saved. Please try again.
+        </p>
+      )}
+    </fieldset>
+  )
+}
 
 /** One AI connector: connect by approval, or by pasting a key. */
 function ProviderCard({
@@ -46,6 +143,9 @@ function ProviderCard({
       </div>
       <p className="text-muted-foreground text-sm">{provider.description}</p>
 
+      {connected && (
+        <ModelChoice models={connection.models} onChanged={onChanged} />
+      )}
       {connected ? (
         <Button
           variant="outline"

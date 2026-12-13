@@ -1,10 +1,13 @@
 import { z } from 'zod'
 import {
+  aiModel,
+  DEFAULT_AI_MODELS,
   draftToRecipe,
   labelScanSchema,
   STUDIO_LIMITS,
   TEA_LIMITS,
   ROAST_LABELS,
+  type AiModelId,
   type DraftRecipeRequest,
   type DraftSource,
   type LabelScan,
@@ -19,19 +22,40 @@ import type { DraftContext } from './context'
  */
 const OPENROUTER = 'https://openrouter.ai'
 
-/** A small, inexpensive model that reads images. */
-export const LABEL_SCAN_MODEL = 'anthropic/claude-haiku-5.5'
+/** Which model to ask, and how hard it is asked to think. */
+export interface ModelSetting {
+  id: string
+  effort: 'low' | 'medium' | 'high' | null
+}
 
-/** Writes the recipe draft; stronger than the label reader. */
-export const RECIPE_DRAFT_MODEL = 'anthropic/claude-sonnet-5.5'
+export const modelSetting = (id: AiModelId): ModelSetting => {
+  const { effort } = aiModel(id)
+  return { id, effort }
+}
+
+/** The request fields that pick the model. */
+const modelFields = (model: ModelSetting) => ({
+  model: model.id,
+  ...(model.effort ? { reasoning: { effort: model.effort } } : {}),
+})
+
 /**
  * Room for the reply. These models may think before answering, and that
  * thinking counts against the limit: too little leaves no room for the
  * recipe itself.
  */
 export const DRAFT_MAX_TOKENS = 6000
+export const SCAN_MAX_TOKENS = 6000
 /** How many web pages the search hands the model for one draft. */
 export const DRAFT_SEARCH_RESULTS = 5
+/**
+ * Which search the web plugin uses. Left to itself, OpenRouter uses the
+ * model maker's own search where there is one, which hands the model whole
+ * pages: one measured draft read over 100,000 tokens and cost eight times
+ * as much, for no better a recipe. Exa returns short extracts, and costs
+ * about the same whichever model is chosen.
+ */
+export const DRAFT_SEARCH_ENGINE = 'exa'
 
 export function connectUrl(callbackUrl: string, codeChallenge: string): string {
   const url = new URL(`${OPENROUTER}/auth`)
@@ -180,15 +204,50 @@ async function chat(
   return message
 }
 
+/**
+ * Label text as people would type it: models copy a bag's capitals and
+ * its bullets between items, and differ from each other in doing so.
+ */
+export function tidyLabelText(value: string | null): string | null {
+  if (value === null) return null
+  const listed = value
+    .replace(/\s*[•·;|/]\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  // Only text shouted in capitals is re-cased; "SL28" inside ordinary
+  // text is left alone.
+  const shouted = /[A-Z]/.test(listed) && listed === listed.toUpperCase()
+  const cased = shouted
+    ? listed
+        .toLowerCase()
+        .replace(
+          /(^|[\s,(-])([a-z])/g,
+          (_, before: string, letter: string) => before + letter.toUpperCase(),
+        )
+    : listed
+  return cased || null
+}
+
+/** Models cite pages in Markdown; the notes are shown as plain text. */
+export function plainNotes(notes: string): string {
+  return notes
+    .replace(/\s*\(\s*\[[^\]]*\]\(https?:[^)]*\)\s*\)/g, '')
+    .replace(/\[([^\]]*)\]\(https?:[^)]*\)/g, '$1')
+    .replace(/\s+([.,;])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 /** Read a coffee bag photo with the user's own key. */
 export async function scanLabel(
   fetcher: typeof fetch,
   apiKey: string,
   imageDataUrl: string,
+  model: ModelSetting = modelSetting(DEFAULT_AI_MODELS.scan),
 ): Promise<LabelScan> {
   const message = await chat(fetcher, apiKey, {
-    model: LABEL_SCAN_MODEL,
-    max_tokens: 1500,
+    ...modelFields(model),
+    max_tokens: SCAN_MAX_TOKENS,
     messages: [
       {
         role: 'user',
@@ -201,7 +260,13 @@ export async function scanLabel(
   })
   const scan = labelScanSchema.safeParse(extractJson(message.content))
   if (!scan.success) throw new AiError(502, 'The model did not return details')
-  return scan.data
+  const { roast, ...text } = scan.data
+  return {
+    ...(Object.fromEntries(
+      Object.entries(text).map(([key, value]) => [key, tidyLabelText(value)]),
+    ) as typeof text),
+    roast,
+  }
 }
 
 /** What the model is told about the machine, so its numbers fit it. */
@@ -299,13 +364,22 @@ export async function draftRecipe(
   apiKey: string,
   input: DraftRecipeRequest,
   context: DraftContext = { page: null, pageProblem: null, similar: [] },
+  model: ModelSetting = modelSetting(DEFAULT_AI_MODELS.draft),
 ): Promise<RecipeDraft> {
   const attempt = async (search: boolean) => {
     const message = await chat(fetcher, apiKey, {
-      model: RECIPE_DRAFT_MODEL,
+      ...modelFields(model),
       max_tokens: DRAFT_MAX_TOKENS,
       ...(search
-        ? { plugins: [{ id: 'web', max_results: DRAFT_SEARCH_RESULTS }] }
+        ? {
+            plugins: [
+              {
+                id: 'web',
+                engine: DRAFT_SEARCH_ENGINE,
+                max_results: DRAFT_SEARCH_RESULTS,
+              },
+            ],
+          }
         : {}),
       messages: [
         { role: 'user', content: draftPrompt(input, context, search) },
@@ -388,7 +462,7 @@ export async function draftRecipe(
   }
   return {
     recipe,
-    notes: extras.notes.trim().slice(0, 1200),
+    notes: plainNotes(extras.notes).slice(0, 1200),
     foundGuidance: extras.foundGuidance,
     sources,
     basedOn: context.similar.map(({ brewableId, label }) => ({

@@ -368,6 +368,12 @@ export const aiKeys = sqliteTable('ai_keys', {
   /** AES-GCM ciphertext and its nonce, both base64. */
   keyCipher: text('key_cipher').notNull(),
   keyNonce: text('key_nonce').notNull(),
+  /**
+   * The models chosen for reading a bag and drafting a recipe (ids from
+   * AI_MODELS); null means the default.
+   */
+  scanModel: text('scan_model'),
+  draftModel: text('draft_model'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 })
 

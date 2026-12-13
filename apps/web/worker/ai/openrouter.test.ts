@@ -9,7 +9,10 @@ import {
   draftRecipe,
   exchangeCode,
   extractJson,
+  modelSetting,
+  plainNotes,
   scanLabel,
+  tidyLabelText,
 } from './openrouter'
 
 const photo = 'data:image/jpeg;base64,AAAA'
@@ -117,7 +120,7 @@ describe('recipe drafts (against the stand-in)', () => {
     }
     const draft = await draftRecipe(spy, 'dev-openrouter-key', coffee)
 
-    expect(sent.plugins).toEqual([{ id: 'web', max_results: 5 }])
+    expect(sent.plugins).toEqual([{ id: 'web', engine: 'exa', max_results: 5 }])
     expect(draft.recipe).toMatchObject({
       machine: 'studio',
       cupType: 'omni',
@@ -208,7 +211,10 @@ describe('recipe drafts (against the stand-in)', () => {
       ...coffee,
       name: 'Searchless',
     })
-    expect(plugins).toEqual([[{ id: 'web', max_results: 5 }], undefined])
+    expect(plugins).toEqual([
+      [{ id: 'web', engine: 'exa', max_results: 5 }],
+      undefined,
+    ])
     expect(draft.searched).toBe(false)
     expect(draft.recipe.doseG).toBe(15)
     expect(draft.sources).toEqual([])
@@ -303,5 +309,86 @@ describe('recipe drafts (against the stand-in)', () => {
     expect(draftPrompt({ ...coffee, kind: 'tea' })).toContain(
       'The grinder is not used for tea.',
     )
+  })
+})
+
+describe('choosing the model', () => {
+  const sentBy = async (run: (spy: typeof fetch) => Promise<unknown>) => {
+    const sent: Record<string, unknown>[] = []
+    const spy: typeof fetch = (input, init) => {
+      sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return devAiFetcher(input, init)
+    }
+    await run(spy)
+    return sent
+  }
+  const coffee = {
+    kind: 'coffee' as const,
+    name: 'La Esperanza Lot 12',
+    roaster: 'Bright Side Roasters',
+    origin: null,
+    process: null,
+    varietal: null,
+    roast: null,
+    url: null,
+  }
+
+  it('uses the defaults when nothing is chosen', async () => {
+    const [scan] = await sentBy((spy) =>
+      scanLabel(spy, 'dev-openrouter-key', photo),
+    )
+    expect(scan!.model).toBe('anthropic/claude-haiku-5.5')
+    expect(scan).not.toHaveProperty('reasoning')
+    const [draft] = await sentBy((spy) =>
+      draftRecipe(spy, 'dev-openrouter-key', coffee),
+    )
+    expect(draft!.model).toBe('anthropic/claude-sonnet-5.5')
+  })
+
+  it('asks the chosen model, with the effort set for it', async () => {
+    const deepseek = modelSetting('deepseek/deepseek-v4.1-flash-1017')
+    expect(deepseek).toEqual({
+      id: 'deepseek/deepseek-v4.1-flash-1017',
+      effort: 'high',
+    })
+    const [scan] = await sentBy((spy) =>
+      scanLabel(spy, 'dev-openrouter-key', photo, deepseek),
+    )
+    expect(scan).toMatchObject({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      reasoning: { effort: 'high' },
+    })
+    const [draft] = await sentBy((spy) =>
+      draftRecipe(spy, 'dev-openrouter-key', coffee, undefined, deepseek),
+    )
+    expect(draft).toMatchObject({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      reasoning: { effort: 'high' },
+    })
+  })
+})
+
+describe('tidyLabelText', () => {
+  it('turns a bag’s bullets and capitals into ordinary text', () => {
+    expect(tidyLabelText('WASHED • WET HULLED')).toBe('Washed, Wet Hulled')
+    expect(tidyLabelText('Peru · Sumatra')).toBe('Peru, Sumatra')
+    expect(tidyLabelText('Washed; wet hulled')).toBe('Washed, wet hulled')
+    expect(tidyLabelText('AGRO COFFEE')).toBe('Agro Coffee')
+  })
+
+  it('leaves ordinary text, and capitals inside it, alone', () => {
+    expect(tidyLabelText('Vancouver, BC')).toBe('Vancouver, BC')
+    expect(tidyLabelText('SL28 and Ruiru 11')).toBe('SL28 and Ruiru 11')
+    expect(tidyLabelText(null)).toBeNull()
+  })
+})
+
+describe('plainNotes', () => {
+  it('drops Markdown citations and keeps the words', () => {
+    expect(
+      plainNotes(
+        'The page has no recipe ([agrocoffee.com](https://agrocoffee.com/x)). Their [brew guide](https://agrocoffee.com/learn) says 1:16.',
+      ),
+    ).toBe('The page has no recipe. Their brew guide says 1:16.')
   })
 })

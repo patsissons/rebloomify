@@ -757,7 +757,9 @@ test('settings: connect an AI provider by pasting a key, and disconnect', async 
   await save.click()
   await expect(card.getByTestId('ai-status')).toHaveText('Connected')
   await expect(key).toHaveCount(0)
-  expect(await (await page.request.get('/api/ai/connection')).json()).toEqual({
+  expect(
+    await (await page.request.get('/api/ai/connection')).json(),
+  ).toMatchObject({
     connected: true,
     provider: 'openrouter',
   })
@@ -1257,4 +1259,58 @@ test('view a catalogue recipe without keeping it', async ({
   await visitorPage.goto(`/recipes/entry/${id}`)
   await expect(visitorPage).toHaveURL(/\/branches\/|\/recipes\/entry\//)
   await visitor.close()
+})
+
+test('choose which model reads bags and which drafts recipes', async ({
+  page,
+}) => {
+  await page.request.post(`/api/dev/login?as=chooser${Date.now()}`)
+  // Nothing to choose until an account is connected.
+  expect(
+    (
+      await page.request.put('/api/ai/models', {
+        data: {
+          scan: 'anthropic/claude-haiku-5.5',
+          draft: 'anthropic/claude-sonnet-5.5',
+        },
+      })
+    ).status(),
+  ).toBe(409)
+  await page.request.put('/api/ai/key', {
+    data: { provider: 'openrouter', key: 'dev-openrouter-key' },
+  })
+
+  await page.goto('/settings')
+  const card = page.getByRole('listitem', { name: 'OpenRouter' })
+  const scan = card.getByLabel('Reading a bag photo')
+  const draft = card.getByLabel('Drafting a recipe')
+  await expect(scan).toHaveValue('anthropic/claude-haiku-5.5')
+  await expect(draft).toHaveValue('anthropic/claude-sonnet-5.5')
+  await expect(draft.locator('option:checked')).toContainText(
+    'Claude Sonnet 5.5 (about 4¢ each) · default',
+  )
+
+  await draft.selectOption('deepseek/deepseek-v4.1-flash-1017')
+  await expect(card.getByRole('status')).toHaveText('Saved.')
+  await scan.selectOption('google/gemini-4-hydrogen')
+  await expect(card.getByRole('status')).toHaveText('Saved.')
+
+  // The choice is kept, and is what the connection reports.
+  await page.reload()
+  await expect(scan).toHaveValue('google/gemini-4-hydrogen')
+  await expect(draft).toHaveValue('deepseek/deepseek-v4.1-flash-1017')
+  const connection = await (await page.request.get('/api/ai/connection')).json()
+  expect(connection.models).toEqual({
+    scan: 'google/gemini-4-hydrogen',
+    draft: 'deepseek/deepseek-v4.1-flash-1017',
+  })
+
+  // Only the models on offer can be chosen.
+  expect(
+    (
+      await page.request.put('/api/ai/models', {
+        data: { scan: 'anthropic/claude-haiku-5.5', draft: 'made/up' },
+      })
+    ).status(),
+  ).toBe(400)
 })

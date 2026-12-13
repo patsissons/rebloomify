@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AI_MODELS,
+  aiModelChoiceSchema,
+  DEFAULT_AI_MODELS,
   draftRecipeRequestSchema,
   draftToRecipe,
   isPageUrl,
   labelScanSchema,
+  setAiModelsSchema,
 } from './ai'
 import { isWaterBalanced, studioRangeIssues, totalPourVolumeMl } from './recipe'
 
@@ -211,5 +215,38 @@ describe('isPageUrl', () => {
         roast: 5,
       }),
     ).toMatchObject({ url: 'https://x.test/a', roast: 5 })
+  })
+})
+
+describe('AI model choice', () => {
+  it('offers the defaults among the models', () => {
+    const ids = AI_MODELS.map((model) => model.id)
+    expect(ids).toContain(DEFAULT_AI_MODELS.scan)
+    expect(ids).toContain(DEFAULT_AI_MODELS.draft)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('falls back to the default for a stored model that is gone or unset', () => {
+    expect(
+      aiModelChoiceSchema.parse({ scan: 'retired/model', draft: null }),
+    ).toEqual(DEFAULT_AI_MODELS)
+    expect(
+      aiModelChoiceSchema.parse({
+        scan: 'deepseek/deepseek-v4.1-flash-1017',
+        draft: 'google/gemini-4-hydrogen',
+      }),
+    ).toEqual({
+      scan: 'deepseek/deepseek-v4.1-flash-1017',
+      draft: 'google/gemini-4-hydrogen',
+    })
+  })
+
+  it('refuses a model that is not offered when one is being chosen', () => {
+    expect(
+      setAiModelsSchema.safeParse({
+        scan: 'anthropic/claude-haiku-5.5',
+        draft: 'some/other-model',
+      }).success,
+    ).toBe(false)
   })
 })

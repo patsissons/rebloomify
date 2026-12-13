@@ -54,6 +54,7 @@ import {
   type IngestFailure,
   type LabelScan,
   draftRecipeRequestSchema,
+  type AiModelChoice,
   type RecipeDraft,
   type Iteration,
   type Recipe,
@@ -411,6 +412,11 @@ export async function fetchAiConnection(
   const response = await fetch('/api/ai/connection', { signal })
   if (!response.ok) return null
   return aiConnectionSchema.parse(await response.json())
+}
+
+/** Choose the model for reading bags and the one for drafting recipes. */
+export async function saveAiModels(models: AiModelChoice): Promise<void> {
+  await send('PUT', '/api/ai/models', models)
 }
 
 export type SaveAiKeyOutcome =
