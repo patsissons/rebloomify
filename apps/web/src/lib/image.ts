@@ -28,3 +28,42 @@ export async function photoToDataUrl(
     bitmap.close()
   }
 }
+
+/**
+ * The cropped part of a photo as its own JPEG data URL, at most `maxEdge`
+ * along its longest edge. `src` is the photo's address (or a data URL);
+ * the crop is in fractions of the photo, as `photoCropSchema` describes.
+ */
+export async function croppedPhotoDataUrl(
+  src: string,
+  crop: { x: number; y: number; width: number; height: number },
+  maxEdge = 1200,
+): Promise<string> {
+  const bitmap = await createImageBitmap(await (await fetch(src)).blob())
+  try {
+    const width = crop.width * bitmap.width
+    const height = crop.height * bitmap.height
+    const scale = Math.min(1, maxEdge / Math.max(width, height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * scale))
+    canvas.height = Math.max(1, Math.round(height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Canvas is not available')
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(
+      bitmap,
+      crop.x * bitmap.width,
+      crop.y * bitmap.height,
+      width,
+      height,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    )
+    return canvas.toDataURL('image/jpeg', LABEL_PHOTO_QUALITY)
+  } finally {
+    bitmap.close()
+  }
+}

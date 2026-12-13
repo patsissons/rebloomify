@@ -668,6 +668,17 @@ export async function setBrewablePhotoCrop(
   )
 }
 
+/** Keep a copy of the cropped part of a brewable's photo (a data URL). */
+export function uploadBrewablePhotoPreview(
+  brewableId: string,
+  dataUrl: string,
+): Promise<void> {
+  return putPhoto(
+    `/api/reblooms/${encodeURIComponent(brewableId)}/photo/preview`,
+    dataUrl,
+  )
+}
+
 export async function removeBrewablePhoto(brewableId: string): Promise<void> {
   await send('DELETE', `/api/reblooms/${encodeURIComponent(brewableId)}/photo`)
 }

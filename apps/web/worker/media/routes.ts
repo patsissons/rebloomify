@@ -7,7 +7,7 @@ import {
   SESSION_COOKIE,
   type SessionUser,
 } from '../auth/sessions'
-import { brewableEditBlock } from '../brewables/store'
+import { brewableEditBlock, cropPreviewKey } from '../brewables/store'
 import { ulid } from '../lib/id'
 
 type Bindings = { Bindings: Env }
@@ -68,13 +68,14 @@ export function mediaRoutes() {
   /** The brewable a photo is being set on, if this person may change it. */
   const owned = async (c: Context<Bindings>, user: SessionUser) => {
     const brewable = await c.env.DB.prepare(
-      'SELECT created_by, imported, photo_key FROM brewables WHERE id = ?1',
+      'SELECT created_by, imported, photo_key, photo_crop FROM brewables WHERE id = ?1',
     )
       .bind(c.req.param('id'))
       .first<{
         created_by: string | null
         imported: number
         photo_key: string | null
+        photo_crop: string | null
       }>()
     if (!brewable) return { error: c.json({ error: 'not-found' }, 404) }
     const block = brewableEditBlock(brewable, user.id)
@@ -84,6 +85,15 @@ export function mediaRoutes() {
       }
     }
     return { brewable }
+  }
+
+  /** Remove the cropped copy that went with a crop that is being replaced. */
+  const dropPreview = async (
+    c: Context<Bindings>,
+    brewable: { photo_crop: string | null },
+  ) => {
+    const key = cropPreviewKey(brewable.photo_crop)
+    if (key) await bucket(c)?.delete(key)
   }
 
   /**
@@ -130,6 +140,7 @@ export function mediaRoutes() {
       .bind(c.req.param('id'), stored.key, Date.now())
       .run()
     if (found.brewable.photo_key) await media.delete(found.brewable.photo_key)
+    await dropPreview(c, found.brewable)
     return c.json({ photoUrl: `/api/media/${stored.key}` })
   })
 
@@ -179,7 +190,36 @@ export function mediaRoutes() {
         Date.now(),
       )
       .run()
+    await dropPreview(c, found.brewable)
     return c.json({ photoCrop: body.data.crop })
+  })
+
+  /**
+   * Keep a copy of the cropped part of a brewable's photo as its own
+   * image, for link previews. The owner's browser makes it after cropping
+   * (the body is the image); it lasts until the crop or photo changes.
+   */
+  routes.put('/reblooms/:id/photo/preview', async (c) => {
+    const media = bucket(c)
+    if (!media) return c.json({ error: 'photos-unavailable' }, 503)
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const found = await owned(c, user)
+    if (found.error) return found.error
+    if (!found.brewable.photo_key || !found.brewable.photo_crop) {
+      return c.json({ error: 'no-crop' }, 409)
+    }
+    const stored = await storeUpload(c, media, `reblooms/${c.req.param('id')}`)
+    if ('error' in stored) return stored.error
+    await c.env.DB.prepare(
+      `UPDATE brewables SET photo_crop = json_set(photo_crop, '$.preview', ?2),
+         updated_at = ?3
+       WHERE id = ?1 AND photo_crop IS NOT NULL`,
+    )
+      .bind(c.req.param('id'), stored.key, Date.now())
+      .run()
+    await dropPreview(c, found.brewable)
+    return c.json({ photoPreviewUrl: `/api/media/${stored.key}` })
   })
 
   routes.delete('/reblooms/:id/photo', async (c) => {
@@ -195,6 +235,7 @@ export function mediaRoutes() {
     if (found.brewable.photo_key) {
       await bucket(c)?.delete(found.brewable.photo_key)
     }
+    await dropPreview(c, found.brewable)
     return c.json({ photoUrl: null })
   })
 

@@ -26,6 +26,7 @@ import {
 import type { SessionUser } from '../auth/sessions'
 import {
   brewableEditBlock,
+  cropPreviewKey,
   findOrCreateBrewable,
   getBrewable,
 } from '../brewables/store'
@@ -120,6 +121,15 @@ const ITERATION_SELECT = `
     (SELECT avg(w.rating) FROM brews w
      WHERE w.iteration_id = i.id) AS brew_rating
   FROM iterations i JOIN brewables c ON c.id = i.brewable_id`
+
+/** A brewable's stored images: its photo and the cropped copy of it. */
+const photoAndPreview = (row: {
+  photo_key: string | null
+  photo_crop: string | null
+}) =>
+  [row.photo_key, cropPreviewKey(row.photo_crop)].filter(
+    (key): key is string => !!key,
+  )
 
 /** An iteration and everything that descends from it. `?1` is its id. */
 const SUBTREE = `WITH RECURSIVE tree(id) AS (
@@ -568,7 +578,8 @@ export async function deleteIteration(
   }
   const row = await db
     .prepare(
-      `SELECT i.brewable_id, i.parent_id, c.photo_key FROM iterations i
+      `SELECT i.brewable_id, i.parent_id, c.photo_key, c.photo_crop
+       FROM iterations i
        JOIN brewables c ON c.id = i.brewable_id WHERE i.id = ?1`,
     )
     .bind(id)
@@ -576,6 +587,7 @@ export async function deleteIteration(
       brewable_id: string
       parent_id: string | null
       photo_key: string | null
+      photo_crop: string | null
     }>()
   if (!row) return { ok: false, reason: 'not-found' }
   const isRoot = row.parent_id === null
@@ -618,7 +630,7 @@ export async function deleteIteration(
   return {
     ok: true,
     photoKeys: [
-      ...(isRoot && row.photo_key ? [row.photo_key] : []),
+      ...(isRoot ? photoAndPreview(row) : []),
       ...brewPhotos.map((photo) => photo.photo_key),
     ],
     brewableId: row.brewable_id,
@@ -664,9 +676,9 @@ export async function deleteBrewable(
   brewableId: string,
 ): Promise<DeleteResult> {
   const brewable = await db
-    .prepare('SELECT photo_key FROM brewables WHERE id = ?1')
+    .prepare('SELECT photo_key, photo_crop FROM brewables WHERE id = ?1')
     .bind(brewableId)
-    .first<{ photo_key: string | null }>()
+    .first<{ photo_key: string | null; photo_crop: string | null }>()
   if (!brewable) return { ok: false, reason: 'not-found' }
   if (userId !== null) {
     const block = await brewableDeleteBlock(db, brewableId, userId)
@@ -678,7 +690,7 @@ export async function deleteBrewable(
   await db.prepare('DELETE FROM brewables WHERE id = ?1').bind(brewableId).run()
   return {
     ok: true,
-    photoKeys: brewable.photo_key ? [brewable.photo_key] : [],
+    photoKeys: photoAndPreview(brewable),
     brewableId,
     brewableDeleted: true,
     deleted: 0,

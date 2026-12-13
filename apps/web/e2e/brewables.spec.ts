@@ -1180,6 +1180,30 @@ test('crop a coffee photo: the photo is kept whole and shown cropped', async ({
   expect(saved.brewable.photoCrop).toMatchObject({ x: 0.25, y: 0.24 })
   expect((await page.request.get(photoUrl)).ok()).toBe(true)
 
+  // The owner's browser also keeps the cropped part as its own image,
+  // which is what a link preview of the coffee or its recipes shows.
+  const previewed = async () =>
+    (await (await page.request.get(`/api/reblooms/${made.brewableId}`)).json())
+      .brewable.photoPreviewUrl as string | null
+  await expect.poll(previewed).toMatch(/^\/api\/media\/reblooms\//)
+  const previewUrl = (await previewed())!
+  expect(previewUrl).not.toBe(photoUrl)
+  const copy = await page.request.get(previewUrl)
+  expect(copy.headers()['content-type']).toBe('image/jpeg')
+  const shape = await page.evaluate(async (src) => {
+    const bitmap = await createImageBitmap(await (await fetch(src)).blob())
+    return [bitmap.width, bitmap.height]
+  }, previewUrl)
+  expect(shape).toEqual([102, 208])
+  for (const path of [
+    `/recipes/${made.iterationId}`,
+    `/reblooms/${made.brewableId}`,
+  ]) {
+    expect(await (await page.request.get(path)).text()).toContain(
+      `<meta property="og:image" content="https://rebloomify.com${previewUrl}"`,
+    )
+  }
+
   // Only the owner crops it, and only to something inside the photo.
   const crop = `/api/reblooms/${made.brewableId}/photo/crop`
   const stranger = await browser.newContext()
@@ -1209,6 +1233,14 @@ test('crop a coffee photo: the photo is kept whole and shown cropped', async ({
   await expect(page.getByTestId('brewable-photo')).not.toHaveAttribute(
     'data-cropped',
     'true',
+  )
+  // The copy went with the crop, and previews show the whole photo again.
+  expect(await previewed()).toBeNull()
+  expect((await page.request.get(previewUrl)).status()).toBe(404)
+  expect(
+    await (await page.request.get(`/reblooms/${made.brewableId}`)).text(),
+  ).toContain(
+    `<meta property="og:image" content="https://rebloomify.com${photoUrl}"`,
   )
   expect(
     (

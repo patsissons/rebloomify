@@ -62,6 +62,23 @@ interface BrewableRow {
   created_by_name: string | null
 }
 
+const mediaUrl = (key: string | null) => (key ? `/api/media/${key}` : null)
+
+/**
+ * Where the cropped copy of a photo is kept, if one has been made. It is
+ * recorded inside the stored crop (`preview`), so it goes wherever the
+ * crop goes and is forgotten whenever the crop changes.
+ */
+export function cropPreviewKey(stored: string | null | undefined) {
+  if (!stored) return null
+  try {
+    const preview = (JSON.parse(stored) as { preview?: unknown }).preview
+    return typeof preview === 'string' && preview ? preview : null
+  } catch {
+    return null
+  }
+}
+
 /** Coffee columns plus how many recipes and brews hang from it. */
 const BREWABLE_SELECT = `
   SELECT c.id, c.name, c.roaster, c.roaster_region, c.origin, c.process,
@@ -92,6 +109,9 @@ const toBrewable = (row: BrewableRow): Brewable => ({
   flavor: row.flavor,
   photoUrl: row.photo_key ? `/api/media/${row.photo_key}` : null,
   photoCrop: row.photo_key ? parsePhotoCrop(row.photo_crop) : null,
+  photoPreviewUrl: mediaUrl(
+    row.photo_key ? cropPreviewKey(row.photo_crop) : null,
+  ),
   imported: row.imported === 1,
   rootIterationId: row.root_iteration_id,
   createdBy: row.created_by,

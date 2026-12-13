@@ -22,6 +22,7 @@ import {
 } from '@rebloomify/core'
 import { EditBrewable } from '@/brewables/EditBrewable'
 import { ShareStack } from '@/share/ShareStack'
+import { useCropPreview } from '@/photos/useCropPreview'
 import { BrewDialog } from '@/brews/BrewDialog'
 import { BrewList } from '@/brews/BrewList'
 import { Badge } from '@/components/ui/badge'
@@ -81,6 +82,7 @@ function RecipeDetailView({
   const isOwner = user !== null && iteration.ownerId === user.id
   const tea = isTea(iteration.recipe)
   const what = tea ? 'tea' : 'coffee'
+  useCropPreview(brewable, user !== null && detail.brewableEditBlock === null)
   // Reloaded whenever the recipe is (a brew logged or removed bumps both).
   const brews = useLoad(
     `recipe-brews:${iteration.id}:${iteration.brews}`,

@@ -171,7 +171,8 @@ export function recipePage(detail: RecipeDetail): PageMeta {
     title: `${title} — xBloom ${tea ? 'tea ' : ''}recipe | ${SITE}`,
     description,
     path: `/recipes/${iteration.id}`,
-    image: brewable.photoUrl,
+    // The cropped copy when there is one: a preview cannot crop for itself.
+    image: brewable.photoPreviewUrl ?? brewable.photoUrl,
     type: 'article',
     body,
     jsonLd: {
@@ -216,7 +217,8 @@ export function brewablePage(
       `xBloom Studio recipes for ${label}${facts ? ` (${facts})` : ''}: ${counts}. Compare them, brew them and make your own.`,
     ),
     path: `/reblooms/${brewable.id}`,
-    image: brewable.photoUrl,
+    // The cropped copy when there is one: a preview cannot crop for itself.
+    image: brewable.photoPreviewUrl ?? brewable.photoUrl,
     body: [
       `<h1>${escapeHtml(brewable.name)}</h1>`,
       brewable.roaster || brewable.roasterRegion

@@ -64,6 +64,12 @@ export const brewableSchema = z.object({
   photoUrl: z.string().nullable().default(null),
   /** The part of the photo to show, when it has been cropped. */
   photoCrop: photoCropSchema.nullable().default(null),
+  /**
+   * A copy of the cropped part as its own image, for link previews and
+   * anything else that cannot crop for itself. Made by the owner's browser
+   * after cropping, so a cropped photo may briefly have none.
+   */
+  photoPreviewUrl: z.string().nullable().default(null),
   /** Created from an xBloom recipe: its details are kept as published. */
   imported: z.boolean().default(false),
   /** Its first recipe, which every other one descends from. */

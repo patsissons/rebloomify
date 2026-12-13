@@ -63,6 +63,7 @@ const brewable: Brewable = {
   flavor: null,
   photoUrl: '/api/media/reblooms/c1/bag.jpg',
   photoCrop: null,
+  photoPreviewUrl: null,
   imported: false,
   rootIterationId: 'i1',
   createdBy: 'u1',
@@ -151,6 +152,16 @@ describe('recipePage', () => {
     expect(page.path).toBe('/recipes/i2')
     expect(page.type).toBe('article')
     expect(page.image).toBe('/api/media/reblooms/c1/bag.jpg')
+    // A cropped photo's copy is the picture, when it has one.
+    expect(
+      recipePage({
+        ...detail,
+        brewable: {
+          ...detail.brewable,
+          photoPreviewUrl: '/api/media/reblooms/c1/cut.jpg',
+        },
+      }).image,
+    ).toBe('/api/media/reblooms/c1/cut.jpg')
   })
 
   it('escapes every piece of text it puts in the content', () => {

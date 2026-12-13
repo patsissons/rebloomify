@@ -1,4 +1,5 @@
 import { CroppedPhoto } from '@/photos/CroppedPhoto'
+import { useCropPreview } from '@/photos/useCropPreview'
 import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -49,6 +50,11 @@ export function BrewablePage() {
       navigate(`/reblooms/${actualId}`, { replace: true })
     }
   }, [actualId, brewableId, navigate])
+  const ready = loaded.status === 'ready' ? loaded.data : null
+  useCropPreview(
+    ready?.brewable ?? null,
+    user !== null && ready?.editBlock === null,
+  )
   if (loaded.status === 'loading') return <p>Loading…</p>
   if (loaded.status === 'error') {
     return <p role="alert">That coffee could not be found.</p>
