@@ -1,4 +1,3 @@
-import { deleteBranch } from '../branches/store'
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { PHOTO_MAX_BYTES, PHOTO_TYPES } from '@rebloomify/core'
@@ -7,6 +6,7 @@ import {
   SESSION_COOKIE,
   type SessionUser,
 } from '../auth/sessions'
+import { brewableEditBlock } from '../brewables/store'
 import { ulid } from '../lib/id'
 
 type Bindings = { Bindings: Env }
@@ -64,17 +64,25 @@ export function mediaRoutes() {
     })
   })
 
+  /** The brewable a photo is being set on, if this person may change it. */
   const owned = async (c: Context<Bindings>, user: SessionUser) => {
-    const branch = await c.env.DB.prepare(
-      'SELECT owner_id, photo_key FROM branches WHERE id = ?1',
+    const brewable = await c.env.DB.prepare(
+      'SELECT created_by, imported, photo_key FROM brewables WHERE id = ?1',
     )
       .bind(c.req.param('id'))
-      .first<{ owner_id: string | null; photo_key: string | null }>()
-    if (!branch) return { error: c.json({ error: 'not-found' }, 404) }
-    if (branch.owner_id !== user.id) {
-      return { error: c.json({ error: 'forbidden' }, 403) }
+      .first<{
+        created_by: string | null
+        imported: number
+        photo_key: string | null
+      }>()
+    if (!brewable) return { error: c.json({ error: 'not-found' }, 404) }
+    const block = brewableEditBlock(brewable, user.id)
+    if (block) {
+      return {
+        error: c.json({ error: block }, block === 'forbidden' ? 403 : 409),
+      }
     }
-    return { branch }
+    return { brewable }
   }
 
   /**
@@ -100,8 +108,11 @@ export function mediaRoutes() {
     return { key }
   }
 
-  /** Set (or replace) a branch's photo. The body is the image itself. */
-  routes.put('/branches/:id/photo', async (c) => {
+  /**
+   * Set (or replace) a brewable's photo, normally of the bag. Only its
+   * owner may. The body is the image itself.
+   */
+  routes.put('/reblooms/:id/photo', async (c) => {
     const media = bucket(c)
     if (!media) return c.json({ error: 'photos-unavailable' }, 503)
     const user = await currentUser(c)
@@ -109,14 +120,14 @@ export function mediaRoutes() {
     const found = await owned(c, user)
     if (found.error) return found.error
 
-    const stored = await storeUpload(c, media, `branches/${c.req.param('id')}`)
+    const stored = await storeUpload(c, media, `reblooms/${c.req.param('id')}`)
     if ('error' in stored) return stored.error
     await c.env.DB.prepare(
-      'UPDATE branches SET photo_key = ?2, updated_at = ?3 WHERE id = ?1',
+      'UPDATE brewables SET photo_key = ?2, updated_at = ?3 WHERE id = ?1',
     )
       .bind(c.req.param('id'), stored.key, Date.now())
       .run()
-    if (found.branch.photo_key) await media.delete(found.branch.photo_key)
+    if (found.brewable.photo_key) await media.delete(found.brewable.photo_key)
     return c.json({ photoUrl: `/api/media/${stored.key}` })
   })
 
@@ -143,42 +154,19 @@ export function mediaRoutes() {
     return c.json({ photoUrl: `/api/media/${stored.key}` })
   })
 
-  /**
-   * Delete a recipe, with its photo. Here because the photo lives in the
-   * bucket. See `deleteBranch` for when its owner may.
-   */
-  routes.delete('/branches/:id', async (c) => {
-    const user = await currentUser(c)
-    if (!user) return c.json({ error: 'Sign in required' }, 401)
-    const result = await deleteBranch(c.env.DB, user.id, c.req.param('id'))
-    if (!result.ok) {
-      return c.json(
-        { error: result.reason },
-        result.reason === 'not-found'
-          ? 404
-          : result.reason === 'forbidden'
-            ? 403
-            : 409,
-      )
-    }
-    const media = bucket(c)
-    await Promise.all(result.photoKeys.map((key) => media?.delete(key)))
-    return c.json({
-      brewableId: result.brewableDeleted ? null : result.brewableId,
-    })
-  })
-
-  routes.delete('/branches/:id/photo', async (c) => {
+  routes.delete('/reblooms/:id/photo', async (c) => {
     const user = await currentUser(c)
     if (!user) return c.json({ error: 'Sign in required' }, 401)
     const found = await owned(c, user)
     if (found.error) return found.error
     await c.env.DB.prepare(
-      'UPDATE branches SET photo_key = NULL, updated_at = ?2 WHERE id = ?1',
+      'UPDATE brewables SET photo_key = NULL, updated_at = ?2 WHERE id = ?1',
     )
       .bind(c.req.param('id'), Date.now())
       .run()
-    if (found.branch.photo_key) await bucket(c)?.delete(found.branch.photo_key)
+    if (found.brewable.photo_key) {
+      await bucket(c)?.delete(found.brewable.photo_key)
+    }
     return c.json({ photoUrl: null })
   })
 

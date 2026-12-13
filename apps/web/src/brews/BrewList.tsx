@@ -124,16 +124,16 @@ export function BrewPost({
             )}
             {hide !== 'recipe' ? (
               <Link
-                to={`/branches/${brew.branchId}?iteration=${brew.iterationId}`}
+                to={`/recipes/${brew.iterationId}`}
                 className={
                   'underline-offset-4 hover:underline ' +
                   (hide === 'person' ? 'font-medium' : '')
                 }
               >
-                {brew.branchTitle}: iteration {brew.number}
+                {brew.recipeLabel} for {brew.brewableLabel}
               </Link>
             ) : (
-              <span>Iteration {brew.number}</span>
+              <span>{brew.recipeLabel}</span>
             )}
             {brew.rating !== null && <Stars rating={brew.rating} />}
             <Link
@@ -198,7 +198,7 @@ export function BrewPost({
         {hide !== 'recipe' && (
           <>
             <BrewDialog
-              recipeName={`${brew.branchTitle} (iteration ${brew.number})`}
+              recipeName={`${brew.recipeLabel} for ${brew.brewableLabel}`}
               trigger={
                 <Button
                   variant="ghost"

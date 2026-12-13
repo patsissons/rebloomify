@@ -2,7 +2,7 @@ import { isPageUrl } from './urls'
 import { z } from 'zod'
 import { recipeSchema, type Recipe } from './recipe'
 
-/** Coffee details carried by a branch (from the recipe's source). */
+/** A coffee's details as a recipe from a source describes them. */
 export const coffeeSchema = z.object({
   name: z.string().nullable(),
   origin: z.string().nullable(),
@@ -27,7 +27,7 @@ const detail = z
   .transform((value) => value || null)
 
 /**
- * The coffee details a branch owner can set on their own recipe: what the
+ * The details a person gives of the coffee a new recipe is for: what the
  * coffee is, who roasted it and where, and where it was grown.
  */
 export const coffeeDetailsSchema = z.object({
@@ -57,33 +57,42 @@ export const coffeeDetailsSchema = z.object({
 })
 export type CoffeeDetails = z.infer<typeof coffeeDetailsSchema>
 
-const descriptionSchema = z.string().trim().max(1000)
-
-/** Body of `PATCH /api/branches/:id`. */
-export const updateBranchSchema = z.object({
-  title: z.string().trim().min(1).max(120).optional(),
-  description: descriptionSchema.optional(),
-  coffee: coffeeDetailsSchema.optional(),
-  /**
-   * The shared coffee this recipe belongs to: an id to attach it, null to
-   * detach it. Left out, the coffee is worked out from the coffee's name.
-   */
-  brewableId: z.string().min(1).nullable().optional(),
+/** The brewable a recipe belongs to, as much as a list of recipes needs. */
+export const iterationCoffeeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  roaster: z.string().nullable(),
+  kind: z.enum(['coffee', 'tea']).default('coffee'),
+  /** Where the brewable's photo (usually the bag) is served from. */
+  photoUrl: z.string().nullable().default(null),
 })
-export type UpdateBranch = z.infer<typeof updateBranchSchema>
 
-/** One saved version of a recipe: the equivalent of a commit. */
+/**
+ * A recipe. Every recipe is an iteration: a brewable's first recipe is its
+ * root (`baseId` null) and every other is based on exactly one other
+ * iteration of the same brewable.
+ */
 export const iterationSchema = z.object({
   id: z.string(),
-  branchId: z.string(),
-  /** The iteration this one was made from; null for the first on a root. */
-  parentId: z.string().nullable(),
-  /** The author's ReBloomify account; null for recipes from a source. */
-  authorId: z.string().nullable().default(null),
+  brewableId: z.string(),
+  /** The iteration this one is based on; null for the brewable's root. */
+  baseId: z.string().nullable(),
+  /** Its owner's account; null only for old recipes stored without one. */
+  ownerId: z.string().nullable().default(null),
+  /** Who wrote it: for a recipe from xBloom, its author there. */
   authorName: z.string(),
+  /** What its author calls this version; may be empty. */
+  name: z.string().default(''),
   message: z.string(),
   recipe: recipeSchema,
   createdAt: z.number(),
+  updatedAt: z.number(),
+  /** Stored from an xBloom recipe: it is xBloom's, so it never changes. */
+  imported: z.boolean().default(false),
+  /** Where it was published, when it came from a source. */
+  sourceUrl: z.string().nullable().default(null),
+  /** The catalogue entry it was stored from, if any. */
+  catalogEntryId: z.number().nullable().default(null),
   /** How many ReBloomify users have favourited this exact iteration. */
   favourites: z.number().int().default(0),
   /** Brews logged of this exact iteration, and their average rating. */
@@ -97,92 +106,106 @@ export const iterationSchema = z.object({
   published: z
     .object({ shareUrl: z.string(), hubUrl: z.string().nullable() })
     .nullable(),
+  /** The brewable it belongs to, in brief. */
+  coffee: iterationCoffeeSchema,
 })
 export type Iteration = z.infer<typeof iterationSchema>
 
-export const branchSummarySchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  /** What the recipe is and how it tastes, in the owner's words. */
-  description: z.string().default(''),
-  /** Where the recipe's photo (usually the bag) is served from, if any. */
-  photoUrl: z.string().nullable().default(null),
-  /** Null for an upstream branch: a recipe as published at its source. */
-  ownerId: z.string().nullable(),
-  ownerName: z.string().nullable(),
-  /** The catalogue entry this upstream branch mirrors, if any. */
-  catalogEntryId: z.number().nullable(),
-  sourceUrl: z.string().nullable(),
-  coffee: coffeeSchema,
-  /** The shared coffee this recipe is attached to, if any. */
-  brewableId: z.string().nullable().default(null),
-  /** Brews logged across its iterations, and their average rating. */
-  brews: z.number().int().default(0),
-  rating: z.number().nullable().default(null),
-  iterationCount: z.number(),
-  updatedAt: z.number(),
-})
-export type BranchSummary = z.infer<typeof branchSummarySchema>
-
-export const branchDetailSchema = branchSummarySchema.extend({
-  /** Oldest first. */
-  iterations: z.array(iterationSchema),
-  /** The iteration (on another branch) this branch was forked from. */
-  forkedFrom: z
-    .object({
-      iteration: iterationSchema,
-      branchId: z.string(),
-      branchTitle: z.string(),
-    })
-    .nullable(),
-  /** Branches forked from any iteration of this one. */
-  forks: z.array(branchSummarySchema),
-})
-export type BranchDetail = z.infer<typeof branchDetailSchema>
-
-const messageSchema = z.string().trim().max(500).default('')
+/** What to call a recipe: its own name, or its place in the brewable. */
+export function iterationLabel(
+  iteration: Pick<Iteration, 'name' | 'baseId'>,
+): string {
+  return (
+    iteration.name.trim() ||
+    (iteration.baseId === null ? 'Original recipe' : 'Iteration')
+  )
+}
 
 /**
- * Body of `POST /api/branches`: start a branch from scratch (no origin),
- * or by remixing an existing iteration, a catalogue recipe or a recipe
- * behind an xBloom share link. Remixing a catalogue recipe or a share link
- * is what stores that recipe on ReBloomify (as the branch's origin); merely
- * opening it in the editor stores nothing.
+ * Why a recipe or brewable cannot be changed or deleted by the person
+ * asking, or null when they can.
+ *
+ * - `forbidden`: it is not theirs.
+ * - `imported`: it came from xBloom, whose recipes are kept as published
+ *   (it can still be deleted).
+ * - `others-depend`: someone else has brewed it or based a recipe on it.
  */
-export const createBranchSchema = z
+export const mutationBlockSchema = z
+  .enum(['forbidden', 'imported', 'others-depend'])
+  .nullable()
+export type MutationBlock = z.infer<typeof mutationBlockSchema>
+
+export const MUTATION_BLOCK_MESSAGES: Record<
+  Exclude<MutationBlock, null>,
+  string
+> = {
+  forbidden: 'Only its owner can do that.',
+  imported:
+    'It came from xBloom and is kept as published there. You can base a recipe of your own on it.',
+  'others-depend':
+    'Someone else has brewed it or based a recipe on it, so it stays as it is. You can base a new recipe on it.',
+}
+
+const messageSchema = z.string().trim().max(1000).default('')
+const nameSchema = z.string().trim().max(120).default('')
+
+/**
+ * Body of `POST /api/iterations`: save a recipe.
+ *
+ * - With `baseId`, `fromEntryId` or `fromShareUrl`: a new iteration based
+ *   on that recipe, in its brewable. Basing one on a catalogue recipe or a
+ *   share link is what stores that recipe on ReBloomify first; merely
+ *   opening it in the editor stores nothing.
+ * - With `brewableId`: a new iteration for that brewable, based on its root.
+ * - With neither: a recipe for the coffee described in `coffee` (which
+ *   needs a name). A coffee that is not here yet becomes a new brewable
+ *   with this as its root; one that is, gets this as an iteration based on
+ *   its root.
+ */
+export const createIterationSchema = z
   .object({
-    fromIterationId: z.string().min(1).optional(),
+    baseId: z.string().min(1).optional(),
     fromEntryId: z.number().int().positive().optional(),
     fromShareUrl: z.string().trim().min(1).max(500).optional(),
-    title: z.string().trim().min(1).max(120),
+    brewableId: z.string().min(1).optional(),
+    name: nameSchema,
     recipe: recipeSchema,
     message: messageSchema,
-    /** Coffee details to set on the new branch, over those it inherits. */
     coffee: coffeeDetailsSchema.optional(),
-    /** Attach the new branch to this shared coffee (see updateBranchSchema). */
-    brewableId: z.string().min(1).optional(),
-    description: descriptionSchema.default(''),
   })
   .refine(
     (body) =>
-      [body.fromIterationId, body.fromEntryId, body.fromShareUrl].filter(
-        (origin) => origin !== undefined,
-      ).length <= 1,
+      [
+        body.baseId,
+        body.fromEntryId,
+        body.fromShareUrl,
+        body.brewableId,
+      ].filter((origin) => origin !== undefined).length <= 1,
     {
       message:
-        'Give at most one of fromIterationId, fromEntryId and fromShareUrl',
+        'Give at most one of baseId, fromEntryId, fromShareUrl and brewableId',
     },
   )
-export type CreateBranch = z.infer<typeof createBranchSchema>
+export type CreateIteration = z.infer<typeof createIterationSchema>
+
+/** Body of `PATCH /api/iterations/:id`: change your own recipe in place. */
+export const updateIterationSchema = z.object({
+  name: z.string().trim().max(120).optional(),
+  message: z.string().trim().max(1000).optional(),
+  recipe: recipeSchema.optional(),
+})
+export type UpdateIteration = z.infer<typeof updateIterationSchema>
 
 /** A favourited iteration, as listed on the user's own page. */
 export const favouriteIterationSchema = z.object({
   iterationId: z.string(),
-  branchId: z.string(),
-  branchTitle: z.string(),
-  /** 1-based position of the iteration on its branch. */
-  number: z.number().int(),
+  /** The recipe's own name, when it has one. */
+  name: z.string().default(''),
+  /** Whether it is its brewable's first recipe. */
+  root: z.boolean().default(false),
   authorName: z.string(),
+  /** The coffee or tea it is for, e.g. "Roaster · Coffee". */
+  brewableLabel: z.string(),
 })
 export type FavouriteIteration = z.infer<typeof favouriteIterationSchema>
 
@@ -230,13 +253,6 @@ export const STARTER_TEA_RECIPE: Recipe = {
   })),
 }
 
-/** Body of `POST /api/branches/:id/iterations`. */
-export const createIterationSchema = z.object({
-  recipe: recipeSchema,
-  message: messageSchema,
-})
-export type CreateIteration = z.infer<typeof createIterationSchema>
-
 /**
  * A catalogue recipe's parameters, for opening in the remix editor. Fetched
  * from the source for this request unless the recipe is already stored.
@@ -248,9 +264,7 @@ export const recipePreviewSchema = z.object({
   recipe: recipeSchema,
   coffee: coffeeSchema,
   /** Set when the recipe is already stored on ReBloomify. */
-  existing: z
-    .object({ branchId: z.string(), iterationId: z.string() })
-    .nullable(),
+  existing: z.object({ iterationId: z.string() }).nullable(),
 })
 export type RecipePreview = z.infer<typeof recipePreviewSchema>
 

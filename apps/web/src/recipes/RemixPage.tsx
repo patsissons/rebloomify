@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { RotateCcw, Undo2 } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
+  brewableLabel,
   INGEST_FAILURE_MESSAGES,
-  isPageUrl,
   isTea,
+  iterationLabel,
+  MUTATION_BLOCK_MESSAGES,
   isWaterBalanced,
   recipeSchema,
   STARTER_RECIPE,
@@ -20,15 +22,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  addIteration,
-  createBranch,
+  createIteration,
   fetchBrewable,
   fetchEntryRecipe,
-  fetchIteration,
+  fetchRecipe,
   fetchShareLinkRecipe,
   importShareLink,
-  updateBranch,
-  uploadBranchPhoto,
+  updateIteration,
+  uploadBrewablePhoto,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { useUndoable } from '@/lib/useUndoable'
@@ -44,32 +45,49 @@ import { StartFromPhoto } from './StartFromPhoto'
 interface RemixBase {
   recipe: Recipe
   authorName: string
+  /** What the recipe being worked from is called. */
   title: string
-  /** Coffee details the new branch starts with. */
+  /** The coffee it is for (its brewable's details, or xBloom's). */
   coffee: Coffee
-  /** The shared coffee the recipe is already kept with, if any. */
-  brewableId: string | null
-  /** Where saving forks from. */
+  /** How saving stores the result. */
   from:
-    | { iterationId: string }
+    /** A new iteration based on a stored one. */
+    | { baseId: string }
+    /** A new iteration based on an xBloom recipe, stored on saving. */
     | { entryId: number }
     | { shareUrl: string }
+    /** A new recipe for a coffee that is already here (based on its root). */
+    | { brewableId: string }
+    /** A change to your own recipe, in place. */
+    | { editId: string; name: string; message: string }
+    /** A recipe for a coffee described on the form. */
     | 'scratch'
-  /** The branch the recipe is on, when it is already stored. */
-  branch: { id: string; ownerId: string | null } | null
 }
 
-/** Edit a copy of a stored iteration and save it as a new iteration. */
+/** A brewable's details in the shape the editor carries a coffee in. */
+const coffeeOf = (brewable: Brewable): Coffee => ({
+  name: brewable.name,
+  roaster: brewable.roaster,
+  roasterRegion: brewable.roasterRegion,
+  origin: brewable.origin,
+  process: brewable.process,
+  varietal: brewable.varietal,
+  roast: brewable.roast,
+  flavor: brewable.flavor,
+  pageUrl: brewable.pageUrl,
+})
+
+/** Base a new iteration on a stored one. */
 export function RemixPage() {
   const { iterationId = '' } = useParams()
-  const base = useLoad(`iteration:${iterationId}`, (signal) =>
-    fetchIteration(iterationId, signal),
+  const base = useLoad(`recipe:${iterationId}`, (signal) =>
+    fetchRecipe(iterationId, signal),
   )
   if (base.status === 'loading') return <p>Loading recipe…</p>
   if (base.status === 'error') {
     return <p role="alert">That recipe could not be found.</p>
   }
-  const { iteration, branch } = base.data
+  const { iteration, brewable } = base.data
   return (
     // Keyed so a different base recipe starts the editor afresh.
     <RemixEditor
@@ -77,11 +95,53 @@ export function RemixPage() {
       base={{
         recipe: iteration.recipe,
         authorName: iteration.authorName,
-        title: branch.title,
-        coffee: branch.coffee,
-        brewableId: branch.brewableId,
-        from: { iterationId: iteration.id },
-        branch: { id: branch.id, ownerId: branch.ownerId },
+        title: `${iterationLabel(iteration)} for ${brewableLabel(brewable)}`,
+        coffee: coffeeOf(brewable),
+        from: { baseId: iteration.id },
+      }}
+    />
+  )
+}
+
+/**
+ * Change your own recipe in place. Possible until someone else has brewed
+ * it or based a recipe on it; after that, a new iteration is the way.
+ */
+export function EditRecipePage() {
+  const { iterationId = '' } = useParams()
+  const base = useLoad(`recipe-edit:${iterationId}`, (signal) =>
+    fetchRecipe(iterationId, signal),
+  )
+  if (base.status === 'loading') return <p>Loading recipe…</p>
+  if (base.status === 'error') {
+    return <p role="alert">That recipe could not be found.</p>
+  }
+  const { iteration, brewable, editBlock } = base.data
+  if (editBlock) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">
+          This recipe cannot be changed. {MUTATION_BLOCK_MESSAGES[editBlock]}
+        </p>
+        <Button asChild>
+          <Link to={`/remix/${iteration.id}`}>Base a new recipe on it</Link>
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <RemixEditor
+      key={`edit:${iteration.id}`}
+      base={{
+        recipe: iteration.recipe,
+        authorName: iteration.authorName,
+        title: `${iterationLabel(iteration)} for ${brewableLabel(brewable)}`,
+        coffee: coffeeOf(brewable),
+        from: {
+          editId: iteration.id,
+          name: iteration.name,
+          message: iteration.message,
+        },
       }}
     />
   )
@@ -118,15 +178,11 @@ export function RemixEntryPage() {
         authorName: preview.authorName,
         title: preview.title,
         coffee: preview.coffee,
-        brewableId: null,
-        // Fork from the stored copy when there is one; otherwise saving
+        // Based on the stored copy when there is one; otherwise saving
         // stores the recipe first.
         from: preview.existing
-          ? { iterationId: preview.existing.iterationId }
+          ? { baseId: preview.existing.iterationId }
           : { entryId: preview.entryId },
-        branch: preview.existing
-          ? { id: preview.existing.branchId, ownerId: null }
-          : null,
       }}
     />
   )
@@ -192,13 +248,9 @@ export function RemixLinkPage() {
         authorName: preview.authorName,
         title: preview.title,
         coffee: preview.coffee,
-        brewableId: null,
         from: preview.existing
-          ? { iterationId: preview.existing.iterationId }
+          ? { baseId: preview.existing.iterationId }
           : { shareUrl: preview.shareUrl },
-        branch: preview.existing
-          ? { id: preview.existing.branchId, ownerId: null }
-          : null,
       }}
     />
   )
@@ -258,8 +310,9 @@ const NO_COFFEE: Coffee = {
 
 /**
  * Write a recipe from scratch, starting from a sensible default. With
- * `?brewable=<id>` the recipe starts attached to that shared coffee (or tea),
- * and with `?type=tea` it starts as a tea recipe.
+ * `?brewable=<id>` it is a new recipe for that coffee or tea (saved as an
+ * iteration based on its root), and with `?type=tea` it starts as a tea
+ * recipe.
  */
 export function NewRecipePage() {
   const [params] = useSearchParams()
@@ -288,22 +341,9 @@ export function NewRecipePage() {
         base={{
           recipe: tea ? STARTER_TEA_RECIPE : STARTER_RECIPE,
           authorName: '',
-          title: shared ? `My ${shared.name}` : tea ? 'My tea' : 'My recipe',
-          coffee: shared
-            ? {
-                ...NO_COFFEE,
-                name: shared.name,
-                roaster: shared.roaster,
-                roasterRegion: shared.roasterRegion,
-                origin: shared.origin,
-                process: shared.process,
-                varietal: shared.varietal,
-                pageUrl: shared.pageUrl,
-              }
-            : NO_COFFEE,
-          brewableId: shared?.id ?? null,
-          from: 'scratch',
-          branch: null,
+          title: shared ? brewableLabel(shared) : '',
+          coffee: shared ? coffeeOf(shared) : NO_COFFEE,
+          from: shared ? { brewableId: shared.id } : 'scratch',
         }}
       />
     </div>
@@ -319,10 +359,11 @@ function RemixEditor({ base }: { base: RemixBase }) {
     undo,
     canUndo,
   } = useUndoable<Recipe>(base.recipe)
-  const [message, setMessage] = useState('')
-  const [title, setTitle] = useState(
-    base.from === 'scratch' ? base.title : `${base.title} (remix)`,
-  )
+  const editing =
+    base.from !== 'scratch' && 'editId' in base.from ? base.from : null
+  const [message, setMessage] = useState(editing?.message ?? '')
+  // What the author calls this version; optional.
+  const [title, setTitle] = useState(editing?.name ?? '')
   const [coffee, setCoffee] = useState<CoffeeDetails>({
     name: base.coffee.name,
     roaster: base.coffee.roaster,
@@ -333,71 +374,83 @@ function RemixEditor({ base }: { base: RemixBase }) {
     roast: base.coffee.roast,
     pageUrl: base.coffee.pageUrl,
   })
-  const [brewableId, setBrewableId] = useState(base.brewableId)
-  const [description, setDescription] = useState('')
+  // A coffee already here, picked on the form: the recipe is saved for it.
+  const [brewableId, setBrewableId] = useState<string | null>(null)
   const [photo, setPhoto] = useState<string | null>(null)
   // Coffees already here that a scanned bag looks like.
   const [matches, setMatches] = useState<Brewable[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Saving onto your own branch adds an iteration; anything else starts a
-  // new branch forked from the recipe you opened.
-  const ownBranch =
-    user !== null && base.branch !== null && base.branch.ownerId === user.id
   const valid = recipeSchema.safeParse(recipe)
   const rangeIssues = valid.success ? studioRangeIssues(valid.data) : []
   const balanced = !valid.success || isWaterBalanced(valid.data)
   const scratch = base.from === 'scratch'
   const tea = isTea(recipe)
   const unchanged = JSON.stringify(recipe) === JSON.stringify(base.recipe)
+  // A recipe for a new coffee needs to say which coffee.
+  const coffeeMissing = scratch && !brewableId && !coffee.name?.trim()
+  const detailsChanged =
+    editing !== null &&
+    (title.trim() !== editing.name || message.trim() !== editing.message)
 
   async function save() {
     if (!valid.success) return
     setSaving(true)
     setError(null)
-    try {
-      let branchId: string
-      if (ownBranch && base.branch) {
-        await addIteration(base.branch.id, { recipe: valid.data, message })
-        branchId = base.branch.id
-        // The roaster's page can be set while drafting; keep it.
-        const pageUrl = coffee.pageUrl?.trim() || null
-        if (
-          pageUrl !== base.coffee.pageUrl &&
-          (!pageUrl || isPageUrl(pageUrl))
-        ) {
-          await updateBranch(branchId, {
-            coffee: { ...coffee, pageUrl },
-          }).catch(() => {})
-        }
-      } else {
-        branchId = await createBranch({
-          ...(base.from === 'scratch'
-            ? {}
-            : 'iterationId' in base.from
-              ? { fromIterationId: base.from.iterationId }
-              : 'entryId' in base.from
-                ? { fromEntryId: base.from.entryId }
-                : { fromShareUrl: base.from.shareUrl }),
-          ...(brewableId ? { brewableId } : {}),
-          title,
-          recipe: valid.data,
-          message,
-          coffee,
-          description,
-        })
+    const { from } = base
+    if (editing) {
+      const result = await updateIteration(editing.editId, {
+        name: title,
+        message,
+        recipe: valid.data,
+      }).catch(() => ({ ok: false, reason: 'failed' }) as const)
+      if (result.ok) {
+        await navigate(`/recipes/${editing.editId}`)
+        return
       }
-      if (photo && !(ownBranch && base.branch)) {
-        // The recipe is saved either way; a photo that fails to upload can
-        // be added again from the recipe's page.
-        await uploadBranchPhoto(branchId, photo).catch(() => {})
-      }
-      await navigate(`/branches/${branchId}`)
-    } catch {
-      setError('Saving failed. Please try again.')
+      setError(
+        result.reason === 'failed'
+          ? 'Saving failed. Please try again.'
+          : `This recipe cannot be changed. ${MUTATION_BLOCK_MESSAGES[result.reason]}`,
+      )
       setSaving(false)
+      return
     }
+    const result = await createIteration({
+      ...(from === 'scratch'
+        ? brewableId
+          ? { brewableId }
+          : { coffee }
+        : 'baseId' in from
+          ? { baseId: from.baseId }
+          : 'entryId' in from
+            ? { fromEntryId: from.entryId }
+            : 'shareUrl' in from
+              ? { fromShareUrl: from.shareUrl }
+              : 'brewableId' in from
+                ? { brewableId: from.brewableId }
+                : {}),
+      name: title,
+      recipe: valid.data,
+      message,
+    }).catch(() => ({ ok: false, reason: 'failed' }) as const)
+    if (!result.ok) {
+      setError(
+        result.reason === 'coffee-required'
+          ? 'Say which coffee the recipe is for: its name is needed.'
+          : 'Saving failed. Please try again.',
+      )
+      setSaving(false)
+      return
+    }
+    if (photo && scratch) {
+      // The recipe is saved either way. The photo belongs to the coffee,
+      // so it is only kept when the coffee is yours; one that fails to
+      // upload can be added from the coffee's page.
+      await uploadBrewablePhoto(result.brewableId, photo).catch(() => {})
+    }
+    await navigate(`/recipes/${result.iterationId}`)
   }
 
   /** Store a share link's recipe exactly as it is, without remixing it. */
@@ -405,7 +458,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
     setSaving(true)
     setError(null)
     try {
-      await navigate(`/branches/${await importShareLink(shareUrl)}`)
+      await navigate(`/recipes/${await importShareLink(shareUrl)}`)
     } catch {
       setError('Saving failed. Please try again.')
       setSaving(false)
@@ -418,7 +471,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
 
   return (
     <section aria-label="Remix recipe" className="flex flex-col gap-6">
-      {scratch && !base.brewableId && (
+      {scratch && (
         <StartFromPhoto
           tea={tea}
           doseG={recipe.doseG}
@@ -436,10 +489,6 @@ function RemixEditor({ base }: { base: RemixBase }) {
               ),
             }))
             setMatches(found)
-            // Name the recipe after the coffee unless it was named already.
-            if (scan.name?.trim() && title === base.title) {
-              setTitle(scan.name.trim().slice(0, 120))
-            }
           }}
           // Its own step, so Undo brings back the recipe it replaced.
           onDraft={(draft) => setRecipe(draft, { separate: true })}
@@ -451,20 +500,27 @@ function RemixEditor({ base }: { base: RemixBase }) {
             ? tea
               ? 'New tea recipe'
               : 'New recipe'
-            : `${ownBranch ? 'New iteration' : 'Remix'}: ${base.title}`}
+            : editing
+              ? `Edit: ${base.title}`
+              : base.from !== 'scratch' && 'brewableId' in base.from
+                ? `New recipe for ${base.title}`
+                : `New iteration: ${base.title}`}
         </h2>
         <p className="text-muted-foreground text-sm">
           {scratch ? (
             'Start from these defaults and make it yours.'
+          ) : editing ? (
+            'Changes are saved onto this recipe. Once someone else has brewed it or based a recipe on it, it can no longer be changed.'
+          ) : base.from !== 'scratch' && 'brewableId' in base.from ? (
+            'Saved as a recipe of your own for this coffee, alongside the others.'
           ) : (
             <>
               Starting from {base.authorName}’s recipe
-              {base.branch ? (
+              {base.from !== 'scratch' && 'baseId' in base.from ? (
                 <>
-                  {' '}
-                  on{' '}
+                  ,{' '}
                   <Link
-                    to={`/branches/${base.branch.id}`}
+                    to={`/recipes/${base.from.baseId}`}
                     className="underline"
                   >
                     {base.title}
@@ -473,7 +529,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
               ) : (
                 ', as published on xBloom'
               )}
-              .
+              . Yours is saved as a new recipe based on it.
             </>
           )}
         </p>
@@ -503,39 +559,27 @@ function RemixEditor({ base }: { base: RemixBase }) {
           aria-label="Save"
           className="bg-card flex flex-col gap-4 rounded-xl border p-4 lg:sticky lg:top-4"
         >
-          {!scratch && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-lg font-semibold tracking-tight">
-                Your changes
-              </h3>
-              <DiffView before={base.recipe} after={recipe} />
-            </div>
-          )}
-          {!ownBranch && (
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">
-                {scratch ? 'Recipe name' : 'Name for your version'}
-              </span>
-              <Input
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </label>
-          )}
-          {!ownBranch && (
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">
-                Description (optional)
-              </span>
-              <Textarea
-                value={description}
-                maxLength={1000}
-                placeholder="What is this recipe, and how does it taste?"
-                onChange={(event) => setDescription(event.target.value)}
-              />
-            </label>
-          )}
-          {!ownBranch && (
+          {!scratch &&
+            !(base.from !== 'scratch' && 'brewableId' in base.from) && (
+              <div className="flex flex-col gap-2">
+                <h3 className="text-lg font-semibold tracking-tight">
+                  Your changes
+                </h3>
+                <DiffView before={base.recipe} after={recipe} />
+              </div>
+            )}
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">
+              Recipe name (optional)
+            </span>
+            <Input
+              value={title}
+              maxLength={120}
+              placeholder="e.g. Sweeter, slower bloom"
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </label>
+          {scratch && (
             <CoffeeDetailsFields
               value={coffee}
               onChange={setCoffee}
@@ -553,14 +597,6 @@ function RemixEditor({ base }: { base: RemixBase }) {
               coffee={coffee}
               tea={tea}
               doseG={recipe.doseG}
-              // On your own recipe the coffee details are not on this
-              // form, so the page is set in the draft panel.
-              {...(ownBranch
-                ? {
-                    onPageUrl: (pageUrl: string) =>
-                      setCoffee((current) => ({ ...current, pageUrl })),
-                  }
-                : {})}
               // Its own step, so Undo brings back the recipe it replaced.
               onDraft={(draft) => setRecipe(draft, { separate: true })}
             />
@@ -599,6 +635,11 @@ function RemixEditor({ base }: { base: RemixBase }) {
                 and what the machine does with it has not been tested.
               </p>
             </div>
+          )}
+          {coffeeMissing && (
+            <p className="text-muted-foreground text-sm">
+              Fill in the {tea ? 'tea' : 'coffee'}’s name to save.
+            </p>
           )}
           {!valid.success && (
             <p role="alert" className="text-destructive text-sm">
@@ -639,12 +680,24 @@ function RemixEditor({ base }: { base: RemixBase }) {
               disabled={
                 saving ||
                 !valid.success ||
-                (unchanged && !scratch) ||
-                (!ownBranch && !title.trim())
+                coffeeMissing ||
+                // Nothing to save: the recipe is as it was. A recipe from
+                // scratch or for another coffee can be saved as it stands.
+                (unchanged &&
+                  !detailsChanged &&
+                  base.from !== 'scratch' &&
+                  !('brewableId' in base.from))
               }
               onClick={save}
             >
-              {saving ? 'Saving…' : scratch ? 'Save recipe' : 'Save iteration'}
+              {saving
+                ? 'Saving…'
+                : editing
+                  ? 'Save changes'
+                  : scratch ||
+                      (base.from !== 'scratch' && 'brewableId' in base.from)
+                    ? 'Save recipe'
+                    : 'Save iteration'}
             </Button>
           )}
         </aside>

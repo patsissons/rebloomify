@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createBranchSchema, STARTER_RECIPE } from './branches'
+import {
+  createIterationSchema,
+  iterationLabel,
+  STARTER_RECIPE,
+  updateIterationSchema,
+} from './iterations'
 import {
   brewSchema,
   feedScopeSchema,
@@ -9,7 +14,6 @@ import {
   profileSchema,
 } from './brews'
 import {
-  attachBrewableSchema,
   brewableKey,
   brewableLabel,
   describeBrewableChange,
@@ -43,19 +47,6 @@ describe('brewableLabel', () => {
   })
 })
 
-describe('attachBrewableSchema', () => {
-  it('accepts an existing coffee or a new name', () => {
-    expect(
-      attachBrewableSchema.safeParse({ brewableId: '01ABC' }).success,
-    ).toBe(true)
-    expect(attachBrewableSchema.parse({ name: ' Geometry ' })).toEqual({
-      name: 'Geometry',
-      roaster: null,
-    })
-    expect(attachBrewableSchema.safeParse({ name: '' }).success).toBe(false)
-  })
-})
-
 describe('logBrewSchema', () => {
   it('defaults to an unrated brew with no notes', () => {
     expect(logBrewSchema.parse({})).toEqual({ rating: null, notes: '' })
@@ -77,24 +68,75 @@ describe('formatRating', () => {
   })
 })
 
-describe('createBranchSchema', () => {
-  const body = { title: 'Mine', recipe: STARTER_RECIPE }
+describe('createIterationSchema', () => {
+  const body = { recipe: STARTER_RECIPE }
 
-  it('accepts one origin at most', () => {
-    expect(createBranchSchema.safeParse(body).success).toBe(true)
+  it('defaults the name and notes, and says where the recipe comes from at most once', () => {
+    expect(createIterationSchema.parse(body)).toMatchObject({
+      name: '',
+      message: '',
+    })
+    for (const origin of [
+      { baseId: 'i1' },
+      { fromEntryId: 3 },
+      { fromShareUrl: 'https://share-h5.xbloom.com/?id=abc' },
+      { brewableId: 'c1' },
+    ]) {
+      expect(
+        createIterationSchema.safeParse({ ...body, ...origin }).success,
+      ).toBe(true)
+    }
     expect(
-      createBranchSchema.safeParse({
-        ...body,
-        fromShareUrl: 'https://share-h5.xbloom.com/?id=abc',
-      }).success,
-    ).toBe(true)
-    expect(
-      createBranchSchema.safeParse({
+      createIterationSchema.safeParse({
         ...body,
         fromEntryId: 3,
         fromShareUrl: 'https://share-h5.xbloom.com/?id=abc',
       }).success,
     ).toBe(false)
+    expect(
+      createIterationSchema.safeParse({
+        ...body,
+        baseId: 'i1',
+        brewableId: 'c1',
+      }).success,
+    ).toBe(false)
+  })
+
+  it('accepts the coffee a new recipe is for', () => {
+    expect(
+      createIterationSchema.parse({
+        ...body,
+        name: ' Slow bloom ',
+        coffee: {
+          name: ' Harvest Moon ',
+          roaster: null,
+          roasterRegion: null,
+          origin: null,
+        },
+      }),
+    ).toMatchObject({ name: 'Slow bloom', coffee: { name: 'Harvest Moon' } })
+  })
+})
+
+describe('updateIterationSchema', () => {
+  it('takes any of the name, the notes and the recipe', () => {
+    expect(updateIterationSchema.parse({})).toEqual({})
+    expect(updateIterationSchema.parse({ name: ' Finer ' })).toEqual({
+      name: 'Finer',
+    })
+    expect(
+      updateIterationSchema.safeParse({ recipe: { doseG: 15 } }).success,
+    ).toBe(false)
+  })
+})
+
+describe('iterationLabel', () => {
+  it('uses the recipe’s own name, or its place in the brewable', () => {
+    expect(iterationLabel({ name: ' Slow bloom ', baseId: 'i1' })).toBe(
+      'Slow bloom',
+    )
+    expect(iterationLabel({ name: '', baseId: null })).toBe('Original recipe')
+    expect(iterationLabel({ name: ' ', baseId: 'i1' })).toBe('Iteration')
   })
 })
 
@@ -181,9 +223,9 @@ describe('feed schemas', () => {
     const brew = brewSchema.parse({
       id: 'w',
       iterationId: 'i',
-      branchId: 'b',
-      branchTitle: 'Recipe',
-      number: 1,
+      recipeLabel: 'Recipe',
+      brewableId: 'c',
+      brewableLabel: 'Coffee',
       userId: 'u',
       userName: 'Alex',
       userPicture: null,
@@ -200,7 +242,7 @@ describe('feed schemas', () => {
     })
     const profile = profileSchema.parse({
       user: { id: 'u', name: 'Alex', picture: null, joinedAt: 0 },
-      branches: [],
+      iterations: [],
       brews: [],
     })
     expect(profile.followerCount).toBe(0)

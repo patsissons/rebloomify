@@ -9,8 +9,9 @@ import {
   profilePath,
   recipeHeadline,
   totalPourVolumeMl,
-  type BranchDetail,
-  type BranchSummary,
+  iterationLabel,
+  type Iteration,
+  type RecipeDetail,
   type Brew,
   type BrewComment,
   type Brewable,
@@ -27,7 +28,7 @@ import {
 export interface PageMeta {
   title: string
   description: string
-  /** Path of the page's one true address, e.g. `/branches/abc`. */
+  /** Path of the page's one true address, e.g. `/recipes/abc`. */
   path: string
   /** Path or URL of a picture for link previews; the site's own if absent. */
   image?: string | null
@@ -100,20 +101,23 @@ function recipeHtml(recipe: Recipe): string {
   )
 }
 
-function branchListHtml(branches: BranchSummary[]): string {
-  if (branches.length === 0) return '<p>No recipes yet.</p>'
-  return `<ul>${branches
-    .map((branch) => {
+/** What a recipe is called in a list: its name, then its coffee. */
+const recipeTitle = (iteration: Iteration) =>
+  `${iterationLabel(iteration)} for ${brewableLabel(iteration.coffee)}`
+
+function iterationListHtml(iterations: Iteration[]): string {
+  if (iterations.length === 0) return '<p>No recipes yet.</p>'
+  return `<ul>${iterations
+    .map((iteration) => {
       const rating =
-        branch.rating === null
+        iteration.rating === null
           ? ''
-          : `, rated ${formatRating(branch.rating)} of 5`
+          : `, rated ${formatRating(iteration.rating)} of 5`
       return (
-        `<li>${link(`/branches/${branch.id}`, branch.title)} ` +
+        `<li>${link(`/recipes/${iteration.id}`, recipeTitle(iteration))} ` +
         escapeHtml(
-          `${branch.ownerName ? `by ${branch.ownerName}` : 'from xBloom'} · ` +
-            `${plural(branch.iterationCount, 'iteration')}, ` +
-            `${plural(branch.brews, 'brew')}${rating}`,
+          `by ${iteration.authorName} · ${recipeHeadline(iteration.recipe)} · ` +
+            `${plural(iteration.brews, 'brew')}${rating}`,
         ) +
         '</li>'
       )
@@ -121,102 +125,80 @@ function branchListHtml(branches: BranchSummary[]): string {
     .join('')}</ul>`
 }
 
-/** A recipe (branch): its details, its latest iteration and its history. */
-export function branchPage(branch: BranchDetail): PageMeta {
-  const latest = branch.iterations.at(-1)
-  const tea = latest ? isTea(latest.recipe) : false
-  const { coffee } = branch
-  const of = coffee.name
-    ? brewableLabel({ name: coffee.name, roaster: coffee.roaster ?? null })
-    : null
-  const by = branch.ownerName ?? latest?.authorName ?? 'xBloom'
+/** A recipe: its settings, what it was based on and what was based on it. */
+export function recipePage(detail: RecipeDetail): PageMeta {
+  const { iteration, brewable, lineage, children } = detail
+  const tea = isTea(iteration.recipe)
+  const of = brewableLabel(brewable)
+  const by = iteration.authorName
+  const name = iterationLabel(iteration)
+  const title = `${name} for ${of}`
   const generated = [
-    `${tea ? 'Tea' : 'Coffee'} recipe for the xBloom Studio${of ? `, for ${of}` : ''}`,
-    latest ? recipeHeadline(latest.recipe) : null,
+    `${tea ? 'Tea' : 'Coffee'} recipe for the xBloom Studio, for ${of}`,
+    recipeHeadline(iteration.recipe),
     `By ${by}`,
-  ]
-    .filter(Boolean)
-    .join('. ')
-  const description = summarise(branch.description || `${generated}.`)
-  const about = [coffee.origin, coffee.process, coffee.varietal]
+  ].join('. ')
+  const description = summarise(iteration.message || `${generated}.`)
+  const about = [brewable.origin, brewable.process, brewable.varietal]
     .filter(Boolean)
     .join(' · ')
+  const base = lineage.at(-2)
 
   const body = [
-    `<h1>${escapeHtml(branch.title)}</h1>`,
+    `<h1>${escapeHtml(title)}</h1>`,
     `<p>${
-      branch.ownerId
-        ? `By ${link(`/users/${branch.ownerId}`, branch.ownerName ?? 'someone')}`
-        : `As published on xBloom by ${escapeHtml(by)}`
+      iteration.imported
+        ? `As published on xBloom by ${escapeHtml(by)}`
+        : iteration.ownerId
+          ? `By ${link(`/users/${iteration.ownerId}`, by)}`
+          : `By ${escapeHtml(by)}`
     }${about ? ` · ${escapeHtml(about)}` : ''}</p>`,
-    of
-      ? `<p>${tea ? 'Tea' : 'Coffee'}: ${
-          branch.brewableId
-            ? link(`/reblooms/${branch.brewableId}`, of)
-            : escapeHtml(of)
-        }</p>`
+    `<p>${tea ? 'Tea' : 'Coffee'}: ${link(`/reblooms/${brewable.id}`, of)}</p>`,
+    iteration.message ? `<p>${escapeHtml(iteration.message)}</p>` : '',
+    `<h2>Recipe</h2>${recipeHtml(iteration.recipe)}`,
+    base
+      ? `<p>Based on ${link(`/recipes/${base.id}`, `${iterationLabel(base)} by ${base.authorName}`)}</p>`
       : '',
-    branch.description ? `<p>${escapeHtml(branch.description)}</p>` : '',
-    latest
-      ? `<h2>Recipe (iteration ${branch.iterations.length})</h2>${recipeHtml(latest.recipe)}`
+    children.length > 0
+      ? `<h2>Recipes based on this one</h2>${iterationListHtml(children)}`
       : '',
-    branch.iterations.length > 1
-      ? `<h2>Iterations</h2><ol>${branch.iterations
-          .map(
-            (item) =>
-              `<li>${escapeHtml(
-                `${item.authorName}: ${item.message || recipeHeadline(item.recipe)}`,
-              )}</li>`,
-          )
-          .join('')}</ol>`
-      : '',
-    branch.forkedFrom
-      ? `<p>Forked from ${link(`/branches/${branch.forkedFrom.branchId}`, branch.forkedFrom.branchTitle)}</p>`
-      : '',
-    branch.forks.length > 0
-      ? `<h2>Remixes of this recipe</h2>${branchListHtml(branch.forks)}`
-      : '',
-    branch.sourceUrl
-      ? `<p>${link(branch.sourceUrl, 'View the original on xBloom')}</p>`
+    iteration.sourceUrl
+      ? `<p>${link(iteration.sourceUrl, 'View the original on xBloom')}</p>`
       : '',
   ].join('')
 
   return {
-    title: `${branch.title} — xBloom ${tea ? 'tea ' : ''}recipe | ${SITE}`,
+    title: `${title} — xBloom ${tea ? 'tea ' : ''}recipe | ${SITE}`,
     description,
-    path: `/branches/${branch.id}`,
-    image: branch.photoUrl,
+    path: `/recipes/${iteration.id}`,
+    image: brewable.photoUrl,
     type: 'article',
     body,
-    ...(latest
-      ? {
-          jsonLd: {
-            '@context': 'https://schema.org',
-            '@type': 'Recipe',
-            name: branch.title,
-            description,
-            author: { '@type': 'Person', name: by },
-            datePublished: new Date(latest.createdAt).toISOString(),
-            recipeCategory: tea ? 'Tea' : 'Coffee',
-            recipeIngredient: [
-              `${latest.recipe.doseG} g ${of ?? (tea ? 'tea' : 'coffee')}`,
-              `${totalPourVolumeMl(latest.recipe)} ml water`,
-            ],
-            recipeInstructions: latest.recipe.pours.map((pour, index) => ({
-              '@type': 'HowToStep',
-              name: pourName(index, tea),
-              text: describePour(pour, tea),
-            })),
-          },
-        }
-      : {}),
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'Recipe',
+      name: title,
+      description,
+      author: { '@type': 'Person', name: by },
+      datePublished: new Date(iteration.createdAt).toISOString(),
+      recipeCategory: tea ? 'Tea' : 'Coffee',
+      recipeIngredient: [
+        `${iteration.recipe.doseG} g ${of}`,
+        `${totalPourVolumeMl(iteration.recipe)} ml water`,
+      ],
+      recipeInstructions: iteration.recipe.pours.map((pour, index) => ({
+        '@type': 'HowToStep',
+        name: pourName(index, tea),
+        text: describePour(pour, tea),
+      })),
+    },
   }
 }
 
 /** A coffee or tea with every recipe made for it. */
 export function brewablePage(
   brewable: Brewable,
-  branches: BranchSummary[],
+  iterations: Iteration[],
 ): PageMeta {
   const label = brewableLabel(brewable)
   const tea = brewable.kind === 'tea'
@@ -234,6 +216,7 @@ export function brewablePage(
       `xBloom Studio recipes for ${label}${facts ? ` (${facts})` : ''}: ${counts}. Compare them, brew them and make your own.`,
     ),
     path: `/reblooms/${brewable.id}`,
+    image: brewable.photoUrl,
     body: [
       `<h1>${escapeHtml(brewable.name)}</h1>`,
       brewable.roaster || brewable.roasterRegion
@@ -245,7 +228,7 @@ export function brewablePage(
         : '',
       facts ? `<p>${escapeHtml(facts)}</p>` : '',
       `<p>${escapeHtml(counts)}</p>`,
-      `<h2>Recipes</h2>${branchListHtml(branches)}`,
+      `<h2>Recipes</h2>${iterationListHtml(iterations)}`,
     ].join(''),
   }
 }
@@ -253,24 +236,24 @@ export function brewablePage(
 /** A person's public page. */
 export function profilePage(
   user: Profile['user'],
-  branches: BranchSummary[],
+  iterations: Iteration[],
 ): PageMeta {
   return {
     title: `${user.name} — xBloom recipes and brews | ${SITE}`,
     description: summarise(
-      `${user.name} has shared ${plural(branches.length, 'xBloom recipe')} on ${SITE}.`,
+      `${user.name} has shared ${plural(iterations.length, 'xBloom recipe')} on ${SITE}.`,
     ),
     // Their username's address is the one to index when they have one.
     path: profilePath(user),
     type: 'profile',
-    body: `<h1>${escapeHtml(user.name)}</h1><h2>Recipes</h2>${branchListHtml(branches)}`,
+    body: `<h1>${escapeHtml(user.name)}</h1><h2>Recipes</h2>${iterationListHtml(iterations)}`,
   }
 }
 
 /** ReBlooms: the coffees, teas and recipes people have acted on. */
 export function rebloomsPage(
   brewables: Brewable[],
-  branches: BranchSummary[],
+  iterations: Iteration[],
 ): PageMeta {
   return {
     title: `ReBlooms — coffees, teas and recipes for xBloom | ${SITE}`,
@@ -290,19 +273,20 @@ export function rebloomsPage(
                 )}</li>`,
             )
             .join('')}</ul>`,
-      `<h2>Recipes</h2>${branchListHtml(branches)}`,
+      `<h2>Recipes</h2>${iterationListHtml(iterations)}`,
     ].join(''),
   }
 }
 
-/** "Alex brewed Recipe (iteration 2)", linked, with the rating and notes. */
+/** What was brewed: the recipe's name and the coffee it is for. */
+const brewedWhat = (brew: Brew) =>
+  `${brew.recipeLabel} for ${brew.brewableLabel}`
+
+/** "Alex brewed Recipe for Coffee", linked, with the rating and notes. */
 function brewHtml(brew: Brew): string {
   return (
     `${link(`/users/${brew.userId}`, brew.userName)} brewed ` +
-    link(
-      `/branches/${brew.branchId}`,
-      `${brew.branchTitle} (iteration ${brew.number})`,
-    ) +
+    link(`/recipes/${brew.iterationId}`, brewedWhat(brew)) +
     escapeHtml(
       [
         brew.rating === null ? '' : `, rated ${brew.rating} of 5`,
@@ -314,9 +298,9 @@ function brewHtml(brew: Brew): string {
 
 /** One brew: who brewed what, how it went, and what people said. */
 export function brewPage(brew: Brew, comments: BrewComment[]): PageMeta {
-  const what = `${brew.branchTitle} (iteration ${brew.number})`
+  const what = brewedWhat(brew)
   return {
-    title: `${brew.userName} brewed ${brew.branchTitle} | ${SITE}`,
+    title: `${brew.userName} brewed ${brew.brewableLabel} | ${SITE}`,
     description: summarise(
       [
         `${brew.userName} brewed ${what}`,
@@ -329,12 +313,10 @@ export function brewPage(brew: Brew, comments: BrewComment[]): PageMeta {
     image: brew.photoUrl,
     type: 'article',
     body: [
-      `<h1>${escapeHtml(`${brew.userName} brewed ${brew.branchTitle}`)}</h1>`,
+      `<h1>${escapeHtml(`${brew.userName} brewed ${brew.brewableLabel}`)}</h1>`,
       `<p>${brewHtml(brew)}</p>`,
       `<p>${escapeHtml(brew.headline)}</p>`,
-      brew.brewableId && brew.brewableLabel
-        ? `<p>${link(`/reblooms/${brew.brewableId}`, brew.brewableLabel)}</p>`
-        : '',
+      `<p>${link(`/reblooms/${brew.brewableId}`, brew.brewableLabel)}</p>`,
       comments.length === 0
         ? ''
         : `<h2>Comments</h2><ul>${comments

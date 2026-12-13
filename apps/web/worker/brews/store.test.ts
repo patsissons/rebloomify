@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { STARTER_RECIPE } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
-import { createBranch } from '../branches/store'
+import { createIteration } from '../recipes/store'
 import { testDatabase, testUser } from '../testing/d1'
 import {
   addComment,
@@ -40,14 +40,15 @@ beforeEach(async () => {
   kim = await person('Kim')
 })
 
+/** A recipe for a coffee (one of its own when none is named). */
+let unnamed = 0
 async function recipe(owner: SessionUser, coffee: string | null) {
-  const made = await createBranch(db, owner, {
-    title: `${owner.name}'s ${coffee ?? 'recipe'}`,
+  const made = await createIteration(db, owner, {
+    name: `${owner.name}'s ${coffee ?? 'recipe'}`,
     recipe: STARTER_RECIPE,
     message: '',
-    description: '',
     coffee: {
-      name: coffee,
+      name: coffee ?? `Unnamed coffee ${++unnamed}`,
       roaster: null,
       roasterRegion: null,
       origin: null,
@@ -55,7 +56,8 @@ async function recipe(owner: SessionUser, coffee: string | null) {
       varietal: null,
     },
   })
-  return made!
+  if (!made.ok) throw new Error(made.reason)
+  return made
 }
 
 /** Log a brew at a time of its own, so "newest first" is unambiguous. */
@@ -85,8 +87,8 @@ describe('brews as posts', () => {
 
     expect(await getBrew(db, id, alex.id)).toMatchObject({
       userName: 'Sam',
-      branchTitle: "Alex's Guji Natural",
-      number: 1,
+      recipeLabel: "Alex's Guji Natural",
+      iterationId,
       rating: 4,
       headline: '15 g, 1:16, grind 55, 240 ml of water, 3 pours',
       brewableLabel: 'Guji Natural',
@@ -248,13 +250,19 @@ describe('stats', () => {
     expect(stats).toMatchObject({
       brews: 4,
       rating: 4,
-      brewables: 2,
+      // Every recipe has a coffee now, so three recipes are three coffees.
+      brewables: 3,
       recipes: 3,
     })
-    expect(stats.top).toEqual([
-      expect.objectContaining({ label: 'Guji Natural', brews: 2, rating: 4.5 }),
+    // The most brewed first.
+    expect(stats.top[0]).toMatchObject({
+      label: 'Guji Natural',
+      brews: 2,
+      rating: 4.5,
+    })
+    expect(stats.top).toContainEqual(
       expect.objectContaining({ label: 'Kenya AA', brews: 1, rating: 3 }),
-    ])
+    )
     expect(await getUserStats(db, kim.id)).toEqual({
       brews: 0,
       rating: null,
@@ -271,9 +279,9 @@ describe('stats', () => {
     await brew(sam, remix.iterationId, 5)
     await brew(kim, guji.iterationId, 2)
     await brew(kim, guji.iterationId)
-    const [first] = await listBrews(db, { branchId: guji.branchId })
+    const [first] = await listBrews(db, { iterationId: guji.iterationId })
 
-    expect(await getBrewableStats(db, first!.brewableId!)).toEqual({
+    expect(await getBrewableStats(db, first!.brewableId)).toEqual({
       brewers: 2,
       ratings: [0, 1, 0, 0, 2],
     })

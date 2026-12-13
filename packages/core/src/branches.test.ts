@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   coffeeDetailsSchema as detailsSchema,
   coffeeSchema as storedCoffeeSchema,
-} from './branches'
+} from './iterations'
 
 describe('the roaster’s page on coffee details', () => {
   const details = {

@@ -158,17 +158,15 @@ export function hubRoutes(
     if (!details.success) return c.json({ error: 'invalid-details' }, 400)
 
     const iteration = await c.env.DB.prepare(
-      `SELECT i.published_share_url, i.author_id, b.owner_id
-       FROM iterations i JOIN branches b ON b.id = i.branch_id WHERE i.id = ?1`,
+      'SELECT published_share_url, author_id FROM iterations WHERE id = ?1',
     )
       .bind(c.req.param('id'))
       .first<{
         published_share_url: string | null
         author_id: string | null
-        owner_id: string | null
       }>()
     if (!iteration) return c.json({ error: 'not-found' }, 404)
-    if (iteration.owner_id !== user.id || iteration.author_id !== user.id) {
+    if (iteration.author_id !== user.id) {
       return c.json({ error: 'forbidden' }, 403)
     }
     if (!iteration.published_share_url) {

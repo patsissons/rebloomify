@@ -24,7 +24,7 @@ const entry: CatalogEntry = {
   likes: 5123,
   syncedAt: Date.UTC(2026, 11, 1),
   favourites: 3,
-  branchId: null,
+  iterationId: null,
   iterations: 0,
   shareUrl: 'https://share-h5.xbloom.com/?id=abc',
   sourceUrl: 'https://collective.xbloom.com/recipe/1',
@@ -402,7 +402,7 @@ describe('App', () => {
     stubApi(
       onePage([
         entry,
-        { ...entry, id: 2, title: 'Remixed', branchId: 'B1', iterations: 4 },
+        { ...entry, id: 2, title: 'Remixed', iterationId: 'I1', iterations: 4 },
       ]),
     )
     render(<App />)
@@ -420,7 +420,7 @@ describe('App', () => {
     const link = within(cards[1]!).getByRole('link', {
       name: '4 iterations: view history and remixes',
     })
-    expect(link).toHaveAttribute('href', '/branches/B1')
+    expect(link).toHaveAttribute('href', '/recipes/I1')
     expect(link).toHaveTextContent('4')
   })
 })

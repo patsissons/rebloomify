@@ -8,7 +8,7 @@ import {
   type AiModelId,
 } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
-import { HubConnect } from '@/branches/HubSharePanel'
+import { HubConnect } from '@/recipes/HubSharePanel'
 import {
   disconnectAi,
   disconnectHub,

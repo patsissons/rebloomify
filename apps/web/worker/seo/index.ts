@@ -1,6 +1,11 @@
 import { profilePath } from '@rebloomify/core'
-import { getBranchDetail, searchBranches } from '../branches/store'
-import { listBranchesForBrewable, listBranchesForUser } from '../branches/store'
+import {
+  getRecipeDetail,
+  listIterationsForBrewable,
+  listIterationsForUser,
+  redirectedBranch,
+  searchIterations,
+} from '../recipes/store'
 import {
   getBrewable,
   redirectedBrewableId,
@@ -8,13 +13,13 @@ import {
 } from '../brewables/store'
 import { getBrew, getPublicUser, listComments, listFeed } from '../brews/store'
 import {
-  branchPage,
   brewPage,
   brewablePage,
   feedPage,
   notFoundPage,
   privatePage,
   profilePage,
+  recipePage,
   rebloomsPage,
   type PageMeta,
 } from './pages'
@@ -35,11 +40,11 @@ export async function pageFor(
 ): Promise<PageMeta | null> {
   if (PRIVATE.test(pathname)) return privatePage(pathname)
   if (/^\/reblooms\/?$/.test(pathname)) {
-    const [brewables, branches] = await Promise.all([
+    const [brewables, iterations] = await Promise.all([
       searchBrewables(db, '', 100),
-      searchBranches(db, '', 100),
+      searchIterations(db, '', 100),
     ])
-    return rebloomsPage(brewables, branches)
+    return rebloomsPage(brewables, iterations)
   }
   if (/^\/feed\/?$/.test(pathname)) {
     const { brews } = await listFeed(db, {
@@ -49,15 +54,21 @@ export async function pageFor(
     })
     return feedPage(brews)
   }
-  const match = /^\/(branches|reblooms|users|u|brews)\/([^/]+)\/?$/.exec(
-    pathname,
-  )
+  const match =
+    /^\/(recipes|branches|reblooms|users|u|brews)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return null
   const [, kind, rawId] = match
   const id = decodeURIComponent(rawId!)
+  if (kind === 'recipes') {
+    const detail = await getRecipeDetail(db, id, null)
+    return detail ? recipePage(detail) : notFoundPage(pathname, 'recipe')
+  }
   if (kind === 'branches') {
-    const branch = await getBranchDetail(db, id)
-    return branch ? branchPage(branch) : notFoundPage(pathname, 'recipe')
+    // Recipe pages from before every iteration had a page of its own.
+    const moved = await redirectedBranch(db, id)
+    return moved
+      ? { ...privatePage(pathname), redirect: `/recipes/${moved}` }
+      : notFoundPage(pathname, 'recipe')
   }
   if (kind === 'brews') {
     const brew = await getBrew(db, id)
@@ -74,11 +85,11 @@ export async function pageFor(
         ? { ...privatePage(pathname), redirect: `/reblooms/${moved}` }
         : notFoundPage(pathname, 'coffee')
     }
-    return brewablePage(brewable, await listBranchesForBrewable(db, id))
+    return brewablePage(brewable, await listIterationsForBrewable(db, id))
   }
   const user = await getPublicUser(db, id)
   if (!user) return notFoundPage(pathname, 'person')
-  return profilePage(user, await listBranchesForUser(db, user.id))
+  return profilePage(user, await listIterationsForUser(db, user.id))
 }
 
 const absolute = (pathOrUrl: string) =>
@@ -181,22 +192,22 @@ Sitemap: ${SITE_ORIGIN}/sitemap.xml
 
 /** Every public page, for search engines to find. */
 export async function sitemap(db: D1Database): Promise<string> {
-  const [branches, brewables, users] = await db.batch<{
+  const [recipes, brewables, users] = await db.batch<{
     id: string
     username?: string | null
     changed: number | null
   }>([
     db.prepare(
-      'SELECT id, updated_at AS changed FROM branches ORDER BY updated_at DESC LIMIT 20000',
+      'SELECT id, updated_at AS changed FROM iterations ORDER BY updated_at DESC LIMIT 20000',
     ),
     db.prepare(
       'SELECT id, updated_at AS changed FROM brewables ORDER BY updated_at DESC LIMIT 10000',
     ),
     db.prepare(
-      `SELECT b.owner_id AS id, u.username AS username,
-         max(b.updated_at) AS changed
-       FROM branches b JOIN users u ON u.id = b.owner_id
-       GROUP BY b.owner_id LIMIT 10000`,
+      `SELECT i.author_id AS id, u.username AS username,
+         max(i.updated_at) AS changed
+       FROM iterations i JOIN users u ON u.id = i.author_id
+       GROUP BY i.author_id LIMIT 10000`,
     ),
   ])
   const entry = (path: string, changed?: number | null) =>
@@ -217,9 +228,9 @@ export async function sitemap(db: D1Database): Promise<string> {
     ...brewables!.results
       .filter(safe)
       .map((row) => entry(`/reblooms/${row.id}`, row.changed)),
-    ...branches!.results
+    ...recipes!.results
       .filter(safe)
-      .map((row) => entry(`/branches/${row.id}`, row.changed)),
+      .map((row) => entry(`/recipes/${row.id}`, row.changed)),
     ...users!.results
       .filter(safe)
       .map((row) => entry(profilePath(row), row.changed)),

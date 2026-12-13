@@ -137,9 +137,10 @@ export const sessions = sqliteTable(
 )
 
 /**
- * A brewable: a coffee or tea shared by every recipe made for it. Recipes (branches) from
- * xBloom, the community and users attach to one of these, so everything
- * known about brewing a coffee is found in one place.
+ * A brewable: one coffee or tea, with every recipe (iteration) made for it.
+ * It is owned by whoever created it (`createdBy`), who alone can change its
+ * details. It has exactly one root iteration: the first recipe saved for
+ * it; every other iteration is based on another one of its iterations.
  *
  * `nameKey` and `roasterKey` are the normalised spellings (see `brewableKey`
  * in core) that decide whether two recipes mean the same coffee.
@@ -160,6 +161,15 @@ export const brewables = sqliteTable(
     roast: integer('roast'),
     /** The roaster's own page for this coffee (a public https address). */
     pageUrl: text('page_url'),
+    /** Tasting notes, as the source gave them. */
+    flavor: text('flavor'),
+    /** Object key of its photo (normally the bag) in the MEDIA bucket. */
+    photoKey: text('photo_key'),
+    /**
+     * Created from an xBloom recipe: its details are xBloom's, so nobody
+     * changes them. Its owner can still delete it.
+     */
+    imported: integer('imported', { mode: 'boolean' }).notNull().default(false),
     /** Teas are kept alongside coffees. */
     kind: text('kind', { enum: ['coffee', 'tea'] })
       .notNull()
@@ -242,57 +252,40 @@ export const brewableChanges = sqliteTable(
 )
 
 /**
- * A line of recipe iterations for one coffee.
+ * A recipe. Every recipe is an iteration: the first one saved for a
+ * brewable is its root (`parentId` null), and every other is based on
+ * exactly one other iteration of the same brewable (`parentId`). There is
+ * no separate "branch": a branch is just where two iterations share a base.
  *
- * - Upstream branch (`ownerId` null): a recipe exactly as published at its
- *   source, ingested the first time a user favourites or remixes it.
- * - User branch: a person's own iterations, forked from an iteration on
- *   another branch (`forkedFromIterationId`).
+ * It is owned by its author (`authorId`), who can change or delete it until
+ * someone else has brewed it or based an iteration on it. One stored from
+ * an xBloom recipe (`sourceRecipeId` set) is never changed.
  */
-export const branches = sqliteTable(
-  'branches',
-  {
-    id: text('id').primaryKey(),
-    ownerId: text('owner_id').references(() => users.id),
-    catalogEntryId: integer('catalog_entry_id').references(
-      () => catalogEntries.id,
-    ),
-    /** xBloom's recipe id for an upstream branch; one branch per recipe. */
-    sourceRecipeId: text('source_recipe_id').unique(),
-    sourceUrl: text('source_url'),
-    forkedFromIterationId: text('forked_from_iteration_id'),
-    title: text('title').notNull(),
-    description: text('description').notNull().default(''),
-    /** Object key of the recipe's photo in the MEDIA bucket, if any. */
-    photoKey: text('photo_key'),
-    coffee: text('coffee', { mode: 'json' }).notNull(),
-    /** The shared coffee this recipe is attached to, if any. */
-    brewableId: text('brewable_id').references(() => brewables.id),
-    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
-  },
-  (table) => [
-    index('branches_owner').on(table.ownerId, table.updatedAt),
-    index('branches_catalog_entry').on(table.catalogEntryId),
-    index('branches_forked_from').on(table.forkedFromIterationId),
-    index('branches_brewable').on(table.brewableId),
-  ],
-)
-
-/** One immutable saved version of a recipe on a branch. */
 export const iterations = sqliteTable(
   'iterations',
   {
     id: text('id').primaryKey(),
-    branchId: text('branch_id')
+    brewableId: text('brewable_id')
       .notNull()
-      .references(() => branches.id),
+      .references(() => brewables.id),
+    /** The iteration this one is based on; null for a brewable's root. */
     parentId: text('parent_id'),
+    /** The owner. Null only for recipes stored before owners were kept. */
     authorId: text('author_id').references(() => users.id),
-    /** Kept as text so upstream authors (not users here) are credited. */
+    /** Who wrote the recipe: for an xBloom recipe, its author there. */
     authorName: text('author_name').notNull(),
+    /** What its author calls this version; may be empty. */
+    name: text('name').notNull().default(''),
+    /** Notes on this version. */
     message: text('message').notNull().default(''),
     recipe: text('recipe', { mode: 'json' }).notNull(),
+    /** The catalogue entry it was stored from, if any. */
+    catalogEntryId: integer('catalog_entry_id').references(
+      () => catalogEntries.id,
+    ),
+    /** xBloom's recipe id when stored from xBloom; one iteration each. */
+    sourceRecipeId: text('source_recipe_id').unique(),
+    sourceUrl: text('source_url'),
     /**
      * Set when the author has recreated this iteration in their xBloom
      * account and linked its share link back (see publish in the store).
@@ -301,9 +294,28 @@ export const iterations = sqliteTable(
     /** xBloom's recipe id behind that share link. */
     publishedRecipeId: text('published_recipe_id'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
-  (table) => [index('iterations_branch').on(table.branchId, table.id)],
+  (table) => [
+    index('iterations_brewable').on(table.brewableId, table.id),
+    index('iterations_parent').on(table.parentId),
+    index('iterations_author').on(table.authorId, table.updatedAt),
+    index('iterations_catalog_entry').on(table.catalogEntryId),
+    // Exactly one root per brewable.
+    uniqueIndex('iterations_root')
+      .on(table.brewableId)
+      .where(sql`${table.parentId} IS NULL`),
+  ],
 )
+
+/**
+ * Where the pages of recipes from before iterations stood on their own
+ * (`/branches/:id`) now lead.
+ */
+export const branchRedirects = sqliteTable('branch_redirects', {
+  branchId: text('branch_id').primaryKey(),
+  iterationId: text('iteration_id').notNull(),
+})
 
 export const favourites = sqliteTable(
   'favourites',
@@ -381,8 +393,8 @@ export const aiKeys = sqliteTable('ai_keys', {
 
 /**
  * One time a user brewed one exact iteration, with how it went. Public,
- * like recipes are. `branchId` repeats the iteration's branch so a
- * recipe's brews can be counted without joining through iterations.
+ * like recipes are. `brewableId` repeats the iteration's brewable so a
+ * coffee's brews can be counted without joining through iterations.
  */
 export const brews = sqliteTable(
   'brews',
@@ -394,9 +406,9 @@ export const brews = sqliteTable(
     iterationId: text('iteration_id')
       .notNull()
       .references(() => iterations.id),
-    branchId: text('branch_id')
+    brewableId: text('brewable_id')
       .notNull()
-      .references(() => branches.id),
+      .references(() => brewables.id),
     /** 1 (poor) to 5 (excellent); null when not rated. */
     rating: integer('rating'),
     notes: text('notes').notNull().default(''),
@@ -407,7 +419,7 @@ export const brews = sqliteTable(
   (table) => [
     index('brews_user').on(table.userId, table.id),
     index('brews_iteration').on(table.iterationId),
-    index('brews_branch').on(table.branchId, table.id),
+    index('brews_brewable').on(table.brewableId, table.id),
   ],
 )
 

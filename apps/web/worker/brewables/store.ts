@@ -1,19 +1,19 @@
 import {
   brewableKey,
+  isPageUrl,
   type Coffee,
-  type CoffeeDetails,
   type Brewable,
   type BrewableChange,
   type EditBrewable,
 } from '@rebloomify/core'
-import { isPageUrl } from '@rebloomify/core'
 import { ulid } from '../lib/id'
 
 /**
- * A brewable is the shared record for one coffee or tea (the `brewables`
- * table); every recipe made for it attaches to it.
+ * Brewables: coffees and teas. Each has an owner (who created it), exactly
+ * one root recipe, and every other recipe for it based on another of its
+ * recipes. See `worker/recipes/store.ts` for the recipes themselves.
  *
- * What is known about one when a recipe is attached to it.
+ * What is known about one when it is created.
  */
 export type BrewableFacts = Partial<
   Pick<
@@ -25,10 +25,11 @@ export type BrewableFacts = Partial<
     | 'process'
     | 'varietal'
     | 'roast'
+    | 'flavor'
     | 'pageUrl'
   >
 > & {
-  /** Set from the recipe being attached: tea recipes make tea records. */
+  /** Set from the recipe: tea recipes make tea records. */
   kind?: 'coffee' | 'tea'
 }
 
@@ -46,6 +47,10 @@ interface BrewableRow {
   varietal: string | null
   roast: number | null
   page_url: string | null
+  flavor: string | null
+  photo_key: string | null
+  imported: number
+  root_iteration_id: string | null
   kind: 'coffee' | 'tea'
   recipes: number
   brews: number
@@ -57,13 +62,14 @@ interface BrewableRow {
 /** Coffee columns plus how many recipes and brews hang from it. */
 const BREWABLE_SELECT = `
   SELECT c.id, c.name, c.roaster, c.roaster_region, c.origin, c.process,
-    c.varietal, c.roast, c.page_url, c.kind, c.created_by,
+    c.varietal, c.roast, c.page_url, c.flavor, c.photo_key, c.imported,
+    c.kind, c.created_by,
     (SELECT u.name FROM users u WHERE u.id = c.created_by) AS created_by_name,
-    (SELECT count(*) FROM branches b WHERE b.brewable_id = c.id) AS recipes,
-    (SELECT count(*) FROM brews w JOIN branches b ON b.id = w.branch_id
-     WHERE b.brewable_id = c.id) AS brews,
-    (SELECT avg(w.rating) FROM brews w JOIN branches b ON b.id = w.branch_id
-     WHERE b.brewable_id = c.id) AS rating
+    (SELECT i.id FROM iterations i
+     WHERE i.brewable_id = c.id AND i.parent_id IS NULL) AS root_iteration_id,
+    (SELECT count(*) FROM iterations i WHERE i.brewable_id = c.id) AS recipes,
+    (SELECT count(*) FROM brews w WHERE w.brewable_id = c.id) AS brews,
+    (SELECT avg(w.rating) FROM brews w WHERE w.brewable_id = c.id) AS rating
   FROM brewables c`
 
 const toBrewable = (row: BrewableRow): Brewable => ({
@@ -80,6 +86,10 @@ const toBrewable = (row: BrewableRow): Brewable => ({
   brews: row.brews,
   rating: row.rating,
   pageUrl: row.page_url,
+  flavor: row.flavor,
+  photoUrl: row.photo_key ? `/api/media/${row.photo_key}` : null,
+  imported: row.imported === 1,
+  rootIterationId: row.root_iteration_id,
   createdBy: row.created_by,
   createdByName: row.created_by_name,
 })
@@ -155,40 +165,45 @@ export async function matchBrewables(
 }
 
 /**
- * The coffee with this name and roaster, created if it is not there yet.
- * Two spellings that normalise the same are the same coffee.
+ * The brewable for a coffee: the one with this name and roaster (under any
+ * spelling it has had), or a new one owned by `ownerId`. Two spellings
+ * that normalise the same are the same coffee. `created` says which.
  */
 export async function findOrCreateBrewable(
   db: D1Database,
   facts: BrewableFacts & { name: string },
-  createdBy: string | null,
-): Promise<string> {
+  ownerId: string | null,
+  options: { imported?: boolean } = {},
+): Promise<{ id: string; created: boolean }> {
   const nameKey = brewableKey(facts.name)
   const roasterKey = brewableKey(facts.roaster)
-  // A spelling that was corrected, or belonged to a coffee since merged
-  // into another, leads to the record that replaced it.
-  const known = await db
-    .prepare(
-      `SELECT id FROM brewables WHERE name_key = ?1 AND roaster_key = ?2
-       UNION ALL
-       SELECT brewable_id FROM brewable_aliases
-       WHERE name_key = ?1 AND roaster_key = ?2
-       LIMIT 1`,
-    )
-    .bind(nameKey, roasterKey)
-    .first<{ id: string }>()
-  if (known) return known.id
+  const find = () =>
+    db
+      .prepare(
+        // A spelling that was corrected, or belonged to a coffee since
+        // merged into another, leads to the record that replaced it.
+        `SELECT id FROM brewables WHERE name_key = ?1 AND roaster_key = ?2
+         UNION ALL
+         SELECT brewable_id FROM brewable_aliases
+         WHERE name_key = ?1 AND roaster_key = ?2
+         LIMIT 1`,
+      )
+      .bind(nameKey, roasterKey)
+      .first<{ id: string }>()
+  const known = await find()
+  if (known) return { id: known.id, created: false }
   const now = Date.now()
-  await db
+  const id = ulid(now)
+  const result = await db
     .prepare(
       `INSERT OR IGNORE INTO brewables (id, name, name_key, roaster,
          roaster_key, roaster_region, origin, process, varietal, roast,
-         created_by, created_at, updated_at, kind, page_url)
+         created_by, created_at, updated_at, kind, page_url, flavor, imported)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13,
-         ?14)`,
+         ?14, ?15, ?16)`,
     )
     .bind(
-      ulid(now),
+      id,
       facts.name.trim(),
       nameKey,
       facts.roaster?.trim() || null,
@@ -197,256 +212,23 @@ export async function findOrCreateBrewable(
       facts.origin ?? null,
       facts.process ?? null,
       facts.varietal ?? null,
-      facts.roast ?? null,
-      createdBy,
+      typeof facts.roast === 'number' &&
+        Number.isInteger(facts.roast) &&
+        facts.roast >= 1 &&
+        facts.roast <= 5
+        ? facts.roast
+        : null,
+      ownerId,
       now,
       facts.kind ?? 'coffee',
       usablePage(facts.pageUrl),
+      facts.flavor?.trim() || null,
+      options.imported ? 1 : 0,
     )
     .run()
-  const row = await db
-    .prepare(
-      'SELECT id FROM brewables WHERE name_key = ?1 AND roaster_key = ?2',
-    )
-    .bind(nameKey, roasterKey)
-    .first<{ id: string }>()
-  return row!.id
-}
-
-/**
- * Fill in whatever the shared coffee does not know yet from a recipe that
- * has just been attached to it. Nothing already recorded is overwritten,
- * and a roaster is only added when that does not make it a duplicate of
- * another coffee.
- */
-async function enrichBrewable(
-  db: D1Database,
-  id: string,
-  facts: BrewableFacts,
-): Promise<void> {
-  const roasterKey = brewableKey(facts.roaster)
-  await db.batch([
-    db
-      .prepare(
-        `UPDATE brewables SET
-           roaster_region = coalesce(roaster_region, ?2),
-           origin = coalesce(origin, ?3),
-           process = coalesce(process, ?4),
-           varietal = coalesce(varietal, ?5),
-           roast = coalesce(roast, ?6),
-           page_url = coalesce(page_url, ?7)
-         WHERE id = ?1`,
-      )
-      .bind(
-        id,
-        facts.roasterRegion ?? null,
-        facts.origin ?? null,
-        facts.process ?? null,
-        facts.varietal ?? null,
-        facts.roast ?? null,
-        usablePage(facts.pageUrl),
-      ),
-    ...(roasterKey
-      ? [
-          db
-            .prepare(
-              `UPDATE OR IGNORE brewables SET roaster = ?2, roaster_key = ?3
-               WHERE id = ?1 AND roaster_key = ''`,
-            )
-            .bind(id, facts.roaster!.trim(), roasterKey),
-        ]
-      : []),
-  ])
-}
-
-/**
- * Decide which shared coffee a recipe belongs to.
- *
- * 1. A coffee chosen by hand (`chosenId`) wins.
- * 2. A remix stays on the coffee of the recipe it came from, unless its
- *    coffee has been given a different name.
- * 3. Otherwise a named coffee is matched by name and roaster, and created
- *    if it is new.
- * 4. A recipe with no coffee name is left unattached.
- */
-export async function resolveBrewableId(
-  db: D1Database,
-  input: {
-    chosenId?: string | null | undefined
-    /** The coffee of the recipe this one was made from. */
-    inherited?: { brewableId: string | null; name: string | null } | null
-    facts: BrewableFacts
-    userId: string | null
-    /**
-     * The roaster's page for the coffee, when the person gave one in this
-     * request. It belongs to the shared coffee, so it is set there (and
-     * logged as a change when it replaces another).
-     */
-    pageUrl?: string | null | undefined
-  },
-): Promise<string | null> {
-  const { facts } = input
-  let id: string | null = null
-  if (input.chosenId) {
-    const chosen = await db
-      .prepare('SELECT id FROM brewables WHERE id = ?1')
-      .bind(input.chosenId)
-      .first<{ id: string }>()
-    id = chosen?.id ?? null
-  }
-  if (!id && input.inherited?.brewableId) {
-    const nameKey = brewableKey(facts.name)
-    const shared = await db
-      .prepare('SELECT name_key FROM brewables WHERE id = ?1')
-      .bind(input.inherited.brewableId)
-      .first<{ name_key: string }>()
-    const sameName =
-      !nameKey ||
-      nameKey === brewableKey(input.inherited.name) ||
-      nameKey === shared?.name_key
-    if (shared && sameName) id = input.inherited.brewableId
-  }
-  if (!id && facts.name?.trim() && brewableKey(facts.name)) {
-    id = await findOrCreateBrewable(
-      db,
-      { ...facts, name: facts.name },
-      input.userId,
-    )
-  }
-  if (id) {
-    const pageUrl = usablePage(input.pageUrl)
-    await enrichBrewable(db, id, { ...facts, pageUrl })
-    if (pageUrl) await setBrewablePage(db, input.userId, id, pageUrl)
-  }
-  return id
-}
-
-/**
- * Set a shared coffee's page. A no-op when it already has that one;
- * replacing a different one is an edit like any other, kept in the log.
- */
-async function setBrewablePage(
-  db: D1Database,
-  userId: string | null,
-  id: string,
-  pageUrl: string,
-): Promise<void> {
-  const row = await storedBrewable(db, id)
-  if (!row || row.page_url === pageUrl) return
-  await editBrewable(db, userId, id, { ...editable(row), pageUrl })
-}
-
-/** The parts of a branch's coffee details that describe the coffee itself. */
-export const brewableFacts = (
-  coffee: Coffee | CoffeeDetails,
-  kind: 'coffee' | 'tea' = 'coffee',
-): BrewableFacts => ({
-  kind,
-  name: coffee.name,
-  roaster: coffee.roaster,
-  roasterRegion: coffee.roasterRegion,
-  origin: coffee.origin,
-  process: coffee.process,
-  varietal: coffee.varietal,
-  ...('roast' in coffee ? { roast: coffee.roast } : {}),
-})
-
-export type AttachResult = 'ok' | 'not-found' | 'forbidden'
-
-/**
- * Attach a recipe to a coffee by hand. A recipe's owner can always do this;
- * a recipe that came from xBloom has no owner, so anyone signed in can
- * attach it, but only while it has no coffee yet.
- */
-export async function attachBranchToBrewable(
-  db: D1Database,
-  userId: string,
-  branchId: string,
-  target: { brewableId: string } | { name: string; roaster: string | null },
-): Promise<AttachResult> {
-  const branch = await db
-    .prepare('SELECT owner_id, brewable_id FROM branches WHERE id = ?1')
-    .bind(branchId)
-    .first<{ owner_id: string | null; brewable_id: string | null }>()
-  if (!branch) return 'not-found'
-  const allowed =
-    branch.owner_id === userId ||
-    (branch.owner_id === null && branch.brewable_id === null)
-  if (!allowed) return 'forbidden'
-
-  let brewableId: string
-  if ('brewableId' in target) {
-    const found = await db
-      .prepare('SELECT id FROM brewables WHERE id = ?1')
-      .bind(target.brewableId)
-      .first<{ id: string }>()
-    if (!found) return 'not-found'
-    brewableId = found.id
-  } else {
-    if (!brewableKey(target.name)) return 'not-found'
-    brewableId = await findOrCreateBrewable(db, target, userId)
-  }
-  await db
-    .prepare('UPDATE branches SET brewable_id = ?2 WHERE id = ?1')
-    .bind(branchId, brewableId)
-    .run()
-  return 'ok'
-}
-
-/**
- * Attach every recipe stored before shared coffees existed, oldest first so
- * a remix can follow the recipe it came from. Safe to run again: only
- * recipes with no coffee are touched.
- */
-export async function backfillBrewables(
-  db: D1Database,
-): Promise<{ checked: number; attached: number }> {
-  const { results } = await db
-    .prepare(
-      `SELECT b.id, b.owner_id, b.coffee, b.forked_from_iteration_id AS origin
-       FROM branches b WHERE b.brewable_id IS NULL ORDER BY b.id LIMIT 2000`,
-    )
-    .all<{
-      id: string
-      owner_id: string | null
-      coffee: string
-      origin: string | null
-    }>()
-  let attached = 0
-  for (const branch of results) {
-    const coffee = JSON.parse(branch.coffee) as Coffee
-    const first = await db
-      .prepare(
-        `SELECT json_extract(recipe, '$.cupType') AS cup FROM iterations
-         WHERE branch_id = ?1 ORDER BY id LIMIT 1`,
-      )
-      .bind(branch.id)
-      .first<{ cup: string | null }>()
-    const inherited = branch.origin
-      ? await db
-          .prepare(
-            `SELECT ob.brewable_id AS brewableId, json_extract(ob.coffee, '$.name') AS name
-             FROM iterations i JOIN branches ob ON ob.id = i.branch_id
-             WHERE i.id = ?1`,
-          )
-          .bind(branch.origin)
-          .first<{ brewableId: string | null; name: string | null }>()
-      : null
-    const brewableId = await resolveBrewableId(db, {
-      inherited,
-      facts: brewableFacts(coffee, first?.cup === 'tea' ? 'tea' : 'coffee'),
-      userId: branch.owner_id,
-    })
-    if (!brewableId) continue
-    await db
-      .prepare(
-        'UPDATE branches SET brewable_id = ?2 WHERE id = ?1 AND brewable_id IS NULL',
-      )
-      .bind(branch.id, brewableId)
-      .run()
-    attached += 1
-  }
-  return { checked: results.length, attached }
+  if (result.meta.changes > 0) return { id, created: true }
+  // Someone else made it in the same moment.
+  return { id: (await find())!.id, created: false }
 }
 
 /** The brewable a merged-away id now points to, if it was merged. */
@@ -475,6 +257,9 @@ interface StoredBrewable {
   roast: number | null
   /** Missing on records kept in the change log before the page was. */
   page_url?: string | null
+  flavor?: string | null
+  photo_key?: string | null
+  imported?: number | null
   kind: 'coffee' | 'tea'
   created_by: string | null
   created_at: number
@@ -500,14 +285,29 @@ const editable = (row: StoredBrewable): EditBrewable => ({
 
 export type EditResult =
   | { ok: true }
-  | { ok: false; reason: 'not-found' }
+  /** Not its owner's, or kept as xBloom published it. */
+  | { ok: false; reason: 'not-found' | 'forbidden' | 'imported' }
   /** Another coffee already has that name and roaster. */
   | { ok: false; reason: 'duplicate'; brewableId: string }
 
 /**
- * Correct a shared coffee's details. Anyone signed in may; what it said
- * before is kept in the change log. The old name and roaster stay known as
- * an alias, so recipes that arrive under them still attach here.
+ * Why this person cannot change a brewable's details, or null if they
+ * can: only its owner may, and one created from an xBloom recipe keeps
+ * xBloom's details. An operator (`userId` null) always can.
+ */
+export function brewableEditBlock(
+  row: { created_by: string | null; imported?: number | null },
+  userId: string | null,
+): 'forbidden' | 'imported' | null {
+  if (userId === null) return null
+  if (row.created_by !== userId) return 'forbidden'
+  return row.imported ? 'imported' : null
+}
+
+/**
+ * Change a brewable's details. Only its owner may; what it said before is
+ * kept in the change log. The old name and roaster stay known as an alias,
+ * so recipes that arrive under them still attach here.
  */
 export async function editBrewable(
   db: D1Database,
@@ -517,6 +317,8 @@ export async function editBrewable(
 ): Promise<EditResult> {
   const row = await storedBrewable(db, id)
   if (!row) return { ok: false, reason: 'not-found' }
+  const block = brewableEditBlock(row, userId)
+  if (block) return { ok: false, reason: block }
   const nameKey = brewableKey(input.name)
   const roasterKey = brewableKey(input.roaster)
   if (!nameKey) return { ok: false, reason: 'not-found' }
@@ -601,12 +403,13 @@ export type MergeResult =
     }
 
 /**
- * Merge one shared coffee into another: every recipe moves to `intoId`,
- * which also takes any details it was missing, and the merged record is
- * removed. Its page address and its spelling keep leading to `intoId`.
+ * Merge one brewable into another: its recipes move to `intoId`, with its
+ * root now based on `intoId`'s root (a brewable has one root), `intoId`
+ * takes any details it was missing, and the merged record is removed. Its
+ * page address and its spelling keep leading to `intoId`.
  *
- * Only someone who added one of the two can merge them. A null `userId` is
- * an operator, who can merge any two.
+ * Only the owner of one of the two can merge them. A null `userId` is an
+ * operator, who can merge any two.
  */
 export async function mergeBrewable(
   db: D1Database,
@@ -628,14 +431,30 @@ export async function mergeBrewable(
   ) {
     return { ok: false, reason: 'forbidden' }
   }
-  const { results: moved } = await db
-    .prepare('SELECT id FROM branches WHERE brewable_id = ?1')
-    .bind(fromId)
-    .all<{ id: string }>()
+  const root = (id: string) =>
+    db
+      .prepare(
+        'SELECT id FROM iterations WHERE brewable_id = ?1 AND parent_id IS NULL',
+      )
+      .bind(id)
+      .first<{ id: string }>()
+  const [fromRoot, intoRoot] = await Promise.all([root(fromId), root(intoId)])
   const now = Date.now()
   await db.batch([
+    // The merged coffee's root is no longer a root: it hangs from the
+    // other's. Done before the move so there is never a second root.
+    ...(fromRoot && intoRoot
+      ? [
+          db
+            .prepare('UPDATE iterations SET parent_id = ?2 WHERE id = ?1')
+            .bind(fromRoot.id, intoRoot.id),
+        ]
+      : []),
     db
-      .prepare('UPDATE branches SET brewable_id = ?2 WHERE brewable_id = ?1')
+      .prepare('UPDATE iterations SET brewable_id = ?2 WHERE brewable_id = ?1')
+      .bind(fromId, intoId),
+    db
+      .prepare('UPDATE brews SET brewable_id = ?2 WHERE brewable_id = ?1')
       .bind(fromId, intoId),
     db
       .prepare(
@@ -646,7 +465,9 @@ export async function mergeBrewable(
            varietal = coalesce(varietal, ?5),
            roast = coalesce(roast, ?6),
            updated_at = ?7,
-           page_url = coalesce(page_url, ?8)
+           page_url = coalesce(page_url, ?8),
+           flavor = coalesce(flavor, ?9),
+           photo_key = coalesce(photo_key, ?10)
          WHERE id = ?1`,
       )
       .bind(
@@ -658,6 +479,8 @@ export async function mergeBrewable(
         from.roast,
         now,
         from.page_url ?? null,
+        from.flavor ?? null,
+        from.photo_key ?? null,
       ),
     // Everything that led to the merged coffee now leads to the other one.
     db
@@ -695,7 +518,7 @@ export async function mergeBrewable(
         ulid(now),
         intoId,
         userId,
-        JSON.stringify({ row: from, branchIds: moved.map((row) => row.id) }),
+        JSON.stringify({ row: from, rootId: fromRoot?.id ?? null }),
         now,
       ),
   ])
@@ -820,10 +643,13 @@ export async function revertBrewableChange(
     return { ok: true, brewableId: change.brewable_id }
   }
 
-  const { row, branchIds } = JSON.parse(change.before) as {
+  const { row, rootId } = JSON.parse(change.before) as {
     row: StoredBrewable
-    branchIds: string[]
+    /** Missing on merges logged before recipes stood on their own. */
+    rootId?: string | null
   }
+  // A merge from before then cannot be told apart from what came after.
+  if (!rootId) return { ok: false, reason: 'conflict' }
   const taken = await db
     .prepare(
       `SELECT id FROM brewables
@@ -832,6 +658,13 @@ export async function revertBrewableChange(
     .bind(row.id, row.name_key, row.roaster_key)
     .first<{ id: string }>()
   if (taken) return { ok: false, reason: 'conflict' }
+  // What was the merged coffee's root, and everything based on it since,
+  // goes back; only if it is still where the merge put it.
+  const moved = `WITH RECURSIVE tree(id) AS (
+      SELECT id FROM iterations WHERE id = ?1 AND brewable_id = ?2
+      UNION ALL
+      SELECT i.id FROM iterations i JOIN tree t ON i.parent_id = t.id
+    ) SELECT id FROM tree`
   await db.batch([
     db
       .prepare(
@@ -845,9 +678,10 @@ export async function revertBrewableChange(
       .prepare(
         `INSERT INTO brewables (id, name, name_key, roaster, roaster_key,
            roaster_region, origin, process, varietal, roast, kind,
-           created_by, created_at, updated_at, page_url)
+           created_by, created_at, updated_at, page_url, flavor, photo_key,
+           imported)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-           ?15)`,
+           ?15, ?16, ?17, ?18)`,
       )
       .bind(
         row.id,
@@ -865,15 +699,23 @@ export async function revertBrewableChange(
         row.created_at,
         now,
         row.page_url ?? null,
+        row.flavor ?? null,
+        row.photo_key ?? null,
+        row.imported ?? 0,
       ),
-    // Only recipes still where the merge put them go back.
-    ...branchIds.map((branchId) =>
-      db
-        .prepare(
-          'UPDATE branches SET brewable_id = ?2 WHERE id = ?1 AND brewable_id = ?3',
-        )
-        .bind(branchId, row.id, change.brewable_id),
-    ),
+    db
+      .prepare(
+        `UPDATE brews SET brewable_id = ?3
+         WHERE iteration_id IN (${moved})`,
+      )
+      .bind(rootId, change.brewable_id, row.id),
+    db
+      .prepare(
+        `UPDATE iterations SET brewable_id = ?3,
+           parent_id = CASE WHEN id = ?1 THEN NULL ELSE parent_id END
+         WHERE id IN (${moved})`,
+      )
+      .bind(rootId, change.brewable_id, row.id),
     mark,
   ])
   return { ok: true, brewableId: row.id }

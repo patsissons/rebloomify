@@ -18,16 +18,24 @@ export const brewableSchema = z.object({
   roast: z.number().nullable(),
   /** Tea is kept alongside coffee; this says which one it is. */
   kind: z.enum(['coffee', 'tea']).default('coffee'),
-  /** How many recipes (branches) are attached to this coffee. */
+  /** How many recipes (iterations) there are for this coffee. */
   recipes: z.number().int().default(0),
   /** Brews logged across all of its recipes, and their average rating. */
   brews: z.number().int().default(0),
   rating: z.number().nullable().default(null),
   /** The roaster's own page for this coffee, when someone has given it. */
   pageUrl: z.string().nullable().default(null),
+  /** Tasting notes, as the source gave them. */
+  flavor: z.string().nullable().default(null),
+  /** Where its photo (usually the bag) is served from, if it has one. */
+  photoUrl: z.string().nullable().default(null),
+  /** Created from an xBloom recipe: its details are kept as published. */
+  imported: z.boolean().default(false),
+  /** Its first recipe, which every other one descends from. */
+  rootIterationId: z.string().nullable().default(null),
   /**
-   * Who added it (the first person to save a recipe for it), when known.
-   * Only they can merge it with another.
+   * Its owner: whoever created it, when known. Only they can change its
+   * details, merge it or delete it.
    */
   createdBy: z.string().nullable().default(null),
   createdByName: z.string().nullable().default(null),
@@ -65,16 +73,6 @@ export function brewableLabel(brewable: {
 }
 
 const short = z.string().trim().min(1).max(120)
-
-/**
- * Body of `PUT /api/branches/:id/brewable`: attach a recipe to an existing
- * coffee, or to a new one made from a name (and roaster).
- */
-export const attachBrewableSchema = z.union([
-  z.object({ brewableId: z.string().min(1) }),
-  z.object({ name: short, roaster: short.nullable().default(null) }),
-])
-export type AttachBrewable = z.infer<typeof attachBrewableSchema>
 
 const detail = z
   .string()

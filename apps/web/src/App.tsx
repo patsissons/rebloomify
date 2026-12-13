@@ -3,15 +3,16 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { AccountMenu } from './account/AccountMenu'
 import { ThemeToggle } from './theme/ThemeToggle'
-import { BranchPage } from './branches/BranchPage'
-import { ComparePage } from './branches/ComparePage'
-import { MePage } from './branches/MePage'
+import { MovedRecipePage, RecipePage } from './recipes/RecipePage'
+import { ComparePage } from './recipes/ComparePage'
+import { MePage } from './recipes/MePage'
 import {
+  EditRecipePage,
   NewRecipePage,
   RemixEntryPage,
   RemixLinkPage,
   RemixPage,
-} from './branches/RemixPage'
+} from './recipes/RemixPage'
 import { BrewablePage } from './brewables/BrewablePage'
 import { BrewablesPage } from './brewables/BrewablesPage'
 import { BrewPage } from './feed/BrewPage'
@@ -100,7 +101,9 @@ function Shell() {
           <Route path="/feed" element={<FeedPage />} />
           <Route path="/brews/:brewId" element={<BrewPage />} />
           <Route path="/remix/:iterationId" element={<RemixPage />} />
-          <Route path="/branches/:branchId" element={<BranchPage />} />
+          <Route path="/edit/:iterationId" element={<EditRecipePage />} />
+          <Route path="/recipes/:iterationId" element={<RecipePage />} />
+          <Route path="/branches/:branchId" element={<MovedRecipePage />} />
           <Route path="/compare" element={<ComparePage />} />
           <Route path="/me" element={<MePage />} />
           <Route path="/settings" element={<SettingsPage />} />

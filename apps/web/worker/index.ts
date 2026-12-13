@@ -1,17 +1,21 @@
 import { Hono } from 'hono'
-import { catalogQuerySchema, mergeBrewableSchema } from '@rebloomify/core'
+import {
+  catalogQuerySchema,
+  editBrewableSchema,
+  mergeBrewableSchema,
+} from '@rebloomify/core'
 import { devAiFetcher } from './ai/devAiFetcher'
 import { aiRoutes } from './ai/routes'
 import { auth, setSessionCookie } from './auth/routes'
 import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
-import { devShareFetcher } from './branches/devShareFetcher'
-import { branchRoutes } from './branches/routes'
-import { deleteBranch } from './branches/store'
+import { devShareFetcher } from './recipes/devShareFetcher'
+import { recipeRoutes } from './recipes/routes'
+import { deleteBrewable, deleteIteration } from './recipes/store'
 import { brewRoutes } from './brews/routes'
 import { deleteBrew, deleteComment } from './brews/store'
 import {
-  backfillBrewables,
+  editBrewable,
   mergeBrewable,
   revertBrewableChange,
 } from './brewables/store'
@@ -59,7 +63,7 @@ app.route('/auth', auth)
 // "no-store" header would otherwise make every photo uncacheable.
 app.route('/', mediaRoutes())
 // The fixture-backed fetcher is compiled out of production builds.
-app.route('/', branchRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
+app.route('/', recipeRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
 app.route('/', brewRoutes(import.meta.env.DEV ? devShareFetcher : fetch))
 
 /**
@@ -97,10 +101,25 @@ app.use('/admin/*', async (c, next) => {
 // Run the catalogue sync now instead of waiting for the daily schedule.
 app.post('/admin/sync', async (c) => c.json(await syncHubCatalog(c.env.DB)))
 
-// Attach recipes stored before shared coffees existed. Safe to repeat.
-app.post('/admin/backfill-brewables', async (c) =>
-  c.json(await backfillBrewables(c.env.DB)),
-)
+// Change a brewable's details on someone's behalf: only its owner can
+// otherwise, and not at all when it came from xBloom.
+app.patch('/admin/reblooms/:id', async (c) => {
+  const body = editBrewableSchema.safeParse(
+    await c.req.json().catch(() => null),
+  )
+  if (!body.success) return c.json({ error: 'Invalid details' }, 400)
+  const result = await editBrewable(
+    c.env.DB,
+    null,
+    c.req.param('id'),
+    body.data,
+  )
+  if (result.ok) return c.json({ ok: true })
+  return c.json(
+    { error: result.reason },
+    result.reason === 'duplicate' ? 409 : 404,
+  )
+})
 
 // Put back one correction to a shared coffee (an edit or a merge).
 app.post('/admin/brewable-changes/:id/revert', async (c) => {
@@ -132,14 +151,25 @@ app.post('/admin/reblooms/:id/merge', async (c) => {
   )
 })
 
-// Take down a recipe, whatever hangs from it: its brews go too, and
-// remixes of it stay.
-app.delete('/admin/branches/:id', async (c) => {
-  const result = await deleteBranch(c.env.DB, null, c.req.param('id'))
+// Take down a recipe (with everything based on it) or a whole brewable,
+// whoever owns them and whatever hangs from them.
+app.delete('/admin/iterations/:id', async (c) => {
+  const result = await deleteIteration(c.env.DB, null, c.req.param('id'))
   if (!result.ok) return c.json({ error: result.reason }, 404)
   const media = (c.env as Partial<Env>).MEDIA
   await Promise.all(result.photoKeys.map((key) => media?.delete(key)))
-  return c.json({ ok: true, brewableDeleted: result.brewableDeleted })
+  return c.json({
+    ok: true,
+    deleted: result.deleted,
+    brewableDeleted: result.brewableDeleted,
+  })
+})
+app.delete('/admin/reblooms/:id', async (c) => {
+  const result = await deleteBrewable(c.env.DB, null, c.req.param('id'))
+  if (!result.ok) return c.json({ error: result.reason }, 404)
+  const media = (c.env as Partial<Env>).MEDIA
+  await Promise.all(result.photoKeys.map((key) => media?.delete(key)))
+  return c.json({ ok: true, deleted: result.deleted })
 })
 
 // Take down a brew (with its photo, likes and comments) or one comment.

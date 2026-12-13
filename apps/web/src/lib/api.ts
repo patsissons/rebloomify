@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  branchDetailSchema,
   brewCommentSchema,
   brewDetailSchema,
   brewSchema,
@@ -10,7 +9,6 @@ import {
   brewableSchema,
   shareLinkPreviewSchema,
   aiConnectionSchema,
-  branchSummarySchema,
   favouriteIterationSchema,
   hubConnectionSchema,
   hubConnectStatusSchema,
@@ -26,7 +24,6 @@ import {
   catalogPageSchema,
   tagSearchSchema,
   type AiConnection,
-  type AttachBrewable,
   type EditBrewable,
   type Brew,
   type BrewComment,
@@ -40,12 +37,8 @@ import {
   type Brewable,
   type ShareLinkPreview,
   type AiProviderId,
-  type BranchDetail,
-  type BranchSummary,
   type CatalogEntry,
   type CatalogFacets,
-  type CreateBranch,
-  type CreateIteration,
   type FavouriteIteration,
   type HubConnection,
   type HubConnectStatus,
@@ -63,9 +56,13 @@ import {
   type Iteration,
   type Recipe,
   type RecipePreview,
-  type UpdateBranch,
   type CatalogPage,
   type TagSearch,
+  createIterationSchema,
+  recipeDetailSchema,
+  type MutationBlock,
+  type RecipeDetail,
+  type UpdateIteration,
 } from '@rebloomify/core'
 
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
@@ -257,60 +254,103 @@ export async function fetchEntryRecipe(
   return { ok: false, reason: reason.success ? reason.data.error : 'unknown' }
 }
 
-export async function fetchBranch(
+/** A recipe's page: it, its brewable, its lineage and what followed. */
+export async function fetchRecipe(
   id: string,
   signal?: AbortSignal,
-): Promise<BranchDetail> {
-  return branchDetailSchema.parse(
-    await getJson(`/api/branches/${encodeURIComponent(id)}`, signal),
+): Promise<RecipeDetail> {
+  return recipeDetailSchema.parse(
+    await getJson(`/api/iterations/${encodeURIComponent(id)}`, signal),
   )
 }
 
-export async function fetchIteration(
-  id: string,
-  signal?: AbortSignal,
-): Promise<{ iteration: Iteration; branch: BranchSummary }> {
-  return z
-    .object({ iteration: iterationSchema, branch: branchSummarySchema })
-    .parse(await getJson(`/api/iterations/${encodeURIComponent(id)}`, signal))
-}
-
-export async function fetchMyBranches(
-  signal?: AbortSignal,
-): Promise<BranchSummary[]> {
-  const body = await getJson('/api/me/branches', signal)
-  return z.object({ branches: z.array(branchSummarySchema) }).parse(body)
-    .branches
-}
-
-export async function updateBranch(
+/** Where a recipe page from before iterations stood alone now leads. */
+export async function fetchMovedBranch(
   branchId: string,
-  input: UpdateBranch,
-): Promise<void> {
-  await send('PATCH', `/api/branches/${encodeURIComponent(branchId)}`, input)
+  signal?: AbortSignal,
+): Promise<string> {
+  const body = await getJson(
+    `/api/branches/${encodeURIComponent(branchId)}`,
+    signal,
+  )
+  return z.object({ iterationId: z.string() }).parse(body).iterationId
 }
 
-export type DeleteBranchOutcome =
+/** The signed-in person's own recipes, most recently changed first. */
+export async function fetchMyIterations(
+  signal?: AbortSignal,
+): Promise<Iteration[]> {
+  const body = await getJson('/api/me/iterations', signal)
+  return z.object({ iterations: z.array(iterationSchema) }).parse(body)
+    .iterations
+}
+
+/** Why a change or deletion was refused, or `failed` for anything else. */
+const mutationRefusal = (error: unknown): MutationRefusal => {
+  const reason = z
+    .enum(['forbidden', 'imported', 'others-depend'])
+    .safeParse(error instanceof ApiError ? error.reason : null)
+  return reason.success ? reason.data : 'failed'
+}
+export type MutationRefusal = Exclude<MutationBlock, null> | 'failed'
+
+export type CreateIterationOutcome =
+  | { ok: true; iterationId: string; brewableId: string }
+  /** A recipe for a new coffee needs the coffee's name. */
+  | { ok: false; reason: 'coffee-required' | 'failed' }
+
+/** Save a recipe: a new coffee's first, or one based on another. */
+export async function createIteration(
+  input: z.input<typeof createIterationSchema>,
+): Promise<CreateIterationOutcome> {
+  try {
+    const body = await send('POST', '/api/iterations', input)
+    return {
+      ok: true,
+      ...z
+        .object({ iterationId: z.string(), brewableId: z.string() })
+        .parse(body),
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      reason:
+        error instanceof ApiError && error.reason === 'coffee-required'
+          ? 'coffee-required'
+          : 'failed',
+    }
+  }
+}
+
+export type MutationOutcome =
+  { ok: true } | { ok: false; reason: MutationRefusal }
+
+/** Change your own recipe in place; refused once others depend on it. */
+export async function updateIteration(
+  id: string,
+  input: UpdateIteration,
+): Promise<MutationOutcome> {
+  try {
+    await send('PATCH', `/api/iterations/${encodeURIComponent(id)}`, input)
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: mutationRefusal(error) }
+  }
+}
+
+export type DeleteIterationOutcome =
   /** `brewableId` is its coffee, if that is still there. */
   | { ok: true; brewableId: string | null }
-  | {
-      ok: false
-      reason:
-        | 'has-iterations'
-        | 'has-brews'
-        | 'has-remixes'
-        | 'has-favourites'
-        | 'failed'
-    }
+  | { ok: false; reason: MutationRefusal }
 
-/** Delete one of your recipes; refused once others depend on it. */
-export async function deleteBranch(
-  branchId: string,
-): Promise<DeleteBranchOutcome> {
+/** Delete your own recipe and everything based on it. */
+export async function deleteIteration(
+  id: string,
+): Promise<DeleteIterationOutcome> {
   try {
     const body = await send(
       'DELETE',
-      `/api/branches/${encodeURIComponent(branchId)}`,
+      `/api/iterations/${encodeURIComponent(id)}`,
     )
     return {
       ok: true,
@@ -318,16 +358,18 @@ export async function deleteBranch(
         .brewableId,
     }
   } catch (error) {
-    const reason = z
-      .enum(['has-iterations', 'has-brews', 'has-remixes', 'has-favourites'])
-      .safeParse(error instanceof ApiError ? error.reason : null)
-    return { ok: false, reason: reason.success ? reason.data : 'failed' }
+    return { ok: false, reason: mutationRefusal(error) }
   }
 }
 
-export async function createBranch(input: CreateBranch): Promise<string> {
-  const body = await send('POST', '/api/branches', input)
-  return z.object({ branchId: z.string() }).parse(body).branchId
+/** Delete your own coffee or tea with every recipe for it. */
+export async function deleteBrewable(id: string): Promise<MutationOutcome> {
+  try {
+    await send('DELETE', `/api/reblooms/${encodeURIComponent(id)}`)
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: mutationRefusal(error) }
+  }
 }
 
 export type PublishOutcome =
@@ -370,17 +412,6 @@ export async function unpublishIteration(iterationId: string): Promise<void> {
   await send(
     'DELETE',
     `/api/iterations/${encodeURIComponent(iterationId)}/publish`,
-  )
-}
-
-export async function addIteration(
-  branchId: string,
-  input: CreateIteration,
-): Promise<void> {
-  await send(
-    'POST',
-    `/api/branches/${encodeURIComponent(branchId)}/iterations`,
-    input,
   )
 }
 
@@ -641,19 +672,19 @@ export async function fetchPhotoUploads(
   return z.object({ uploads: z.boolean() }).parse(await response.json()).uploads
 }
 
-/** Save a photo (a data URL) as a branch's photo. */
-export function uploadBranchPhoto(
-  branchId: string,
+/** Save a photo (a data URL) as a brewable's photo. */
+export function uploadBrewablePhoto(
+  brewableId: string,
   dataUrl: string,
 ): Promise<void> {
   return putPhoto(
-    `/api/branches/${encodeURIComponent(branchId)}/photo`,
+    `/api/reblooms/${encodeURIComponent(brewableId)}/photo`,
     dataUrl,
   )
 }
 
-export async function removeBranchPhoto(branchId: string): Promise<void> {
-  await send('DELETE', `/api/branches/${encodeURIComponent(branchId)}/photo`)
+export async function removeBrewablePhoto(brewableId: string): Promise<void> {
+  await send('DELETE', `/api/reblooms/${encodeURIComponent(brewableId)}/photo`)
 }
 
 export type ShareLinkRecipe =
@@ -684,13 +715,13 @@ export async function fetchShareLinkRecipe(
   }
 }
 
-/** Keep a share link's recipe as it is; resolves to its branch id. */
+/** Keep a share link's recipe as it is; resolves to its iteration id. */
 export async function importShareLink(shareUrl: string): Promise<string> {
   const body = await send('POST', '/api/share-link/import', { shareUrl })
-  return z.object({ branchId: z.string() }).parse(body).branchId
+  return z.object({ iterationId: z.string() }).parse(body).iterationId
 }
 
-const loggedBrewSchema = z.object({ brewId: z.string(), branchId: z.string() })
+const loggedBrewSchema = z.object({ brewId: z.string() })
 
 /** Send a photo (a data URL) as the body of a PUT. */
 async function putPhoto(path: string, dataUrl: string): Promise<void> {
@@ -715,12 +746,12 @@ const addBrewPhoto = (brewId: string, photo: string | null | undefined) =>
       )
     : Promise.resolve()
 
-/** Log a brew of one exact iteration; resolves to the recipe's branch id. */
+/** Log a brew of one exact iteration. */
 export async function logIterationBrew(
   iterationId: string,
   brew: LogBrew,
   photo?: string | null,
-): Promise<string> {
+): Promise<void> {
   const body = await send(
     'POST',
     `/api/iterations/${encodeURIComponent(iterationId)}/brews`,
@@ -728,11 +759,11 @@ export async function logIterationBrew(
   )
   const logged = loggedBrewSchema.parse(body)
   await addBrewPhoto(logged.brewId, photo)
-  return logged.branchId
 }
 
 export type EntryBrewOutcome =
-  | { ok: true; branchId: string }
+  /** `brewId` is the brew just logged, to link to. */
+  | { ok: true; brewId: string }
   | { ok: false; reason: IngestFailure | 'sign-in' | 'unknown' }
 
 /** Log a brew of a catalogue recipe (which stores the recipe if needed). */
@@ -745,7 +776,7 @@ export async function logEntryBrew(
     const body = await send('POST', `/api/catalog/${entryId}/brews`, brew)
     const logged = loggedBrewSchema.parse(body)
     await addBrewPhoto(logged.brewId, photo)
-    return { ok: true, branchId: logged.branchId }
+    return { ok: true, brewId: logged.brewId }
   } catch (error) {
     return { ok: false, reason: ingestFailure(error) }
   }
@@ -761,11 +792,12 @@ export async function fetchMyBrews(signal?: AbortSignal): Promise<Brew[]> {
   return brewListSchema.parse(await getJson('/api/me/brews', signal)).brews
 }
 
-export async function fetchBranchBrews(
-  branchId: string,
+/** Brews of one exact recipe. */
+export async function fetchIterationBrews(
+  iterationId: string,
   signal?: AbortSignal,
 ): Promise<Brew[]> {
-  const path = `/api/branches/${encodeURIComponent(branchId)}/brews`
+  const path = `/api/iterations/${encodeURIComponent(iterationId)}/brews`
   return brewListSchema.parse(await getJson(path, signal)).brews
 }
 
@@ -782,12 +814,12 @@ export async function fetchProfile(
 export async function searchRecipes(
   text: string,
   signal?: AbortSignal,
-): Promise<BranchSummary[]> {
+): Promise<Iteration[]> {
   const body = await getJson(
     `/api/recipes?q=${encodeURIComponent(text)}`,
     signal,
   )
-  return z.object({ recipes: z.array(branchSummarySchema) }).parse(body).recipes
+  return z.object({ recipes: z.array(iterationSchema) }).parse(body).recipes
 }
 
 /** Shared coffees matching the typed text; the most used when empty. */
@@ -811,25 +843,13 @@ export async function fetchBrewable(
   )
 }
 
-/** Attach a recipe to a shared coffee by hand. */
-export async function attachBrewable(
-  branchId: string,
-  target: AttachBrewable,
-): Promise<void> {
-  await send(
-    'PUT',
-    `/api/branches/${encodeURIComponent(branchId)}/brewable`,
-    target,
-  )
-}
-
 export type EditBrewableOutcome =
   | { ok: true }
   /** Another coffee already has that name and roaster. */
   | { ok: false; reason: 'duplicate'; brewableId: string }
-  | { ok: false; reason: 'failed' }
+  | { ok: false; reason: MutationRefusal }
 
-/** Correct a shared coffee's details. */
+/** Change the details of your own coffee or tea. */
 export async function editBrewable(
   id: string,
   details: EditBrewable,
@@ -840,12 +860,17 @@ export async function editBrewable(
     body: JSON.stringify(details),
   })
   if (response.ok) return { ok: true }
+  const data: unknown = await response.json().catch(() => null)
   const body = z
     .object({ error: z.literal('duplicate'), brewableId: z.string() })
-    .safeParse(await response.json().catch(() => null))
-  return body.success
-    ? { ok: false, reason: 'duplicate', brewableId: body.data.brewableId }
-    : { ok: false, reason: 'failed' }
+    .safeParse(data)
+  if (body.success) {
+    return { ok: false, reason: 'duplicate', brewableId: body.data.brewableId }
+  }
+  const refused = z
+    .object({ error: z.enum(['forbidden', 'imported', 'others-depend']) })
+    .safeParse(data)
+  return { ok: false, reason: refused.success ? refused.data.error : 'failed' }
 }
 
 /** Merge one shared coffee into another; every recipe moves to `intoId`. */

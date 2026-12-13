@@ -1,5 +1,6 @@
 import {
   brewableLabel,
+  iterationLabel,
   recipeHeadline,
   type Brew,
   type BrewableStats,
@@ -18,9 +19,8 @@ import { ulid } from '../lib/id'
 interface BrewRow {
   id: string
   iteration_id: string
-  branch_id: string
-  branch_title: string
-  number: number
+  iteration_name: string
+  parent_id: string | null
   user_id: string
   user_name: string
   user_picture: string | null
@@ -29,8 +29,8 @@ interface BrewRow {
   brewed_at: number
   photo_key: string | null
   recipe: string
-  brewable_id: string | null
-  brewable_name: string | null
+  brewable_id: string
+  brewable_name: string
   brewable_roaster: string | null
   likes: number
   comments: number
@@ -42,28 +42,26 @@ interface BrewRow {
  * (null when signed out), which decides `liked`.
  */
 const BREW_SELECT = `
-  SELECT w.id, w.iteration_id, w.branch_id, b.title AS branch_title,
+  SELECT w.id, w.iteration_id, i.name AS iteration_name, i.parent_id,
     w.user_id, u.name AS user_name, u.picture AS user_picture,
     w.rating, w.notes, w.brewed_at, w.photo_key, i.recipe,
-    b.brewable_id, c.name AS brewable_name, c.roaster AS brewable_roaster,
-    (SELECT count(*) FROM iterations o
-     WHERE o.branch_id = w.branch_id AND o.id <= w.iteration_id) AS number,
+    w.brewable_id, c.name AS brewable_name, c.roaster AS brewable_roaster,
     (SELECT count(*) FROM brew_likes l WHERE l.brew_id = w.id) AS likes,
     (SELECT count(*) FROM brew_comments m WHERE m.brew_id = w.id) AS comments,
     EXISTS (SELECT 1 FROM brew_likes l
             WHERE l.brew_id = w.id AND l.user_id = ?2) AS liked
   FROM brews w
-  JOIN branches b ON b.id = w.branch_id
   JOIN iterations i ON i.id = w.iteration_id
   JOIN users u ON u.id = w.user_id
-  LEFT JOIN brewables c ON c.id = b.brewable_id`
+  JOIN brewables c ON c.id = w.brewable_id`
 
 const toBrew = (row: BrewRow): Brew => ({
   id: row.id,
   iterationId: row.iteration_id,
-  branchId: row.branch_id,
-  branchTitle: row.branch_title,
-  number: row.number,
+  recipeLabel: iterationLabel({
+    name: row.iteration_name,
+    baseId: row.parent_id,
+  }),
   userId: row.user_id,
   userName: row.user_name,
   userPicture: row.user_picture,
@@ -73,13 +71,10 @@ const toBrew = (row: BrewRow): Brew => ({
   photoUrl: row.photo_key ? `/api/media/${row.photo_key}` : null,
   headline: recipeHeadline(JSON.parse(row.recipe) as Recipe),
   brewableId: row.brewable_id,
-  brewableLabel:
-    row.brewable_name === null
-      ? null
-      : brewableLabel({
-          name: row.brewable_name,
-          roaster: row.brewable_roaster,
-        }),
+  brewableLabel: brewableLabel({
+    name: row.brewable_name,
+    roaster: row.brewable_roaster,
+  }),
   likes: row.likes,
   comments: row.comments,
   liked: row.liked === 1,
@@ -91,17 +86,17 @@ export async function logBrew(
   user: SessionUser,
   iterationId: string,
   input: LogBrew,
-): Promise<{ brewId: string; branchId: string } | null> {
+): Promise<{ brewId: string; brewableId: string } | null> {
   const iteration = await db
-    .prepare('SELECT branch_id FROM iterations WHERE id = ?1')
+    .prepare('SELECT brewable_id FROM iterations WHERE id = ?1')
     .bind(iterationId)
-    .first<{ branch_id: string }>()
+    .first<{ brewable_id: string }>()
   if (!iteration) return null
   const now = Date.now()
   const brewId = ulid(now)
   await db
     .prepare(
-      `INSERT INTO brews (id, user_id, iteration_id, branch_id, rating,
+      `INSERT INTO brews (id, user_id, iteration_id, brewable_id, rating,
          notes, brewed_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
     )
@@ -109,13 +104,13 @@ export async function logBrew(
       brewId,
       user.id,
       iterationId,
-      iteration.branch_id,
+      iteration.brewable_id,
       input.rating,
       input.notes,
       now,
     )
     .run()
-  return { brewId, branchId: iteration.branch_id }
+  return { brewId, brewableId: iteration.brewable_id }
 }
 
 /**
@@ -140,15 +135,15 @@ export async function deleteBrew(
 /** The latest brews by a person, of a recipe, or of a coffee's recipes. */
 export async function listBrews(
   db: D1Database,
-  of: { userId: string } | { branchId: string } | { brewableId: string },
+  of: { userId: string } | { iterationId: string } | { brewableId: string },
   options: { limit?: number; viewerId?: string | null } = {},
 ): Promise<Brew[]> {
   const [where, value] =
     'userId' in of
       ? ['w.user_id = ?1', of.userId]
-      : 'branchId' in of
-        ? ['w.branch_id = ?1', of.branchId]
-        : ['b.brewable_id = ?1', of.brewableId]
+      : 'iterationId' in of
+        ? ['w.iteration_id = ?1', of.iterationId]
+        : ['w.brewable_id = ?1', of.brewableId]
   const { results } = await db
     .prepare(
       `${BREW_SELECT} WHERE ${where} ORDER BY w.id DESC
@@ -415,10 +410,9 @@ export async function getUserStats(
     db
       .prepare(
         `SELECT count(*) AS brews, avg(w.rating) AS rating,
-           count(DISTINCT b.brewable_id) AS brewables,
-           count(DISTINCT w.branch_id) AS recipes
-         FROM brews w JOIN branches b ON b.id = w.branch_id
-         WHERE w.user_id = ?1`,
+           count(DISTINCT w.brewable_id) AS brewables,
+           count(DISTINCT w.iteration_id) AS recipes
+         FROM brews w WHERE w.user_id = ?1`,
       )
       .bind(userId)
       .first<{
@@ -431,8 +425,7 @@ export async function getUserStats(
       .prepare(
         `SELECT c.id, c.name, c.roaster, count(*) AS brews,
            avg(w.rating) AS rating
-         FROM brews w JOIN branches b ON b.id = w.branch_id
-         JOIN brewables c ON c.id = b.brewable_id
+         FROM brews w JOIN brewables c ON c.id = w.brewable_id
          WHERE w.user_id = ?1
          GROUP BY c.id ORDER BY brews DESC, max(w.id) DESC LIMIT 5`,
       )
@@ -468,16 +461,15 @@ export async function getBrewableStats(
     db
       .prepare(
         `SELECT count(DISTINCT w.user_id) AS brewers
-         FROM brews w JOIN branches b ON b.id = w.branch_id
-         WHERE b.brewable_id = ?1`,
+         FROM brews w WHERE w.brewable_id = ?1`,
       )
       .bind(brewableId)
       .first<{ brewers: number }>(),
     db
       .prepare(
         `SELECT w.rating, count(*) AS brews
-         FROM brews w JOIN branches b ON b.id = w.branch_id
-         WHERE b.brewable_id = ?1 AND w.rating IS NOT NULL
+         FROM brews w
+         WHERE w.brewable_id = ?1 AND w.rating IS NOT NULL
          GROUP BY w.rating`,
       )
       .bind(brewableId)

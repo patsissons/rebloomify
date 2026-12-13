@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { formatRating, type Person } from '@rebloomify/core'
-import { BranchList } from '@/branches/BranchList'
+import { RecipeList } from '@/recipes/RecipeList'
 import { BrewList } from '@/brews/BrewList'
 import { Button } from '@/components/ui/button'
 import { fetchProfile, setFollow } from '@/lib/api'
@@ -57,7 +57,7 @@ export function ProfilePage() {
   if (profile.status === 'error') {
     return <p role="alert">That person could not be found.</p>
   }
-  const { user, branches, brews, stats } = profile.data
+  const { user, iterations, brews, stats } = profile.data
   const reload = () => setVersion((current) => current + 1)
   const following = profile.data.followedByViewer
 
@@ -161,10 +161,10 @@ export function ProfilePage() {
       )}
       <section aria-label="Recipes" className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold tracking-tight">Recipes</h3>
-        {branches.length === 0 ? (
+        {iterations.length === 0 ? (
           <p className="text-muted-foreground text-sm">No recipes yet.</p>
         ) : (
-          <BranchList branches={branches} showOwner={false} />
+          <RecipeList recipes={iterations} showOwner={false} />
         )}
       </section>
       <section aria-label="Recent brews" className="flex flex-col gap-3">

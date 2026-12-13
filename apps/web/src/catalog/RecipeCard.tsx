@@ -121,7 +121,7 @@ export function RecipeCard({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // Where the brew just logged from this card can be seen.
-  const [brewedBranch, setBrewedBranch] = useState<string | null>(null)
+  const [loggedBrew, setLoggedBrew] = useState<string | null>(null)
   const favourite = favourites.has(entry.id)
   // The count came with the page and already includes this visitor's
   // favourite if they had one; only changes made on this card adjust it.
@@ -160,8 +160,8 @@ export function RecipeCard({
   // Looking at a recipe stores nothing either. One that is already stored
   // has a page of its own, with its history and brews.
   function onView() {
-    if (entry.branchId) {
-      void navigate(`/branches/${entry.branchId}`)
+    if (entry.iterationId) {
+      void navigate(`/recipes/${entry.iterationId}`)
       return
     }
     if (needsSignIn()) return
@@ -241,11 +241,11 @@ export function RecipeCard({
             {problem}
           </p>
         )}
-        {brewedBranch && (
+        {loggedBrew && (
           <p role="status" className="text-xs">
             Brew logged.{' '}
-            <Link to={`/branches/${brewedBranch}`} className="underline">
-              See it on the recipe
+            <Link to={`/brews/${loggedBrew}`} className="underline">
+              See your brew
             </Link>
           </p>
         )}
@@ -271,7 +271,7 @@ export function RecipeCard({
             />
             <span data-testid="favourite-count">{favouriteCount}</span>
           </Button>
-          {entry.branchId ? (
+          {entry.iterationId ? (
             <Button
               asChild
               variant="ghost"
@@ -279,7 +279,7 @@ export function RecipeCard({
               className="gap-1.5 px-2 tabular-nums"
             >
               <Link
-                to={`/branches/${entry.branchId}`}
+                to={`/recipes/${entry.iterationId}`}
                 title="See this recipe's iterations and remixes"
                 aria-label={`${entry.iterations} ${entry.iterations === 1 ? 'iteration' : 'iterations'}: view history and remixes`}
               >
@@ -324,7 +324,7 @@ export function RecipeCard({
             onLog={async (brew, photo) => {
               const result = await logEntryBrew(entry.id, brew, photo)
               if (result.ok) {
-                setBrewedBranch(result.branchId)
+                setLoggedBrew(result.brewId)
                 return null
               }
               return result.reason === 'sign-in' || result.reason === 'unknown'

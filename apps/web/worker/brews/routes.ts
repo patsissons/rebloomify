@@ -1,7 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
 import {
-  attachBrewableSchema,
   editBrewableSchema,
   feedScopeSchema,
   logBrewSchema,
@@ -13,14 +12,16 @@ import {
   SESSION_COOKIE,
   type SessionUser,
 } from '../auth/sessions'
-import { INGEST_STATUS } from '../branches/routes'
+import { INGEST_STATUS, MUTATION_STATUS } from '../recipes/routes'
 import {
-  ensureUpstreamForEntry,
-  listBranchesForBrewable,
-  listBranchesForUser,
-} from '../branches/store'
+  brewableDeleteBlock,
+  deleteBrewable,
+  ensureStoredEntry,
+  listIterationsForBrewable,
+  listIterationsForUser,
+} from '../recipes/store'
 import {
-  attachBranchToBrewable,
+  brewableEditBlock,
   editBrewable,
   getBrewable,
   listBrewableChanges,
@@ -90,7 +91,7 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     }
     const body = await brewBody(c)
     if (!body.success) return c.json({ error: 'Invalid brew' }, 400)
-    const upstream = await ensureUpstreamForEntry(c.env.DB, id, shareFetcher)
+    const upstream = await ensureStoredEntry(c.env.DB, user, id, shareFetcher)
     if (!upstream.ok) {
       return c.json({ error: upstream.reason }, INGEST_STATUS[upstream.reason])
     }
@@ -205,12 +206,13 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     })
   })
 
-  routes.get('/branches/:id/brews', async (c) => {
+  /** Brews of one exact recipe. */
+  routes.get('/iterations/:id/brews', async (c) => {
     const viewer = await currentUser(c)
     return c.json({
       brews: await listBrews(
         c.env.DB,
-        { branchId: c.req.param('id') },
+        { iterationId: c.req.param('id') },
         { viewerId: viewer?.id },
       ),
     })
@@ -221,8 +223,8 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     const user = await getPublicUser(c.env.DB, c.req.param('id'))
     if (!user) return c.json({ error: 'not-found' }, 404)
     const viewer = await currentUser(c)
-    const [branches, brews, stats, follows] = await Promise.all([
-      listBranchesForUser(c.env.DB, user.id),
+    const [iterations, brews, stats, follows] = await Promise.all([
+      listIterationsForUser(c.env.DB, user.id),
       listBrews(
         c.env.DB,
         { userId: user.id },
@@ -231,7 +233,7 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
       getUserStats(c.env.DB, user.id),
       getFollows(c.env.DB, user.id, viewer?.id ?? null),
     ])
-    return c.json({ user, branches, brews, stats, ...follows })
+    return c.json({ user, iterations, brews, stats, ...follows })
   })
 
   routes.get('/reblooms', async (c) =>
@@ -253,8 +255,8 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     const brewable = await getBrewable(c.env.DB, id)
     if (!brewable) return c.json({ error: 'not-found' }, 404)
     const viewer = await currentUser(c)
-    const [branches, brews, changes, stats] = await Promise.all([
-      listBranchesForBrewable(c.env.DB, brewable.id),
+    const [iterations, brews, changes, stats, deleteBlock] = await Promise.all([
+      listIterationsForBrewable(c.env.DB, brewable.id),
       listBrews(
         c.env.DB,
         { brewableId: brewable.id },
@@ -262,11 +264,28 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
       ),
       listBrewableChanges(c.env.DB, brewable.id),
       getBrewableStats(c.env.DB, brewable.id),
+      brewableDeleteBlock(c.env.DB, brewable.id, viewer?.id ?? null),
     ])
-    return c.json({ brewable, branches, brews, changes, stats })
+    return c.json({
+      brewable,
+      iterations,
+      brews,
+      changes,
+      stats,
+      editBlock: viewer
+        ? brewableEditBlock(
+            {
+              created_by: brewable.createdBy,
+              imported: brewable.imported ? 1 : 0,
+            },
+            viewer.id,
+          )
+        : 'forbidden',
+      deleteBlock,
+    })
   })
 
-  /** Correct a shared coffee's details. Open to anyone signed in. */
+  /** Change a brewable's details. Only its owner may. */
   routes.patch('/reblooms/:id', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
@@ -281,12 +300,29 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
       body.data,
     )
     if (result.ok) return c.json({ ok: true })
-    return result.reason === 'duplicate'
-      ? c.json({ error: 'duplicate', brewableId: result.brewableId }, 409)
-      : c.json({ error: 'not-found' }, 404)
+    if (result.reason === 'duplicate') {
+      return c.json({ error: 'duplicate', brewableId: result.brewableId }, 409)
+    }
+    return c.json({ error: result.reason }, MUTATION_STATUS[result.reason])
   })
 
-  /** Merge a shared coffee into another one. Open to anyone signed in. */
+  /**
+   * Delete a brewable with every recipe for it. Its owner can while nobody
+   * else has a recipe for it or has brewed one.
+   */
+  routes.delete('/reblooms/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const result = await deleteBrewable(c.env.DB, user.id, c.req.param('id'))
+    if (!result.ok) {
+      return c.json({ error: result.reason }, MUTATION_STATUS[result.reason])
+    }
+    const media = (c.env as Partial<Env>).MEDIA
+    await Promise.all(result.photoKeys.map((key) => media?.delete(key)))
+    return c.json({ ok: true, deleted: result.deleted })
+  })
+
+  /** Merge a brewable into another. The owner of either one may. */
   routes.post('/reblooms/:id/merge', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
@@ -309,24 +345,6 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
           ? 403
           : 400,
     )
-  })
-
-  /** Attach a recipe to a coffee by hand. */
-  routes.put('/branches/:id/brewable', async (c) => {
-    const user = await currentUser(c)
-    if (!user) return signInRequired(c)
-    const body = attachBrewableSchema.safeParse(
-      await c.req.json().catch(() => null),
-    )
-    if (!body.success) return c.json({ error: 'Invalid brewable' }, 400)
-    const result = await attachBranchToBrewable(
-      c.env.DB,
-      user.id,
-      c.req.param('id'),
-      body.data,
-    )
-    if (result === 'ok') return c.json({ ok: true })
-    return c.json({ error: result }, result === 'forbidden' ? 403 : 404)
   })
 
   return routes

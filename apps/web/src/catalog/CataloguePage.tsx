@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { fetchCatalog, fetchCatalogFacets } from '@/lib/api'
-import { CompareBar, type ComparePick } from '@/branches/CompareBar'
+import { CompareBar, type ComparePick } from '@/recipes/CompareBar'
 import { RecipeCard } from './RecipeCard'
 import { TagFilterBar } from './TagFilterBar'
 import { removeTag, setTag, type TagMode } from './tagFilters'
@@ -86,9 +86,7 @@ export function CataloguePage() {
               title: entry.title,
               // A recipe someone has saved is compared as saved, with its
               // history; otherwise it is read from xBloom when compared.
-              spec: entry.branchId
-                ? `recipe:${entry.branchId}`
-                : `entry:${entry.id}`,
+              spec: entry.iterationId ?? `entry:${entry.id}`,
             },
           ].slice(0, 2),
     )

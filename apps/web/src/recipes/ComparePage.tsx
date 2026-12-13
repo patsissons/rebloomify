@@ -1,19 +1,20 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
+  brewableLabel,
   INGEST_FAILURE_MESSAGES,
-  type BranchDetail,
+  iterationLabel,
   type Iteration,
   type Recipe,
+  type RecipeDetail,
 } from '@rebloomify/core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
-  fetchBranch,
   fetchCatalog,
   fetchEntryRecipe,
-  fetchIteration,
+  fetchRecipe,
   searchRecipes,
 } from '@/lib/api'
 import { useDebounced } from '@/lib/useDebounced'
@@ -21,13 +22,18 @@ import { useLoad } from '@/lib/useLoad'
 import { Comparison } from '@/recipes/Comparison'
 import { signInUrl } from '@/session/SessionContext'
 
+/** A recipe's name with the coffee it is for. */
+const recipeTitle = (iteration: Iteration) =>
+  `${iterationLabel(iteration)} for ${brewableLabel(iteration.coffee)}`
+
 /**
- * One of the two recipes being compared. A recipe saved on ReBloomify has
- * iterations to choose from; one straight from the xBloom catalogue is
- * read from xBloom for the comparison and has just the one version.
+ * One of the two recipes being compared. A recipe saved on ReBloomify
+ * comes with the recipes it descends from, to step back through; one
+ * straight from the xBloom catalogue is read from xBloom for the
+ * comparison and stands alone.
  */
 type Side =
-  | { kind: 'saved'; iteration: Iteration; branch: BranchDetail }
+  | { kind: 'saved'; detail: RecipeDetail }
   | { kind: 'catalogue'; entryId: number; title: string; authorName: string }
 
 interface Loaded {
@@ -44,40 +50,29 @@ type SideResult =
   | { ok: false; reason: 'failed'; message?: string }
 
 async function savedSide(
-  branchId: string,
-  iterationId: string | null,
+  iterationId: string,
   signal: AbortSignal,
 ): Promise<SideResult> {
-  const branch = await fetchBranch(branchId, signal)
-  // Without a particular iteration, the latest one.
-  const iteration = iterationId
-    ? branch.iterations.find((item) => item.id === iterationId)
-    : branch.iterations.at(-1)
-  if (!iteration) return { ok: false, reason: 'failed' }
-  const number = branch.iterations.indexOf(iteration) + 1
+  const detail = await fetchRecipe(iterationId, signal)
   return {
     ok: true,
     loaded: {
-      side: { kind: 'saved', iteration, branch },
-      recipe: iteration.recipe,
-      label: `${branch.title} · iteration ${number}`,
+      side: { kind: 'saved', detail },
+      recipe: detail.iteration.recipe,
+      label: `${recipeTitle(detail.iteration)} · ${detail.iteration.authorName}`,
     },
   }
 }
 
 /**
  * Load what a side of the address names:
- * - `recipe:<branch id>`: a saved recipe, at its latest iteration;
  * - `entry:<catalogue id>`: a recipe from the xBloom catalogue;
- * - anything else: the id of one exact iteration.
+ * - anything else: the id of a recipe saved here.
  */
 async function loadSide(
   spec: string,
   signal: AbortSignal,
 ): Promise<SideResult> {
-  if (spec.startsWith('recipe:')) {
-    return savedSide(spec.slice('recipe:'.length), null, signal)
-  }
   if (spec.startsWith('entry:')) {
     const entryId = Number(spec.slice('entry:'.length))
     if (!Number.isInteger(entryId) || entryId <= 0) {
@@ -95,9 +90,9 @@ async function loadSide(
       }
     }
     const { preview } = result
-    // Someone has saved it since: use the saved recipe, with its history.
+    // Someone has saved it since: use the saved recipe, with its lineage.
     if (preview.existing) {
-      return savedSide(preview.existing.branchId, null, signal)
+      return savedSide(preview.existing.iterationId, signal)
     }
     return {
       ok: true,
@@ -113,8 +108,8 @@ async function loadSide(
       },
     }
   }
-  const { iteration } = await fetchIteration(spec, signal)
-  return savedSide(iteration.branchId, iteration.id, signal)
+  // An address from before recipes stood alone may say `recipe:<id>`.
+  return savedSide(spec.replace(/^recipe:/, ''), signal)
 }
 
 const choiceClass =
@@ -141,12 +136,14 @@ function PickRecipe({
   )
   // A few of each, so that both groups are in view; typing narrows them.
   const savedList = saved.status === 'ready' ? saved.data.slice(0, 6) : []
-  const savedIds = new Set(savedList.map((branch) => branch.id))
+  const savedIds = new Set(savedList.map((recipe) => recipe.id))
   // A catalogue recipe already listed as saved is not offered twice.
   const catalogueList =
     catalogue.status === 'ready'
       ? catalogue.data.items
-          .filter((entry) => !entry.branchId || !savedIds.has(entry.branchId))
+          .filter(
+            (entry) => !entry.iterationId || !savedIds.has(entry.iterationId),
+          )
           .slice(0, 8)
       : []
   const ready = saved.status !== 'loading' && catalogue.status !== 'loading'
@@ -174,19 +171,17 @@ function PickRecipe({
               Saved on ReBloomify
             </h4>
             <ul className="flex flex-col gap-1">
-              {savedList.map((branch) => (
-                <li key={branch.id}>
+              {savedList.map((recipe) => (
+                <li key={recipe.id}>
                   <button
                     type="button"
                     data-testid="compare-choice"
                     className={choiceClass}
-                    onClick={() => onPick(`recipe:${branch.id}`)}
+                    onClick={() => onPick(recipe.id)}
                   >
-                    <span className="font-medium">{branch.title}</span>{' '}
+                    <span className="font-medium">{recipeTitle(recipe)}</span>{' '}
                     <span className="text-muted-foreground">
-                      {branch.ownerName
-                        ? `by ${branch.ownerName}`
-                        : 'from xBloom'}
+                      by {recipe.authorName}
                     </span>
                   </button>
                 </li>
@@ -207,11 +202,7 @@ function PickRecipe({
                     data-testid="compare-catalogue-choice"
                     className={choiceClass}
                     onClick={() =>
-                      onPick(
-                        entry.branchId
-                          ? `recipe:${entry.branchId}`
-                          : `entry:${entry.id}`,
-                      )
+                      onPick(entry.iterationId ?? `entry:${entry.id}`)
                     }
                   >
                     <span className="font-medium">{entry.title}</span>{' '}
@@ -285,29 +276,30 @@ function Slot({
         <>
           <p className="flex flex-wrap items-center gap-2">
             <Link
-              to={`/branches/${side.branch.id}?iteration=${side.iteration.id}`}
+              to={`/recipes/${side.detail.iteration.id}`}
               className="font-medium underline-offset-4 hover:underline"
             >
-              {side.branch.title}
+              {recipeTitle(side.detail.iteration)}
             </Link>
-            {side.branch.ownerId ? (
-              <span className="text-muted-foreground text-sm">
-                by {side.branch.ownerName}
-              </span>
-            ) : (
+            <span className="text-muted-foreground text-sm">
+              by {side.detail.iteration.authorName}
+            </span>
+            {side.detail.iteration.imported && (
               <Badge variant="secondary">From xBloom</Badge>
             )}
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            {/* Step back through what this recipe was based on. */}
             <select
-              aria-label={`Iteration of the ${name} recipe`}
-              className="border-input bg-background h-9 rounded-md border px-2 text-sm"
-              value={side.iteration.id}
+              aria-label={`Version of the ${name} recipe`}
+              className="border-input bg-background h-9 max-w-full rounded-md border px-2 text-sm"
+              value={side.detail.iteration.id}
               onChange={(event) => onPick(event.target.value)}
             >
-              {side.branch.iterations.map((item, index) => (
+              {side.detail.lineage.map((item, index) => (
                 <option key={item.id} value={item.id}>
-                  Iteration {index + 1} ({item.authorName})
+                  {index === 0 ? 'Original' : `Iteration ${index + 1}`}
+                  {item.name ? `: ${item.name}` : ''} ({item.authorName})
                 </option>
               ))}
             </select>

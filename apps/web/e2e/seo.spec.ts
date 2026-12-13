@@ -36,10 +36,10 @@ test('a recipe, its coffee and its author are sent as readable pages', async ({
 }) => {
   const number = unique()
   await request.post(`/api/dev/login?as=seo${number}`)
-  const created = await request.post('/api/branches', {
+  const created = await request.post('/api/iterations', {
     data: {
-      title: `Crawl <me> & "quote" ${number}`,
-      description: 'Sweet and <b>bright</b>.',
+      name: `Crawl <me> & "quote" ${number}`,
+      message: 'Sweet and <b>bright</b>.',
       recipe: RECIPE,
       coffee: {
         name: `Seo Estate ${number}`,
@@ -49,61 +49,77 @@ test('a recipe, its coffee and its author are sent as readable pages', async ({
       },
     },
   })
-  const { branchId } = await created.json()
-  const branch = await (await request.get(`/api/branches/${branchId}`)).json()
+  const { iterationId, brewableId } = await created.json()
+  const { iteration } = await (
+    await request.get(`/api/iterations/${iterationId}`)
+  ).json()
+  const ownerId = iteration.ownerId as string
+  const coffeeName = `Crawl Roasters · Seo Estate ${number}`
 
-  const response = await request.get(`/branches/${branchId}`)
+  const response = await request.get(`/recipes/${iterationId}`)
   expect(response.status()).toBe(200)
   const html = await response.text()
   // The title and summary are the recipe's own, with its text escaped.
   expect(content(html, /<title>([^<]*)<\/title>/)).toBe(
-    `Crawl &lt;me&gt; &amp; "quote" ${number} — xBloom recipe | ReBloomify`,
+    `Crawl &lt;me&gt; &amp; "quote" ${number} for ${coffeeName} — xBloom recipe | ReBloomify`,
   )
   // (Inside a quoted attribute only the quote itself needs escaping.)
   expect(html).toContain(
     '<meta name="description" content="Sweet and <b>bright</b>." />',
   )
   expect(html).toContain(
-    `<link rel="canonical" href="https://rebloomify.com/branches/${branchId}" />`,
+    `<link rel="canonical" href="https://rebloomify.com/recipes/${iterationId}" />`,
   )
   expect(html).toContain('<meta property="og:type" content="article" />')
   expect(html).toContain('<p>Sweet and &lt;b&gt;bright&lt;/b&gt;.</p>')
   expect(html).not.toContain('<p>Sweet and <b>')
   // The content is in the page: the recipe, its coffee and its author.
   expect(html).toContain(
-    `<h1>Crawl &lt;me&gt; &amp; &quot;quote&quot; ${number}</h1>`,
+    `<h1>Crawl &lt;me&gt; &amp; &quot;quote&quot; ${number} for ${coffeeName}</h1>`,
   )
   expect(html).toContain('<dt>Dose</dt><dd>15 g</dd>')
   expect(html).toContain('Bloom: 240 ml at 92 °C')
-  expect(html).toContain(`href="/reblooms/${branch.brewableId}"`)
-  expect(html).toContain(`href="/users/${branch.ownerId}"`)
+  expect(html).toContain(`href="/reblooms/${brewableId}"`)
+  expect(html).toContain(`href="/users/${ownerId}"`)
   // And described for search engines as a recipe.
   const data = JSON.parse(
     content(html, /<script type="application\/ld\+json">(.*?)<\/script>/s)!,
   )
   expect(data['@type']).toBe('Recipe')
-  expect(data.name).toBe(`Crawl <me> & "quote" ${number}`)
+  expect(data.name).toBe(`Crawl <me> & "quote" ${number} for ${coffeeName}`)
   expect(data.recipeInstructions).toHaveLength(1)
-  // A particular iteration is the same page as far as search goes.
-  const withQuery = await request.get(`/branches/${branchId}?iteration=x`)
+  // A query string does not make it another page as far as search goes.
+  const withQuery = await request.get(`/recipes/${iterationId}?x=1`)
   expect(await withQuery.text()).toContain(
-    `<link rel="canonical" href="https://rebloomify.com/branches/${branchId}" />`,
+    `<link rel="canonical" href="https://rebloomify.com/recipes/${iterationId}" />`,
   )
 
-  // The coffee's page lists the recipe; the author's page does too.
-  const coffee = await (
-    await request.get(`/reblooms/${branch.brewableId}`)
-  ).text()
-  expect(content(coffee, /<title>([^<]*)<\/title>/)).toBe(
-    `Crawl Roasters · Seo Estate ${number} — xBloom recipes | ReBloomify`,
+  // A recipe based on it is listed on its page, and says what it is
+  // based on.
+  const based = await (
+    await request.post('/api/iterations', {
+      data: { baseId: iterationId, name: `Based ${number}`, recipe: RECIPE },
+    })
+  ).json()
+  expect(await (await request.get(`/recipes/${iterationId}`)).text()).toContain(
+    `<h2>Recipes based on this one</h2><ul><li><a href="/recipes/${based.iterationId}">`,
   )
-  expect(coffee).toContain(`href="/branches/${branchId}"`)
+  expect(
+    await (await request.get(`/recipes/${based.iterationId}`)).text(),
+  ).toContain(`Based on <a href="/recipes/${iterationId}">`)
+
+  // The coffee's page lists the recipe; the author's page does too.
+  const coffee = await (await request.get(`/reblooms/${brewableId}`)).text()
+  expect(content(coffee, /<title>([^<]*)<\/title>/)).toBe(
+    `${coffeeName} — xBloom recipes | ReBloomify`,
+  )
+  expect(coffee).toContain(`href="/recipes/${iterationId}"`)
   expect(coffee).toContain('Kenya')
-  const profile = await (await request.get(`/users/${branch.ownerId}`)).text()
+  const profile = await (await request.get(`/users/${ownerId}`)).text()
   expect(content(profile, /<title>([^<]*)<\/title>/)).toBe(
     `Test seo${number} — xBloom recipes and brews | ReBloomify`,
   )
-  expect(profile).toContain(`href="/branches/${branchId}"`)
+  expect(profile).toContain(`href="/recipes/${iterationId}"`)
   expect(await (await request.get('/reblooms')).text()).toContain(
     '<h1>ReBlooms</h1>',
   )
@@ -113,9 +129,9 @@ test('a recipe, its coffee and its author are sent as readable pages', async ({
   expect(map.headers()['content-type']).toContain('application/xml')
   const xml = await map.text()
   for (const path of [
-    `/branches/${branchId}`,
-    `/reblooms/${branch.brewableId}`,
-    `/users/${branch.ownerId}`,
+    `/recipes/${iterationId}`,
+    `/reblooms/${brewableId}`,
+    `/users/${ownerId}`,
   ]) {
     expect(xml).toContain(`<loc>https://rebloomify.com${path}</loc>`)
   }
@@ -124,20 +140,27 @@ test('a recipe, its coffee and its author are sent as readable pages', async ({
   expect(robots).toContain('Disallow: /api/')
 
   // In a browser the app takes over, and shows the same recipe.
-  await page.goto(`/branches/${branchId}`)
+  await page.goto(`/recipes/${iterationId}`)
   await expect(
     page.getByRole('heading', { name: `Crawl <me> & "quote" ${number}` }),
   ).toBeVisible()
-  await expect(
-    page.getByRole('region', { name: 'Recipe branch' }),
-  ).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Recipe' })).toBeVisible()
   await expect(page.locator('#root > main')).toHaveCount(0)
+
+  // A recipe page from before each recipe had its own answers "not found"
+  // unless it was one, in which case it leads on.
+  expect((await request.get('/branches/nothing-here')).status()).toBe(404)
 })
 
 test('missing pages answer "not found"; personal pages are kept out of search', async ({
   request,
 }) => {
-  for (const path of ['/branches/nope', '/reblooms/nope', '/users/nope']) {
+  for (const path of [
+    '/recipes/nope',
+    '/branches/nope',
+    '/reblooms/nope',
+    '/users/nope',
+  ]) {
     const response = await request.get(path)
     expect(response.status(), path).toBe(404)
     const html = await response.text()

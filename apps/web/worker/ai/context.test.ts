@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { STARTER_RECIPE, type DraftRecipeRequest } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
-import { createBranch } from '../branches/store'
+import { createIteration } from '../recipes/store'
 import { logBrew } from '../brews/store'
 import { testDatabase, testUser } from '../testing/d1'
 import { devAiFetcher } from './devAiFetcher'
@@ -109,11 +109,10 @@ describe('similarRecipes', () => {
     details: { process?: string; origin?: string; roast?: number },
     doseG = 15,
   ) => {
-    const made = await createBranch(db, user, {
-      title: `Recipe for ${name}`,
+    const made = await createIteration(db, user, {
+      name: `Recipe for ${name}`,
       recipe: { ...STARTER_RECIPE, doseG },
       message: '',
-      description: '',
       coffee: {
         name,
         roaster: 'Some Roaster',
@@ -124,11 +123,8 @@ describe('similarRecipes', () => {
         roast: details.roast ?? null,
       },
     })
-    const row = await db
-      .prepare('SELECT brewable_id FROM branches WHERE id = ?1')
-      .bind(made!.branchId)
-      .first<{ brewable_id: string }>()
-    return { ...made!, brewableId: row!.brewable_id }
+    if (!made.ok) throw new Error(made.reason)
+    return made
   }
 
   const wanted: DraftRecipeRequest = {
@@ -184,11 +180,10 @@ describe('similarRecipes', () => {
   })
 
   it('leaves out the coffee itself and gives one recipe per coffee: the most brewed', async () => {
-    await createBranch(db, user, {
-      title: 'Mine',
+    await createIteration(db, user, {
+      name: 'Mine',
       recipe: STARTER_RECIPE,
       message: '',
-      description: '',
       coffee: {
         name: 'Harvest Moon',
         roaster: 'Agro Coffee',

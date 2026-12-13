@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { branchSummarySchema } from './branches'
+import { iterationSchema, mutationBlockSchema } from './iterations'
 import { brewableChangeSchema, brewableSchema } from './brewables'
 
 /** Body of the "log a brew" requests: how it went. Both parts optional. */
@@ -14,10 +14,8 @@ export type LogBrew = z.infer<typeof logBrewSchema>
 export const brewSchema = z.object({
   id: z.string(),
   iterationId: z.string(),
-  branchId: z.string(),
-  branchTitle: z.string(),
-  /** 1-based position of the iteration on its branch. */
-  number: z.number().int(),
+  /** What the recipe is called: its own name, or its place in the brewable. */
+  recipeLabel: z.string(),
   userId: z.string(),
   userName: z.string(),
   userPicture: z.string().nullable(),
@@ -28,9 +26,9 @@ export const brewSchema = z.object({
   photoUrl: z.string().nullable().default(null),
   /** The recipe's numbers in one line: "15 g, 1:16, grind 55, …". */
   headline: z.string().default(''),
-  /** The shared coffee or tea the recipe is for, if it has one. */
-  brewableId: z.string().nullable().default(null),
-  brewableLabel: z.string().nullable().default(null),
+  /** The coffee or tea the recipe is for. */
+  brewableId: z.string(),
+  brewableLabel: z.string(),
   likes: z.number().int().default(0),
   comments: z.number().int().default(0),
   /** Whether the person looking has liked it (false when signed out). */
@@ -122,7 +120,8 @@ export const profileSchema = z.object({
     picture: z.string().nullable(),
     joinedAt: z.number(),
   }),
-  branches: z.array(branchSummarySchema),
+  /** The person's own recipes, most recently changed first. */
+  iterations: z.array(iterationSchema),
   brews: z.array(brewSchema),
   stats: userStatsSchema.default({
     brews: 0,
@@ -144,7 +143,11 @@ export type Profile = z.infer<typeof profileSchema>
 /** A coffee or tea with every recipe made for it and the latest brews of them. */
 export const brewableDetailSchema = z.object({
   brewable: brewableSchema,
-  branches: z.array(branchSummarySchema),
+  /** Every recipe for it, oldest first: the root, then what was based on it. */
+  iterations: z.array(iterationSchema),
+  /** Why the person looking cannot change its details, or delete it. */
+  editBlock: mutationBlockSchema.default('forbidden'),
+  deleteBlock: mutationBlockSchema.default('forbidden'),
   brews: z.array(brewSchema),
   /** The latest corrections made to it, newest first. */
   changes: z.array(brewableChangeSchema).default([]),
@@ -156,3 +159,20 @@ export type BrewableDetail = z.infer<typeof brewableDetailSchema>
 export function formatRating(rating: number | null): string | null {
   return rating === null ? null : (Math.round(rating * 10) / 10).toFixed(1)
 }
+
+/**
+ * A recipe's own page: the iteration, its brewable, how it came to be and
+ * what was based on it.
+ */
+export const recipeDetailSchema = z.object({
+  iteration: iterationSchema,
+  brewable: brewableSchema,
+  /** From the brewable's root down to this iteration, inclusive. */
+  lineage: z.array(iterationSchema),
+  /** Iterations based directly on this one, newest first. */
+  children: z.array(iterationSchema),
+  /** Why the person looking cannot change it, or delete it. */
+  editBlock: mutationBlockSchema.default('forbidden'),
+  deleteBlock: mutationBlockSchema.default('forbidden'),
+})
+export type RecipeDetail = z.infer<typeof recipeDetailSchema>

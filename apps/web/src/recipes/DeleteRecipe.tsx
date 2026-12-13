@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router'
+import {
+  brewableLabel,
+  iterationLabel,
+  MUTATION_BLOCK_MESSAGES,
+  type RecipeDetail,
+} from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,35 +16,28 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { deleteBranch, type DeleteBranchOutcome } from '@/lib/api'
+import { deleteIteration, type MutationRefusal } from '@/lib/api'
 
-type Refusal = Exclude<DeleteBranchOutcome, { ok: true }>['reason']
-
-const REFUSALS: Record<Refusal, string> = {
-  'has-iterations':
-    'This recipe has been changed since it was made, so it has a history to keep.',
-  'has-brews': 'Brews have been logged of this recipe. Remove them first.',
-  'has-remixes': 'Someone has made a recipe from this one.',
-  'has-favourites': 'Someone else keeps this recipe as a favourite.',
-  failed: 'That did not work. Please try again.',
-}
+/** What a refused deletion says. */
+export const refusalMessage = (reason: MutationRefusal) =>
+  reason === 'failed'
+    ? 'That did not work. Please try again.'
+    : MUTATION_BLOCK_MESSAGES[reason]
 
 /**
- * Delete your own recipe, after confirming. Possible while nothing else
- * depends on it; otherwise the reason is given. A coffee whose only recipe
- * this was is removed with it.
+ * Delete your own recipe, after confirming. Possible while nobody else
+ * has brewed it or based a recipe on it. Recipes of your own that are
+ * based on it go too, and deleting a coffee's first recipe deletes the
+ * coffee.
  */
-export function DeleteRecipe({
-  branchId,
-  title,
-}: {
-  branchId: string
-  title: string
-}) {
+export function DeleteRecipe({ detail }: { detail: RecipeDetail }) {
+  const { iteration, brewable, children } = detail
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [refusal, setRefusal] = useState<Refusal | null>(null)
+  const [refusal, setRefusal] = useState<MutationRefusal | null>(null)
+  const root = iteration.baseId === null
+  const what = brewable.kind === 'tea' ? 'tea' : 'coffee'
 
   return (
     <Dialog
@@ -50,22 +49,24 @@ export function DeleteRecipe({
     >
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
-          <Trash2 aria-hidden="true" /> Delete recipe
+          <Trash2 aria-hidden="true" /> Delete
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Delete this recipe?</DialogTitle>
           <DialogDescription>
-            “{title}” and its photo will be removed for good. If it is the only
-            recipe for its coffee, the coffee’s page goes too. A recipe can be
-            deleted while it is as it was first saved, with no brews, remixes or
-            other people’s favourites.
+            “{iterationLabel(iteration)}” for {brewableLabel(brewable)} will be
+            removed for good, with your brews of it.
+            {children.length > 0 &&
+              ' Your recipes based on it, and their brews, go with it.'}
+            {root &&
+              ` It is the first recipe for this ${what}, so the ${what} itself, its photo and every recipe for it are deleted too.`}
           </DialogDescription>
         </DialogHeader>
         {refusal && (
           <p role="alert" className="text-destructive text-sm">
-            It cannot be deleted: {REFUSALS[refusal]}
+            It cannot be deleted. {refusalMessage(refusal)}
           </p>
         )}
         <div className="flex gap-2">
@@ -75,7 +76,7 @@ export function DeleteRecipe({
             onClick={async () => {
               setBusy(true)
               setRefusal(null)
-              const result = await deleteBranch(branchId)
+              const result = await deleteIteration(iteration.id)
               setBusy(false)
               if (!result.ok) {
                 setRefusal(result.reason)

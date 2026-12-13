@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import type { BranchDetail, Recipe } from '@rebloomify/core'
+import type {
+  Brewable,
+  Iteration,
+  Recipe,
+  RecipeDetail,
+} from '@rebloomify/core'
 import {
-  branchPage,
   brewPage,
   brewablePage,
   feedPage,
   escapeHtml,
   notFoundPage,
   profilePage,
+  recipePage,
   summarise,
 } from './pages'
 
@@ -41,49 +46,78 @@ const recipe: Recipe = {
   ],
 }
 
-const iteration = (id: string, message: string) => ({
+const brewable: Brewable = {
+  id: 'c1',
+  name: 'Yaye <b>',
+  roaster: 'Market Lane',
+  roasterRegion: null,
+  origin: 'Ethiopia',
+  process: null,
+  varietal: null,
+  roast: null,
+  kind: 'coffee',
+  recipes: 2,
+  brews: 1,
+  rating: 4.25,
+  pageUrl: null,
+  flavor: null,
+  photoUrl: '/api/media/reblooms/c1/bag.jpg',
+  imported: false,
+  rootIterationId: 'i1',
+  createdBy: 'u1',
+  createdByName: 'Ada <script>',
+}
+
+const iteration = (id: string, more: Partial<Iteration> = {}): Iteration => ({
   id,
-  branchId: 'b1',
-  parentId: null,
-  authorId: 'u1',
+  brewableId: 'c1',
+  baseId: null,
+  ownerId: 'u1',
   authorName: 'Ada <script>',
-  message,
+  name: '',
+  message: '',
   recipe,
   createdAt: Date.UTC(2026, 10, 2),
+  updatedAt: Date.UTC(2026, 10, 2),
+  imported: false,
+  sourceUrl: null,
+  catalogEntryId: null,
   favourites: 0,
   brews: 0,
   rating: null,
   published: null,
+  coffee: {
+    id: 'c1',
+    name: 'Yaye <b>',
+    roaster: 'Market Lane',
+    kind: 'coffee',
+    photoUrl: null,
+  },
+  ...more,
 })
 
-const branch: BranchDetail = {
-  id: 'b1',
-  title: 'Juicy & <bright>',
-  description: '',
-  photoUrl: null,
-  ownerId: 'u1',
-  ownerName: 'Ada <script>',
-  catalogEntryId: null,
-  sourceUrl: null,
-  coffee: {
-    name: 'Yaye',
-    roaster: 'Market Lane',
-    roasterRegion: null,
-    origin: 'Ethiopia',
-    process: 'Washed',
-    varietal: null,
-    roast: null,
-    flavor: null,
-    pageUrl: null,
-  },
-  brewableId: 'c1',
-  brews: 0,
-  rating: null,
-  iterationCount: 2,
-  updatedAt: 0,
-  iterations: [iteration('i1', ''), iteration('i2', 'Finer </li> grind')],
-  forkedFrom: null,
-  forks: [],
+const root = iteration('i1')
+const second = iteration('i2', {
+  baseId: 'i1',
+  name: 'Juicy & <bright>',
+  message: '',
+})
+const detail: RecipeDetail = {
+  iteration: second,
+  brewable,
+  lineage: [root, second],
+  children: [
+    iteration('i3', {
+      baseId: 'i2',
+      name: 'Finer </li> grind',
+      ownerId: 'u2',
+      authorName: 'Bo',
+      brews: 2,
+      rating: 4,
+    }),
+  ],
+  editBlock: 'forbidden',
+  deleteBlock: 'forbidden',
 }
 
 describe('escapeHtml and summarise', () => {
@@ -101,88 +135,90 @@ describe('escapeHtml and summarise', () => {
   })
 })
 
-describe('branchPage', () => {
-  const page = branchPage(branch)
+describe('recipePage', () => {
+  const page = recipePage(detail)
 
-  it('writes a summary from the recipe when the owner gave none', () => {
-    expect(page.title).toBe('Juicy & <bright> — xBloom recipe | ReBloomify')
-    expect(page.description).toBe(
-      'Coffee recipe for the xBloom Studio, for Market Lane · Yaye. 15 g, 1:16, grind 55, 240 ml of water, 2 pours. By Ada <script>.',
+  it('writes a summary from the recipe when its author gave no notes', () => {
+    expect(page.title).toBe(
+      'Juicy & <bright> for Market Lane · Yaye <b> — xBloom recipe | ReBloomify',
     )
-    expect(page.path).toBe('/branches/b1')
+    expect(page.description).toBe(
+      'Coffee recipe for the xBloom Studio, for Market Lane · Yaye <b>. 15 g, 1:16, grind 55, 240 ml of water, 2 pours. By Ada <script>.',
+    )
+    expect(page.path).toBe('/recipes/i2')
     expect(page.type).toBe('article')
+    expect(page.image).toBe('/api/media/reblooms/c1/bag.jpg')
   })
 
   it('escapes every piece of text it puts in the content', () => {
-    expect(page.body).toContain('<h1>Juicy &amp; &lt;bright&gt;</h1>')
+    expect(page.body).toContain(
+      '<h1>Juicy &amp; &lt;bright&gt; for Market Lane · Yaye &lt;b&gt;</h1>',
+    )
     expect(page.body).toContain('<a href="/users/u1">Ada &lt;script&gt;</a>')
     expect(page.body).toContain('Finer &lt;/li&gt; grind')
     expect(page.body).not.toContain('<script>')
     expect(page.body).not.toContain('<bright>')
+    expect(page.body).not.toContain('<b>')
   })
 
-  it('shows the latest iteration, the history and the coffee', () => {
-    expect(page.body).toContain('<h2>Recipe (iteration 2)</h2>')
+  it('shows the recipe, what it is based on, what follows and the coffee', () => {
+    expect(page.body).toContain('<h2>Recipe</h2>')
     expect(page.body).toContain('<dt>Ratio</dt><dd>1:16</dd>')
     expect(page.body).toContain(
       '<li>Bloom: 45 ml at 92 °C, circular, 3 ml/s, pause 30 s, agitate after</li>',
     )
-    expect(page.body).toContain('<h2>Iterations</h2>')
-    expect(page.body).toContain('<a href="/reblooms/c1">Market Lane · Yaye</a>')
+    expect(page.body).toContain(
+      'Based on <a href="/recipes/i1">Original recipe by Ada &lt;script&gt;</a>',
+    )
+    expect(page.body).toContain('<h2>Recipes based on this one</h2>')
+    expect(page.body).toContain('<a href="/recipes/i3">')
+    expect(page.body).toContain(
+      '<a href="/reblooms/c1">Market Lane · Yaye &lt;b&gt;</a>',
+    )
   })
 
   it('describes the recipe for search engines', () => {
     expect(page.jsonLd).toMatchObject({
       '@type': 'Recipe',
-      name: 'Juicy & <bright>',
+      name: 'Juicy & <bright> for Market Lane · Yaye <b>',
       author: { '@type': 'Person', name: 'Ada <script>' },
-      recipeIngredient: ['15 g Market Lane · Yaye', '240 ml water'],
+      recipeIngredient: ['15 g Market Lane · Yaye <b>', '240 ml water'],
     })
   })
 
-  it('words a tea recipe as tea, and uses the owner’s own description', () => {
-    const tea = branchPage({
-      ...branch,
-      description: 'A gentle oolong.',
-      iterations: [
-        { ...iteration('i1', ''), recipe: { ...recipe, cupType: 'tea' } },
-      ],
+  it('words a tea recipe as tea, uses the author’s notes, and credits xBloom’s own', () => {
+    const tea = recipePage({
+      ...detail,
+      lineage: [root],
+      children: [],
+      iteration: iteration('i1', {
+        message: 'A gentle oolong.',
+        recipe: { ...recipe, cupType: 'tea' },
+        imported: true,
+        sourceUrl: 'https://collective.xbloom.com/recipe/1',
+      }),
     })
-    expect(tea.title).toBe('Juicy & <bright> — xBloom tea recipe | ReBloomify')
+    expect(tea.title).toBe(
+      'Original recipe for Market Lane · Yaye <b> — xBloom tea recipe | ReBloomify',
+    )
     expect(tea.description).toBe('A gentle oolong.')
     expect(tea.body).toContain('<li>Steep 1: ')
+    expect(tea.body).toContain('As published on xBloom by Ada &lt;script&gt;')
+    expect(tea.body).toContain('View the original on xBloom')
+    expect(tea.body).not.toContain('Based on')
   })
 })
 
 describe('brewablePage and notFoundPage', () => {
   it('summarises a coffee with its counts', () => {
-    const page = brewablePage(
-      {
-        id: 'c1',
-        name: 'Yaye',
-        roaster: 'Market Lane',
-        roasterRegion: null,
-        origin: 'Ethiopia',
-        process: null,
-        varietal: null,
-        roast: null,
-        kind: 'coffee',
-        recipes: 2,
-        brews: 1,
-        rating: 4.25,
-        pageUrl: null,
-        createdBy: null,
-        createdByName: null,
-      },
-      [],
-    )
+    const page = brewablePage({ ...brewable, name: 'Yaye' }, [])
     expect(page.title).toBe('Market Lane · Yaye — xBloom recipes | ReBloomify')
     expect(page.description).toContain('2 recipes and 1 brew, rated 4.3 of 5')
     expect(page.body).toContain('<p>No recipes yet.</p>')
   })
 
   it('keeps a missing page out of search', () => {
-    expect(notFoundPage('/branches/x', 'recipe')).toMatchObject({
+    expect(notFoundPage('/recipes/x', 'recipe')).toMatchObject({
       status: 404,
       noindex: true,
     })
@@ -193,9 +229,7 @@ describe('brewPage and feedPage', () => {
   const brew = {
     id: 'w1',
     iterationId: 'i1',
-    branchId: 'b1',
-    branchTitle: 'Juicy & <bright>',
-    number: 2,
+    recipeLabel: 'Juicy & <bright>',
     userId: 'u1',
     userName: 'Ada <script>',
     userPicture: null,
@@ -222,7 +256,9 @@ describe('brewPage and feedPage', () => {
 
   it('describes a brew with every piece of text escaped', () => {
     const page = brewPage(brew, [comment])
-    expect(page.title).toBe('Ada <script> brewed Juicy & <bright> | ReBloomify')
+    expect(page.title).toBe(
+      'Ada <script> brewed Roaster · Guji <b> | ReBloomify',
+    )
     expect(page.path).toBe('/brews/w1')
     expect(page.image).toBe('/api/media/brews/w1/p.jpg')
     expect(page.description).toContain('rated 4 of 5')
@@ -236,7 +272,7 @@ describe('brewPage and feedPage', () => {
 
   it('lists the latest brews on the feed, or says there are none', () => {
     expect(feedPage([brew]).body).toContain(
-      '<a href="/branches/b1">Juicy &amp; &lt;bright&gt; (iteration 2)</a>',
+      '<a href="/recipes/i1">Juicy &amp; &lt;bright&gt; for Roaster · Guji &lt;b&gt;</a>',
     )
     expect(feedPage([]).body).toContain('Nobody has logged a brew yet.')
   })

@@ -1,11 +1,10 @@
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
 import {
-  createBranchSchema,
   createIterationSchema,
   publishIterationSchema,
   shareLinkSchema,
-  updateBranchSchema,
+  updateIterationSchema,
 } from '@rebloomify/core'
 import {
   getSessionUser,
@@ -14,27 +13,34 @@ import {
 } from '../auth/sessions'
 import { listFavouriteEntries } from '../catalog/search'
 import {
-  addIteration,
-  createBranch,
-  ensureUpstreamForEntry,
-  ensureUpstreamForShareLink,
-  previewShareLink,
-  getBranchDetail,
-  getBranchSummary,
-  getIteration,
-  listBranchesForUser,
-  searchBranches,
+  createIteration,
+  deleteIteration,
+  ensureStoredEntry,
+  ensureStoredShareLink,
+  getRecipeDetail,
   listFavouriteIds,
   listFavouriteIterations,
+  listIterationsForUser,
   previewEntryRecipe,
+  previewShareLink,
   publishIteration,
+  redirectedBranch,
+  searchIterations,
   setFavourite,
   setIterationFavourite,
   unpublishIteration,
-  updateBranch,
+  updateIteration,
 } from './store'
 
 type Bindings = { Bindings: Env }
+
+/** HTTP status for each reason a change or deletion is refused. */
+export const MUTATION_STATUS = {
+  'not-found': 404,
+  forbidden: 403,
+  imported: 409,
+  'others-depend': 409,
+} as const
 
 export const INGEST_STATUS = {
   'not-found': 404,
@@ -46,10 +52,10 @@ export const INGEST_STATUS = {
 } as const
 
 /**
- * Build the branch routes. `shareFetcher` is how recipe records are fetched
+ * Build the recipe routes. `shareFetcher` is how recipe records are fetched
  * from xBloom; development and tests substitute fixtures.
  */
-export function branchRoutes(shareFetcher: typeof fetch = fetch) {
+export function recipeRoutes(shareFetcher: typeof fetch = fetch) {
   const routes = new Hono<Bindings>()
 
   const currentUser = (c: Context<Bindings>): Promise<SessionUser | null> =>
@@ -89,14 +95,14 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
     if (!id) return c.json({ error: 'not-found' }, 404)
     // Favouriting also stores the recipe, so it can be brewed or remixed
     // later. A recipe that cannot be loaded can still be a favourite.
-    const result = await ensureUpstreamForEntry(c.env.DB, id, shareFetcher)
+    const result = await ensureStoredEntry(c.env.DB, user, id, shareFetcher)
     if (!result.ok && result.reason === 'not-found') {
       return c.json({ error: 'not-found' }, 404)
     }
     await setFavourite(c.env.DB, user.id, id, true)
     return c.json({
       favourite: true,
-      branchId: result.ok ? result.branchId : null,
+      iterationId: result.ok ? result.iterationId : null,
     })
   })
 
@@ -134,74 +140,128 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
     return found ? c.json({ favourite }) : c.json({ error: 'not-found' }, 404)
   })
 
-  routes.get('/me/branches', async (c) => {
+  /** The signed-in person's own recipes. */
+  routes.get('/me/iterations', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
-    return c.json({ branches: await listBranchesForUser(c.env.DB, user.id) })
+    return c.json({
+      iterations: await listIterationsForUser(c.env.DB, user.id),
+    })
   })
 
-  /** Search every stored recipe by title, author, coffee or roaster. */
+  /** Search every stored recipe by name, author, coffee or roaster. */
   routes.get('/recipes', async (c) =>
     c.json({
-      recipes: await searchBranches(
+      recipes: await searchIterations(
         c.env.DB,
         (c.req.query('q') ?? '').slice(0, 80),
       ),
     }),
   )
 
-  routes.get('/branches/:id', async (c) => {
-    const branch = await getBranchDetail(c.env.DB, c.req.param('id'))
-    return branch ? c.json(branch) : c.json({ error: 'not-found' }, 404)
-  })
-
+  /** A recipe's page: it, its brewable, its lineage and what followed. */
   routes.get('/iterations/:id', async (c) => {
-    const iteration = await getIteration(c.env.DB, c.req.param('id'))
-    if (!iteration) return c.json({ error: 'not-found' }, 404)
-    const branch = await getBranchSummary(c.env.DB, iteration.branchId)
-    return c.json({ iteration, branch })
+    const viewer = await currentUser(c)
+    const detail = await getRecipeDetail(
+      c.env.DB,
+      c.req.param('id'),
+      viewer?.id ?? null,
+    )
+    return detail ? c.json(detail) : c.json({ error: 'not-found' }, 404)
   })
 
-  routes.post('/branches', async (c) => {
+  /** Where a recipe page from before iterations stood alone now leads. */
+  routes.get('/branches/:id', async (c) => {
+    const iterationId = await redirectedBranch(c.env.DB, c.req.param('id'))
+    return iterationId
+      ? c.json({ iterationId })
+      : c.json({ error: 'not-found' }, 404)
+  })
+
+  /** Save a recipe: see `createIterationSchema` for the forms it takes. */
+  routes.post('/iterations', async (c) => {
     const user = await currentUser(c)
     if (!user) return signInRequired(c)
-    const body = createBranchSchema.safeParse(
+    const body = createIterationSchema.safeParse(
       await c.req.json().catch(() => null),
     )
     if (!body.success) return c.json({ error: 'Invalid recipe' }, 400)
-    const { fromEntryId, fromIterationId, fromShareUrl, ...rest } = body.data
+    const { fromEntryId, fromShareUrl, ...rest } = body.data
 
-    // Saving a remix of a catalogue recipe or a share link is the moment
-    // that recipe is stored, as the origin the new branch is forked from.
-    let origin = fromIterationId
+    // Basing a recipe on a catalogue recipe or a share link is the moment
+    // that recipe is stored, as the iteration the new one is based on.
+    let baseId = rest.baseId
     if (fromEntryId !== undefined || fromShareUrl !== undefined) {
-      const upstream =
+      const stored =
         fromEntryId !== undefined
-          ? await ensureUpstreamForEntry(c.env.DB, fromEntryId, shareFetcher)
-          : await ensureUpstreamForShareLink(
+          ? await ensureStoredEntry(c.env.DB, user, fromEntryId, shareFetcher)
+          : await ensureStoredShareLink(
               c.env.DB,
+              user,
               fromShareUrl!,
               shareFetcher,
             )
-      if (!upstream.ok) {
-        return c.json(
-          { error: upstream.reason },
-          INGEST_STATUS[upstream.reason],
-        )
+      if (!stored.ok) {
+        return c.json({ error: stored.reason }, INGEST_STATUS[stored.reason])
       }
-      origin = upstream.iterationId
+      baseId = stored.iterationId
     }
-    const created = await createBranch(c.env.DB, user, {
+    const created = await createIteration(c.env.DB, user, {
       ...rest,
-      // No origin at all means a recipe written from scratch.
-      ...(origin ? { fromIterationId: origin } : {}),
+      ...(baseId ? { baseId } : {}),
     })
-    return created ? c.json(created, 201) : c.json({ error: 'not-found' }, 404)
+    if (created.ok) {
+      return c.json(
+        { iterationId: created.iterationId, brewableId: created.brewableId },
+        201,
+      )
+    }
+    return c.json(
+      { error: created.reason },
+      created.reason === 'not-found' ? 404 : 400,
+    )
+  })
+
+  /** Change your own recipe in place, while nobody else depends on it. */
+  routes.patch('/iterations/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const body = updateIterationSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!body.success) return c.json({ error: 'Invalid recipe' }, 400)
+    const result = await updateIteration(
+      c.env.DB,
+      user,
+      c.req.param('id'),
+      body.data,
+    )
+    if (result.ok) return c.json({ ok: true })
+    return c.json({ error: result.reason }, MUTATION_STATUS[result.reason])
   })
 
   /**
-   * The recipe behind a pasted xBloom share link, to open in the remix
-   * editor. Stores nothing.
+   * Delete your own recipe and everything based on it, while nobody else
+   * depends on it. Deleting a brewable's root deletes the brewable.
+   */
+  routes.delete('/iterations/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
+    const result = await deleteIteration(c.env.DB, user.id, c.req.param('id'))
+    if (!result.ok) {
+      return c.json({ error: result.reason }, MUTATION_STATUS[result.reason])
+    }
+    const media = (c.env as Partial<Env>).MEDIA
+    await Promise.all(result.photoKeys.map((key) => media?.delete(key)))
+    return c.json({
+      brewableId: result.brewableDeleted ? null : result.brewableId,
+      deleted: result.deleted,
+    })
+  })
+
+  /**
+   * The recipe behind a pasted xBloom share link, to open in the editor.
+   * Stores nothing.
    */
   routes.post('/share-link/preview', async (c) => {
     if (!(await currentUser(c))) return signInRequired(c)
@@ -218,58 +278,20 @@ export function branchRoutes(shareFetcher: typeof fetch = fetch) {
     return c.json(result.preview)
   })
 
-  /** Keep the recipe behind a share link as it is, without remixing it. */
+  /** Keep the recipe behind a share link as it is, without changing it. */
   routes.post('/share-link/import', async (c) => {
-    if (!(await currentUser(c))) return signInRequired(c)
+    const user = await currentUser(c)
+    if (!user) return signInRequired(c)
     const body = shareLinkSchema.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'not-a-share-link' }, 400)
-    const result = await ensureUpstreamForShareLink(
+    const result = await ensureStoredShareLink(
       c.env.DB,
+      user,
       body.data.shareUrl,
       shareFetcher,
     )
     if (!result.ok) {
       return c.json({ error: result.reason }, INGEST_STATUS[result.reason])
-    }
-    return c.json({ branchId: result.branchId }, 201)
-  })
-
-  /** Change a branch's title or coffee details (roaster, regions). */
-  routes.patch('/branches/:id', async (c) => {
-    const user = await currentUser(c)
-    if (!user) return signInRequired(c)
-    const body = updateBranchSchema.safeParse(
-      await c.req.json().catch(() => null),
-    )
-    if (!body.success) return c.json({ error: 'Invalid details' }, 400)
-    const result = await updateBranch(
-      c.env.DB,
-      user,
-      c.req.param('id'),
-      body.data,
-    )
-    if (result === 'ok') return c.json({ ok: true })
-    return c.json({ error: result }, result === 'forbidden' ? 403 : 404)
-  })
-
-  routes.post('/branches/:id/iterations', async (c) => {
-    const user = await currentUser(c)
-    if (!user) return signInRequired(c)
-    const body = createIterationSchema.safeParse(
-      await c.req.json().catch(() => null),
-    )
-    if (!body.success) return c.json({ error: 'Invalid recipe' }, 400)
-    const result = await addIteration(
-      c.env.DB,
-      user,
-      c.req.param('id'),
-      body.data,
-    )
-    if (!result.ok) {
-      return c.json(
-        { error: result.reason },
-        result.reason === 'forbidden' ? 403 : 404,
-      )
     }
     return c.json({ iterationId: result.iterationId }, 201)
   })

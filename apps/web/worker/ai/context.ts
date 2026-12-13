@@ -174,13 +174,12 @@ export async function similarRecipes(
     .prepare(
       `SELECT c.id, c.name, c.roaster, c.origin, c.process, c.varietal,
          c.roast,
-         (SELECT count(*) FROM brews w WHERE w.branch_id = b.id) AS brews,
-         (SELECT i.recipe FROM iterations i WHERE i.branch_id = b.id
-          ORDER BY i.id DESC LIMIT 1) AS recipe
-       FROM brewables c JOIN branches b ON b.brewable_id = c.id
+         (SELECT count(*) FROM brews w WHERE w.iteration_id = i.id) AS brews,
+         i.recipe
+       FROM brewables c JOIN iterations i ON i.brewable_id = c.id
        WHERE c.kind = ?1 AND (c.process IS NOT NULL OR c.origin IS NOT NULL
          OR c.varietal IS NOT NULL OR c.roast IS NOT NULL)
-       ORDER BY b.updated_at DESC LIMIT 400`,
+       ORDER BY i.updated_at DESC LIMIT 400`,
     )
     .bind(input.kind)
     .all<Candidate>()

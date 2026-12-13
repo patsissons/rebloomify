@@ -1,6 +1,6 @@
 # rebloomify
 
-A web app (and later Android/iOS apps) for [xBloom](https://xbloom.com/) coffee machine owners: a searchable recipe catalogue, git-like recipe branches rooted on a coffee with diffs between iterations, brewing from the browser over Bluetooth, and a social brew feed.
+A web app (and later Android/iOS apps) for [xBloom](https://xbloom.com/) coffee machine owners: a searchable recipe catalogue, recipes that iterate on one another, rooted on a coffee, with diffs between iterations, brewing from the browser over Bluetooth, and a social brew feed.
 
 Domains: rebloomify.com and rebloomify.app. rebloomify is not affiliated with xBloom.
 
@@ -27,64 +27,78 @@ Sources describe origin as free text in many spellings and languages. `growingRe
 
 ## Looking at a catalogue recipe
 
-**View** on a catalogue card shows a recipe's settings and pours without changing or keeping it (`/recipes/entry/:id`, `EntryViewPage.tsx`). Like opening the remix editor, it fetches the recipe from xBloom for that one viewing and stores nothing, and it needs an account. A recipe that is already stored opens its own page (`/branches/:id`) instead.
+**View** on a catalogue card shows a recipe's settings and pours without changing or keeping it (`/recipes/entry/:id`, `EntryViewPage.tsx`). Like opening the editor, it fetches the recipe from xBloom for that one viewing and stores nothing, and it needs an account. A recipe that is already stored opens its own page (`/recipes/:iterationId`) instead.
 
-## Branches and iterations
+## The model: brewables, iterations, brews
 
-A branch is a line of recipe iterations for one coffee, and an iteration is an immutable saved recipe (like a commit).
+Three things, each hanging from the one before:
 
-- **Upstream branches** hold a recipe exactly as published at its source, as a single iteration with no owner. They are created on demand, when a signed-in user favourites a catalogue recipe, logs a brew of it, or saves a remix of it: the Worker fetches that one recipe from xBloom (`apps/web/worker/branches`) and stores it. Opening a recipe in the remix editor only fetches it for viewing (`GET /api/catalog/:id/recipe`); nothing is stored unless the remix is saved.
-- **Share links.** A recipe that is not in the catalogue can be started from its xBloom share link: paste it on the **New recipe** page (`/remix/link?url=…`). It follows the same rule as a catalogue recipe. Opening it stores nothing (`POST /api/share-link/preview`); it is stored when the user keeps it as it is (`POST /api/share-link/import`) or saves a remix of it (`fromShareUrl` on `POST /api/branches`). A link to a recipe that is already stored finds that copy.
-- **User branches** are forked from an iteration on another branch, or written from scratch (**New recipe**, `/new`), in which case they are roots with no origin. Saving in the remix editor creates a branch (or, on your own branch, adds an iteration on top of the latest).
-- **Details** on a user branch are the owner's to fill in: a description, and the coffee's name, roaster, roaster location ("City, Country"), growing region, process and variety. They are set when saving a remix and can be changed later (`PATCH /api/branches/:id`). Roaster location exists only on user branches; the roaster's name also comes from xBloom's record for its own pods, when a recipe is stored.
-- **Favourites come in two kinds.** A catalogue favourite bookmarks a catalogue recipe and stores it. An iteration favourite marks one exact iteration of any branch (the heart on the branch page); it is counted per iteration and listed on the user's page with a link straight to that iteration (`/branches/:id?iteration=:iterationId`).
-- **Community recipes** that name the official xBloom recipe they relate to become a fork of that recipe's upstream branch. Ones that name nothing are roots of their own.
-- The remix editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's official Studio recipes (list data for all of them, full records for a 600-recipe sample). Temperatures below 40 °C and above 95 °C are xBloom's room-temperature and boiling settings, not errors. Undo (rapid edits count as one step) and Reset sit above Save. Values outside them, or pours that do not add up to dose × ratio exactly, are listed in an "xBloom compatibility" note but can still be saved; what the machine does with them is untested.
-- The branch page shows the history and a diff between any two iterations, including the one the branch was forked from. The comparison has two views (`apps/web/src/recipes/Comparison.tsx`): **Changes only**, a short list of what changed, and **Side by side**, every setting of both in two columns with the differing rows highlighted (`compareRecipes` in `apps/web/src/recipes/describe.ts`).
-- **Compare recipes** (`/compare?a=…&b=…`) compares any two recipes. A side is a saved recipe at any of its iterations, or a recipe straight from the xBloom catalogue that nobody has saved; in the address a side is an iteration id, `recipe:<branch id>` (the latest iteration) or `entry:<catalogue id>`. A missing side is chosen by searching both the saved recipes and the catalogue. Comparing a catalogue recipe reads it from xBloom for that request, which needs a signed-in user and stores nothing. The choice lives in the address, so a comparison can be shared as a link.
-- Comparing starts from a recipe's page (**Compare with another recipe**), from a card on the home page, or from any list of recipes such as a coffee's page: each has a **Compare** button, and picking two offers **Compare these two** (`apps/web/src/branches/CompareBar.tsx`). On the home page the picks are kept while searching, so the two recipes can come from different searches.
+```
+brewable  ──<  iteration  ──<  brew
+(a coffee or tea)   (a recipe)      (one person's cup)
+```
 
-API: `POST /api/share-link/preview`, `POST /api/share-link/import`, `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `GET /api/me/branches`, `GET /api/branches/:id`, `GET /api/iterations/:id`, `POST /api/branches`, `POST /api/branches/:id/iterations`, `POST`/`DELETE /api/iterations/:id/publish`, `PUT`/`DELETE /api/iterations/:id/favourite`, `POST /api/iterations/:id/hub-share`, and `/api/hub/*` (connection, connect, criteria). Writes need a session; only a branch's owner can add iterations.
+- A **brewable** is one coffee or tea (`brewables` table; on screen it is a coffee or a tea, and the page that lists them is **ReBlooms**). It is owned by whoever created it.
+- An **iteration** is a recipe (`iterations` table). Every recipe is an iteration. A brewable's first recipe is its **root**; every other one is based on exactly one other iteration of the same brewable (`parent_id`, `baseId` in the API). There is no separate "branch": a branch is just where two iterations share a base, so a brewable's recipes form a tree. A unique index allows one root per brewable.
+- A **brew** is one person's report of brewing one exact iteration (`brews` table).
 
-### Deleting a recipe
+`apps/web/worker/recipes/store.ts` holds the rules; `apps/web/worker/brewables/store.ts` the brewables.
 
-A recipe's owner can delete it (**Delete recipe** on its page, `DELETE /api/branches/:id`) while deleting it touches nothing else: it still has only the iteration it was saved with, nobody has logged a brew of it, nobody has remixed it, and nobody else keeps it as a favourite. Otherwise the request is refused with the reason (409 `has-iterations`, `has-brews`, `has-remixes` or `has-favourites`). Its photo is removed from storage, and a shared coffee whose only recipe it was is removed with it. This is what makes it safe to generate a recipe, look at it and throw it away. An operator can delete any recipe (`DELETE /api/admin/branches/:id`): its brews go with it, and remixes of it stay.
+### Saving a recipe
 
-## Coffees
+`POST /api/iterations` (`createIterationSchema`) takes one of:
 
-In the code and database the shared record is called a **brewable**, because it holds teas as well as coffees. On screen it is still a coffee or a tea, and the coffee details saved inside each recipe keep the name `coffee`.
+- `baseId`: a new iteration based on that one, in its brewable. This is what **Iterate on this recipe** does (`/remix/:iterationId`).
+- `fromEntryId` or `fromShareUrl`: the same, based on an xBloom recipe, which is stored first (see below).
+- `brewableId`: a new recipe for a coffee that is already here (**New recipe for this coffee**), saved as an iteration based on its root.
+- neither: a recipe for the coffee described in `coffee`, which needs a name (**New recipe**, `/new`). A coffee that is not here yet becomes a brewable owned by the person saving, with this as its root. One that is here already (same name and roaster, compared without case, accents, punctuation or spacing: `brewableKey`) gets this as an iteration based on its root, and its details are left alone.
 
-Every recipe belongs to a coffee, and a coffee is shared: one record (`brewables` table) that recipes from xBloom, the community and users all attach to (`branches.brewable_id`). A coffee's page (`/reblooms/:id`) lists every recipe made for it with brew counts and ratings, and **ReBlooms** (`/reblooms`) searches them by name, roaster or growing region. ReBlooms lists only coffees that someone has saved, brewed, remixed or written a recipe for, not every coffee in the catalogue.
+A recipe has an optional name and notes of its own. With no name it is called by its place: "Original recipe" for a root, "Iteration" otherwise (`iterationLabel`).
 
-Which coffee a recipe belongs to is decided by `resolveBrewableId` in `apps/web/worker/brewables/store.ts`:
+### Who can change what
 
-1. A coffee chosen by hand wins. The coffee fields offer matching coffees as the name is typed, and **New recipe for this coffee** on a coffee's page starts attached.
-2. A remix stays on the coffee of the recipe it came from, unless its coffee is given a different name. A community recipe that names an official xBloom recipe takes that recipe's coffee.
-3. Otherwise a named coffee is matched on its name and roaster, and created if it is new. Matching ignores case, accents, punctuation and spacing (`brewableKey` in `packages/core/src/brewables.ts`). The same name from a different roaster is a different coffee.
-4. A recipe with no coffee name is left unattached. If it has an owner, they attach it by editing its details. If it came from xBloom it has no owner, so any signed-in user can attach it (`PUT /api/branches/:id/brewable`), but only while it has no coffee.
+Data can be changed until someone else depends on it.
 
-A shared coffee learns from the recipes attached to it: blanks (roaster, location, origin, process, variety, roast) are filled in from them, and nothing already recorded is overwritten.
+- **A recipe** is owned by its author. They can change it in place (`PATCH /api/iterations/:id`, **Edit** on its page, `/edit/:iterationId`) or delete it (`DELETE /api/iterations/:id`) until another person has brewed it, or owns or has brewed a recipe that descends from it. After that it stays as it is (409 `others-depend`) and the way forward is a new iteration based on it. Their own later recipes and brews never lock it.
+- **Deleting a recipe** takes everything based on it along (all of it the owner's own, by the rule above), with the brews of those. Deleting a brewable's root deletes the brewable.
+- **A brewable's details** (name, roaster, location, growing region, process, variety, roast, the roaster's page, the photo) are only its owner's to change (`PATCH /api/reblooms/:id`, 403 for anyone else), and they can always correct them, whoever else has recipes for it. Changes are recorded (see below).
+- **Deleting a brewable** (`DELETE /api/reblooms/:id`) is its owner's to do while every recipe and every brew in it is theirs.
+- **Recipes from xBloom** are the exception: see the next section.
+- **Operators** can do all of this for anyone (`/api/admin/*`, see Deploying): `DELETE /api/admin/iterations/:id`, `DELETE /api/admin/reblooms/:id`, `PATCH /api/admin/reblooms/:id`, `POST /api/admin/reblooms/:id/merge`.
+
+A recipe's page and a brewable's page are sent `editBlock` and `deleteBlock` for the person looking (`null`, `forbidden`, `imported` or `others-depend`), which decide what the page offers and what it explains.
+
+### Recipes from xBloom
+
+The catalogue holds links, not recipes. A recipe's settings are fetched from xBloom and stored the first time a signed-in person favourites it, logs a brew of it, keeps it, or saves a recipe based on it (`ensureStoredEntry`, `ensureStoredShareLink`). Opening one in the editor, viewing it (`/recipes/entry/:id`) or comparing it only fetches it for that request.
+
+- What is stored is an iteration **owned by the person whose action stored it**, credited to its author on xBloom, and marked as imported (`source_recipe_id` is set). Its coffee becomes a brewable, also theirs and also marked as imported, with the recipe as its root. A recipe that names no coffee is filed under its own title.
+- **Nobody changes an imported recipe or an imported brewable's details** (409 `imported`): they are xBloom's. Their owner can delete them, under the same rule as anything else, and anyone can iterate on them.
+- If the coffee is here already, the xBloom recipe is an iteration based on its root. A community recipe that names the official xBloom recipe it relates to is based on that one, in its brewable.
+- **Share links.** A recipe that is not in the catalogue can be started from its xBloom share link: paste it on the **New recipe** page (`/remix/link?url=…`). Opening it stores nothing (`POST /api/share-link/preview`); it is stored when the person keeps it as it is (`POST /api/share-link/import`) or saves a recipe based on it. A link to a recipe that is already stored finds that copy.
+
+### Pages
+
+- **A recipe's page** (`/recipes/:iterationId`, `RecipePage.tsx`) shows the recipe, the coffee it is for, its lineage (from the root down to it, each linked), a comparison with any recipe it descends from, brews of it, and the recipes based on it.
+- **A coffee's page** (`/reblooms/:id`) shows its details and photo, who owns it, every recipe for it (each saying what it is based on) and recent brews. **ReBlooms** (`/reblooms`) searches coffees by name, roaster or growing region, or (with the **Recipes** switch, `/reblooms?show=recipes`) the recipes themselves by name, author, coffee or roaster (`searchIterations`).
+- **Favourites come in two kinds.** A catalogue favourite bookmarks a catalogue recipe and stores it. An iteration favourite marks one exact recipe (the heart on its page); both are listed on the person's own page.
+- The editor (`apps/web/src/recipes/RecipeEditor.tsx`) uses stepper-and-slider dials, a pour timeline (width = share of water, colour = temperature) with one pour selected for editing, and a water check that can scale the pours to the dose × ratio target or, when a half-step ratio fits exactly, set the ratio from the pours. Ranges come from `STUDIO_LIMITS` in `packages/core/src/recipe.ts`, derived from xBloom's own recipes. Coffee details are only on the form for a new coffee; otherwise the recipe is for the coffee it is based on.
+- The comparison has two views (`apps/web/src/recipes/Comparison.tsx`): **Changes only**, a short list of what changed, and **Side by side**, every setting of both in two columns with the differing rows highlighted (`compareRecipes` in `apps/web/src/recipes/describe.ts`).
+- **Compare recipes** (`/compare?a=…&b=…`) compares any two recipes. A side is a recipe saved here (its iteration id), which can be stepped back through its lineage, or a recipe straight from the xBloom catalogue that nobody has saved (`entry:<catalogue id>`). A missing side is chosen by searching both. Comparing a catalogue recipe reads it from xBloom for the comparison and stores nothing. Comparing starts from a recipe's page, from a card on the home page, or from any list of recipes: each has a **Compare** button, and picking two offers **Compare these two** (`CompareBar.tsx`).
+- **Old addresses.** Before every recipe had a page of its own, a recipe page was `/branches/:id`. Those addresses lead to the latest iteration that recipe had (`branch_redirects`, filled once by the migration).
+
+API: `POST /api/iterations`, `GET`/`PATCH`/`DELETE /api/iterations/:id`, `GET /api/me/iterations`, `GET /api/recipes?q=`, `POST /api/share-link/preview`, `POST /api/share-link/import`, `GET /api/catalog/:id/recipe`, `PUT`/`DELETE /api/catalog/:id/favourite`, `GET /api/me/favourites`, `POST`/`DELETE /api/iterations/:id/publish`, `PUT`/`DELETE /api/iterations/:id/favourite`, `POST /api/iterations/:id/hub-share`, `GET /api/reblooms?q=`, `GET`/`PATCH`/`DELETE /api/reblooms/:id`, `POST /api/reblooms/:id/merge`.
 
 ### Correcting and merging coffees
 
-A shared coffee belongs to everyone, so anyone signed in can correct it from its page:
-
-- **Edit details** changes its name, roaster, roaster location, growing region, process, variety and roast (`PATCH /api/reblooms/:id`). Changing the name or roaster to those of another coffee is refused (409 with that coffee's id), and the page offers to merge instead.
-- **Merge into another** is for one coffee listed twice (`POST /api/reblooms/:id/merge` with `intoId`). Every recipe moves to the other coffee, which takes any details it was missing, and the merged record is removed. A tea cannot be merged with a coffee. Only someone who added one of the two can merge them (403 otherwise): a coffee is added by the first person to save a recipe for it (`brewables.created_by`, shown on its page as **Added by**). A coffee first stored from an xBloom recipe (by favouriting, brewing or keeping it) was added by nobody, so two of those can only be merged by an operator. An operator can merge any two on someone's behalf: `POST /api/admin/reblooms/:id/merge` with `intoId`. Editing details stays open to anyone signed in.
-- **Old spellings and addresses keep working.** The name and roaster a coffee had before a correction, and those of a coffee merged away, are kept as aliases (`brewable_aliases`), so a recipe arriving under them attaches to the corrected coffee instead of recreating the old one. A merged coffee's page (`/reblooms/:id`) redirects to the coffee it was merged into (`brewable_redirects`).
-- **Every change is recorded** with who made it and what was there before (`brewable_changes`), and listed on the coffee's page under **Changes**. An operator can put one back, whether an edit or a merge: `POST /api/admin/brewable-changes/:id/revert` (same token as the other admin routes; 409 if the old name is in use again).
-
-Recipes keep their own copy of the coffee details (what their author typed), which these corrections do not change.
-
-Recipes stored before shared coffees existed are attached by `POST /api/admin/backfill-brewables` (safe to repeat).
-
-ReBlooms lists one thing at a time: the coffees and teas, or (with the **Recipes** switch, `/reblooms?show=recipes`) the stored recipes themselves. The search box searches whichever is showing. Recipe search (`searchBranches` in `apps/web/worker/branches/store.ts`) needs every word typed to appear in a recipe's title, its author's name, or its coffee's name or roaster. Coffee and roaster names match without accents or punctuation; titles and people's names match as written.
-
-API: `GET /api/reblooms?q=`, `GET /api/reblooms/:id`, `PATCH /api/reblooms/:id`, `POST /api/reblooms/:id/merge`, `GET /api/recipes?q=`, `PUT /api/branches/:id/brewable`.
+- **Edit details**, for the coffee's owner, changes its name, roaster, roaster location, growing region, process, variety, roast, the roaster's page and the photo. Changing the name or roaster to those of another coffee is refused (409 with that coffee's id), and the page offers to merge instead.
+- **Merge into another** is for one coffee listed twice (`POST /api/reblooms/:id/merge` with `intoId`). The owner of either one can (403 otherwise). Its recipes move to the other coffee, with its root now based on the other's root, so there is still exactly one root. The other coffee takes any details it was missing, and the merged record is removed. A tea cannot be merged with a coffee.
+- **Old spellings and addresses keep working.** The name and roaster a coffee had before a correction, and those of a coffee merged away, are kept as aliases (`brewable_aliases`), so a recipe saved under them goes to the coffee that replaced it. A merged coffee's page redirects to the coffee it was merged into (`brewable_redirects`).
+- **Every change is recorded** with who made it and what was there before (`brewable_changes`), and listed on the coffee's page under **Changes**. An operator can put one back, whether an edit or a merge: `POST /api/admin/brewable-changes/:id/revert` (409 if the old name is in use again). Undoing a merge moves back the merged coffee's root and everything based on it since.
 
 ## Brews and profiles
 
-A brew records that someone brewed one exact iteration, with an optional rating (1 to 5), tasting notes and a photo of the cup (`brews` table). **Brew** on a catalogue card logs one for that recipe, which stores the recipe if it was not stored yet; **Log a brew** on a recipe's page logs one for the selected iteration. Brews are public, like recipes: they show on the recipe's page, the coffee's page, the brewer's own page (where they can be removed), the brewer's public profile and the feed. Iterations, recipes and coffees show their brew count and average rating.
+A brew records that someone brewed one exact iteration, with an optional rating (1 to 5), tasting notes and a photo of the cup (`brews` table). **Brew** on a catalogue card logs one for that recipe, which stores the recipe if it was not stored yet; **Log a brew** on a recipe's page logs one for that recipe. Brews are public, like recipes: they show on the recipe's page, the coffee's page, the brewer's own page (where they can be removed), the brewer's public profile and the feed. Iterations, recipes and coffees show their brew count and average rating.
 
 A public profile (`/users/:id`) shows a person's name, picture, recipes, recent brews, followers and brewing numbers. It never includes their email address.
 
@@ -96,7 +110,7 @@ A signed-in person can choose a username on **My recipes** (`/me`), which gives 
 - **Addresses.** `/u/<username>`, `/users/<username>` and `/users/<id>` all show the profile; the app moves to `/u/<username>` and search engines are given it as the canonical address. Links inside the app still use ids. `profilePath` (core) builds the address for a person.
 - **Changing it.** `PUT /api/auth/username` with `{ "username": "name" }`, or `null` to remove it; 400 with a `problem` when it breaks the rules, 409 when someone else has it. A changed or removed username is free for anyone to take at once, and addresses that used it stop working.
 
-API: `POST /api/iterations/:id/brews`, `POST /api/catalog/:id/brews`, `DELETE /api/brews/:id`, `GET /api/me/brews`, `GET /api/branches/:id/brews`, `GET /api/users/:id`.
+API: `POST /api/iterations/:id/brews`, `POST /api/catalog/:id/brews`, `DELETE /api/brews/:id`, `GET /api/me/brews`, `GET /api/iterations/:id/brews`, `GET /api/users/:id`.
 
 ## The feed
 
@@ -106,7 +120,7 @@ Every brew is a post (`BrewPost` in `apps/web/src/brews/BrewList.tsx`): who brew
 - **Likes**: `PUT`/`DELETE /api/brews/:id/like`. One like per person per brew.
 - **Comments** live on the brew's own page (`/brews/:id`, `GET /api/brews/:id`): `POST /api/brews/:id/comments` (1 to 1,000 characters), `DELETE /api/comments/:id`. A comment can be removed by whoever wrote it or by the person whose brew it is on.
 - **Follows**: `PUT`/`DELETE /api/users/:id/follow`, from the **Follow** button on a profile. Nobody can follow themselves.
-- **Brew this** on a post logs your own brew of that exact iteration; **Remix this** opens that iteration in the remix editor.
+- **Brew this** on a post logs your own brew of that exact iteration; **Remix this** opens the editor on a new iteration based on it.
 - **Brew photos** are processed and stored like recipe photos (see Recipe photos): `PUT /api/brews/:id/photo`, brewer only. Removing a brew removes its photo, likes and comments.
 - **Numbers.** A profile shows how many brews, recipes and coffees, the average rating given and the coffees brewed most (`getUserStats`). A coffee's page shows how many people brewed it and how the ratings are spread (`getBrewableStats`).
 - **Taking things down.** An operator can remove any brew or comment: `DELETE /api/admin/brews/:id` and `DELETE /api/admin/comments/:id` (same token as the other admin routes).
@@ -115,8 +129,8 @@ Every brew is a post (`BrewPost` in `apps/web/src/brews/BrewList.tsx`): who brew
 
 xBloom's Recipe Hub only accepts recipes that already exist in an xBloom account (its share form takes a link from the xBloom app and its brew parameters are not editable). So publishing is a guided hand-off, done by the user at every step:
 
-1. The branch owner opens **Publish to xBloom** on an iteration and recreates the recipe in the xBloom app from the values shown.
-2. They paste the app's share link back. The Worker fetches that recipe and compares it with the iteration (`publishIteration` in `apps/web/worker/branches/store.ts`); differences are listed so they can be fixed, or the user can link anyway.
+1. A recipe's owner opens **Publish to xBloom** on it and recreates the recipe in the xBloom app from the values shown.
+2. They paste the app's share link back. The Worker fetches that recipe and compares it with the iteration (`publishIteration` in `apps/web/worker/recipes/store.ts`); differences are listed so they can be fixed, or the user can link anyway.
 3. They share the same link on the hub themselves. Once the daily sync sees the hub listing (matched by xBloom's recipe id), the iteration links to it.
 
 ReBloomify never signs in to xBloom. Step 3 can also be done for the user (`apps/web/worker/hub`). They connect their xBloom hub account once by scanning a QR code in the xBloom app (the hub's own "log in with the app" flow, so no password is involved), fill in the hub's bean details on ReBloomify, and the Worker submits the hub's share form with the linked share link. The hub reads the brew parameters from that link itself.
@@ -139,29 +153,29 @@ xBloom stores a tea recipe exactly like a coffee one: the brewer is the tea brew
 
 xBloom's recipe records also name the roaster (or tea producer) of its own pods, so a stored xBloom recipe carries the roaster where the record gives one, and its shared coffee is matched on name and roaster. The catalogue list still has no roaster: only the full record does.
 
-## Recipe photos
+## Photos
 
-A recipe (branch) can carry one photo, normally of the coffee bag. It is added in "About the coffee" by clicking to choose a file, dropping an image on the box, or pasting an image, and it is saved with the recipe whether or not AI is used.
+A coffee or tea can carry one photo, normally of the bag. It belongs to the brewable, so every recipe for it shows it. It is added on the New recipe form ("About the coffee") or from the coffee's **Edit details**, by clicking to choose a file, dropping an image on the box, or pasting an image. Only the coffee's owner can set it.
 
 - **Processed in the browser first** (`apps/web/src/lib/image.ts`): scaled so the longest edge is at most 1280 px and re-encoded as JPEG. The original is never uploaded, and re-encoding drops embedded metadata such as location.
-- **Stored in R2** (`MEDIA` bucket, `apps/web/worker/media`): `PUT`/`DELETE /api/branches/:id/photo` (owner only), served from `/api/media/…` with a long cache lifetime. The server accepts only real JPEG, PNG or WebP data up to 2 MB, judged by the bytes rather than the claimed type.
+- **Stored in R2** (`MEDIA` bucket, `apps/web/worker/media`): `PUT`/`DELETE /api/reblooms/:id/photo` (the brewable's owner only, and not for one imported from xBloom), served from `/api/media/…` with a long cache lifetime. The server accepts only real JPEG, PNG or WebP data up to 2 MB, judged by the bytes rather than the claimed type.
 - **Needs R2.** Without the bucket bound (`REBLOOMIFY_MEDIA=off`, see Deploying), `/api/media` reports uploads as unavailable and the form says the photo will not be kept.
 
 ## Bag scanning and recipe drafts (AI, bring your own key)
 
-The coffee details on a recipe can be filled in from a photo of the bag, and a recipe can be drafted from the roaster's brewing advice (`apps/web/worker/ai`, `apps/web/src/branches/ScanBag.tsx`).
+The coffee details on a recipe can be filled in from a photo of the bag, and a recipe can be drafted from the roaster's brewing advice (`apps/web/worker/ai`, `apps/web/src/recipes/ScanBag.tsx`).
 
 - **Start from a photo of the bag** (`StartFromPhoto.tsx`), at the top of the New recipe page, does both in one go: one photo is kept with the recipe, read into the coffee details (which also names the recipe), and turned into a drafted recipe, all left in the editor to check and save. Someone with no AI account connected is taken through connecting one inside the same card (`ConnectProvider.tsx`, shared with Settings): approving at the provider comes back to the page they were on, and pasting a key never leaves it. The two steps are still available separately further down the form.
 - **What a draft is made from** (`apps/web/worker/ai/context.ts`, `draftPrompt`): the coffee's details including its roast; the roaster's own page for it, when the person gives its address (read by the Worker, reduced to text and handed to the model as information, never instructions; only public `https` pages are fetched); a web search for the roaster's advice; and up to three recipes people here already brew for similar coffees (same process and roast first, then a shared growing region or variety), so the numbers suit the machine. The result says which pages and which similar coffees were used.
 - **When a draft fails.** If the request with the web search fails for any reason other than the account, it is tried once more without the search. If that fails too, the reply carries a `detail` with what the provider or the model said (for example the provider's error message, or how the model's reply began), which the form shows under "What went wrong". The same line goes to the Worker's log.
-- **Drafting again.** The draft panel is in the editor for every recipe, including a new iteration of your own (**Edit this recipe** on its page), so a recipe saved without a draft can be drafted later.
+- **Drafting again.** The draft panel is in the editor however it is opened: a new recipe, a new iteration, or your own recipe being changed in place (**Edit** on its page), so a recipe saved without a draft can be drafted later.
 - **Roast.** The bag scan reads the roast (1 light to 5 dark) from the words or the roast scale on the bag, and the coffee details have a Roast field, saved with the recipe and its shared coffee.
 - **xBloom's own recipes as evidence.** A coffee draft is built on how xBloom's own recipes for the machine are built:
   - _House style_ (`STUDIO_NORMS` in `apps/web/worker/ai/openrouter.ts`): what its roughly 1,900 Studio recipes have in common, measured once in December 2026 from the Recipe Hub's list and 80 recipes read in full. 15 g in over 95% of them; 1:16 most often; grind 57 at the median (half between 50 and 64); 120 RPM in about two thirds; 4 or 5 pours with a bloom of about three times the dose and a 20 s pause; about 92 °C falling a little over later pours. These barely differ by roast level, so they are given as the starting point and not as a table by roast.
   - _Similar recipes_ (`POST /api/ai/draft-evidence`, `collectDraftEvidence` in `apps/web/src/lib/api.ts`): the server names up to five official Studio recipes in the catalogue most like the coffee (same roast and process first, then growing region and variety; `rankCatalogEntries`). The **browser** then fetches each of those from xBloom (its recipe endpoint allows any origin) and sends them with the draft request. They are used for that one draft and never stored, which keeps the catalogue link-out only. If none can be fetched the draft goes ahead without them.
   - _Dose._ The draft is made for the dose in the editor (15 g unless changed). A roaster's guide is written for a manual brewer and a bigger brew, so the model takes ratio, temperature, timing and style from it, never dose or total water; whatever dose it answers is put back to the one given.
   - In a real test (eight DeepSeek drafts of one coffee) this took the spread from 15–18 g, 3–4 pours and 90–100 RPM to the same dose, ratio, speed and pour volumes every time, with grind 60–62 and temperatures within two degrees.
-- **The roaster's page.** A shared coffee can carry the address of the roaster's own page for it (`brewables.page_url`, a public `https` address): it belongs to the beans, not to one recipe. It is set from a recipe form (new recipe, **Edit details** on a recipe, or the draft panel) or from **Edit details** on the coffee, and is shown on the coffee's page and on every recipe for it. A recipe form that gives a page fills it in if the coffee had none, or replaces it with a change-log entry if it had another; a form that leaves it empty never removes it (that is done on the coffee). A recipe with no shared coffee keeps the page with itself (`coffee.pageUrl`). Drafts read the page for brewing advice. When the page puts forward a photo (its link-preview picture, which on a product page is the product photo), the form shows it and offers to use it as the recipe's photo in place of the one taken (`POST /api/ai/page-photo`, `PagePhotoOffer.tsx`); the Worker fetches the picture and the browser scales it like any other photo. Nothing changes unless the offer is taken.
+- **The roaster's page.** A coffee can carry the address of the roaster's own page for it (`brewables.page_url`, a public `https` address): it belongs to the beans, not to one recipe. It is given when the coffee is created (the New recipe form) or by the coffee's owner in **Edit details**, and is shown on the coffee's page and on every recipe for it. Drafts read the page for brewing advice. When the page puts forward a photo (its link-preview picture, which on a product page is the product photo), the form shows it and offers to use it as the coffee's photo in place of the one taken (`POST /api/ai/page-photo`, `PagePhotoOffer.tsx`); the Worker fetches the picture and the browser scales it like any other photo. Nothing changes unless the offer is taken.
 - **Choosing models.** Once connected, Settings offers a model for reading bags and one for drafting recipes (`PUT /api/ai/models`, stored on `ai_keys`), from the list in `AI_MODELS` (`packages/core/src/ai.ts`): DeepSeek V4.1 Flash (the default for both jobs, asked to reason at high effort), Claude Haiku 5.5, Claude Sonnet 5.5, GPT-6.2 Sol, Gemini 4 Hydrogen and Gemini 4 Neon. Each entry carries a rough cost per scan and per draft, measured on one real bag in December 2026, which the picker shows. A stored model that is later removed from the list falls back to the default. Disconnecting forgets the choice.
 - **Search cost.** Drafts use OpenRouter's web plugin with `engine: 'exa'` (`DRAFT_SEARCH_ENGINE`). Left to itself OpenRouter uses the model maker's own search where one exists, which hands over whole pages: the same Sonnet draft cost $0.29 that way and $0.04 with Exa, for an equally good recipe.
 - AI runs on each user's own provider account; ReBloomify pays for no AI usage. Providers are connector modules: described in `AI_PROVIDERS` (`packages/core/src/ai.ts`) and implemented behind the `AiProvider` interface in `apps/web/worker/ai/providers.ts`. OpenRouter is the first. A user has one connected provider at a time.
@@ -169,7 +183,7 @@ The coffee details on a recipe can be filled in from a photo of the bag, and a r
 - The key is stored encrypted under the same Worker secret as hub sessions (`HUB_SESSION_KEY`) and is deleted on disconnect or when OpenRouter rejects it.
 - `POST /api/ai/scan-label` takes a downscaled photo (data URL), sends it to the model chosen for reading bags and returns coffee name, roaster, roaster location, growing region, process and variety. Fields the bag does not show come back null and are left as they were. Scanning reads the same photo that is saved with the recipe.
 - **Matching a scanned bag.** The scan reply also lists up to three coffees already on ReBloomify that the bag looks like (`matches`, from `matchBrewables`): the one with exactly that name and roaster first, under any spelling it has had, then similar names. The form offers to keep the recipe with one of them, or to open its recipes instead of writing a new one.
-- **Drafting a recipe** (`POST /api/ai/draft-recipe`, `apps/web/src/branches/DraftRecipe.tsx`). Given a coffee's name or roaster, the model chosen for drafting searches the web for brewing advice, the roaster's own page first, and replies with a recipe, a few sentences on where the numbers came from and whether the roaster's own advice was found. `draftToRecipe` in `packages/core/src/ai.ts` then brings every number inside the ranges xBloom's own recipes use and scales the pours to add up to dose × ratio, so a draft never triggers the compatibility note. The draft replaces the recipe in the editor as one undoable step; nothing is stored until the user saves. It works for tea too.
+- **Drafting a recipe** (`POST /api/ai/draft-recipe`, `apps/web/src/recipes/DraftRecipe.tsx`). Given a coffee's name or roaster, the model chosen for drafting searches the web for brewing advice, the roaster's own page first, and replies with a recipe, a few sentences on where the numbers came from and whether the roaster's own advice was found. `draftToRecipe` in `packages/core/src/ai.ts` then brings every number inside the ranges xBloom's own recipes use and scales the pours to add up to dose × ratio, so a draft never triggers the compatibility note. The draft replaces the recipe in the editor as one undoable step; nothing is stored until the user saves. It works for tea too.
   - The sources shown are the pages the search actually returned (OpenRouter's `url_citation` annotations), not the ones the model names, which are only a fallback. Only `http(s)` links are kept.
   - The search is OpenRouter's `web` plugin on the chat completions API, five results a draft. A draft costs the user roughly one to three US cents: the search (about $0.007 with the default engine) plus the model's tokens.
   - OpenRouter's newest documentation steers towards a beta `openrouter:web_search` tool on its Responses API and calls the plugin deprecated. The plugin is used because it is the stable, documented form for chat completions; the call is isolated in `draftRecipe` (`apps/web/worker/ai/openrouter.ts`) for when that changes.
@@ -226,8 +240,6 @@ The catalogue syncs daily at 04:17 UTC. To run it immediately:
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://rebloomify.com/api/admin/sync
 ```
 
-`POST /api/admin/backfill-brewables` (same token) attaches recipes stored before shared coffees existed to their coffees.
-
 `ADMIN_TOKEN` is a Worker secret (`pnpm cf workers secrets update ADMIN_TOKEN --worker rebloomify --type secret_text --text …`). `/api/admin/*` returns 404 when it is not set. For local development, put `ADMIN_TOKEN=…` in `apps/web/.dev.vars` (git-ignored).
 
 Recipe photos are stored in the `rebloomify-media` R2 bucket, which exists on the production account. On an account without R2, the bucket binding can be left out so the rest still deploys (photos are then off):
@@ -240,7 +252,7 @@ REBLOOMIFY_MEDIA=off pnpm run deploy
 
 The site is a single-page app, so on its own every address would send the same HTML. For the public pages the Worker fills that HTML in before sending it (`apps/web/worker/seo`):
 
-- **Recipes** (`/branches/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id` or `/u/:username`), **brews** (`/brews/:id`), the **feed** (`/feed`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
+- **Recipes** (`/recipes/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id` or `/u/:username`), **brews** (`/brews/:id`), the **feed** (`/feed`) and **ReBlooms** (`/reblooms`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
 - A recipe, coffee, brew or person that does not exist answers 404 and is marked `noindex`.
 - Personal pages and tools (`/me`, `/settings`, `/new`, `/remix/*`, `/compare`) are marked `noindex`.
 - `/sitemap.xml` lists every recipe, coffee and profile; `/robots.txt` points at it and keeps crawlers out of `/api/` (photos excepted).

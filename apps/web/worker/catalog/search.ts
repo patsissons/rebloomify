@@ -33,7 +33,7 @@ export interface EntryRow {
   likes: number
   last_seen_at: number
   favourite_count: number
-  branch_id: string | null
+  iteration_id: string | null
   iteration_count: number
   share_url: string
   source_url: string
@@ -60,7 +60,7 @@ export function toEntry(row: EntryRow): CatalogEntry {
     likes: row.likes,
     syncedAt: row.last_seen_at * 1000,
     favourites: row.favourite_count,
-    branchId: row.branch_id,
+    iterationId: row.iteration_id,
     iterations: row.iteration_count,
     shareUrl: row.share_url,
     sourceUrl: row.source_url,
@@ -99,19 +99,18 @@ export function tagCondition(tag: string): {
 
 /**
  * ReBloomify's own numbers for an entry, as select columns: favourites, the
- * upstream branch (if the recipe has been ingested), and how many
- * iterations exist on that branch and the branches remixed from it.
+ * iteration it is stored as (if it has been), and how many recipes come
+ * from it: that iteration and everything based on it, directly or not.
  */
 const FAVOURITE_COUNT = `(SELECT count(*) FROM favourites fc
   WHERE fc.catalog_entry_id = e.id) AS favourite_count,
-  (SELECT ub.id FROM branches ub
-   WHERE ub.catalog_entry_id = e.id AND ub.owner_id IS NULL LIMIT 1) AS branch_id,
-  (SELECT count(*) FROM iterations it JOIN branches ib ON ib.id = it.branch_id
-   WHERE ib.catalog_entry_id = e.id
-      OR ib.forked_from_iteration_id IN (
-        SELECT oi.id FROM iterations oi
-        JOIN branches ob ON ob.id = oi.branch_id
-        WHERE ob.catalog_entry_id = e.id)) AS iteration_count`
+  (SELECT si.id FROM iterations si
+   WHERE si.catalog_entry_id = e.id ORDER BY si.id LIMIT 1) AS iteration_id,
+  (WITH RECURSIVE tree(id) AS (
+     SELECT id FROM iterations WHERE catalog_entry_id = e.id
+     UNION
+     SELECT i.id FROM iterations i JOIN tree t ON i.parent_id = t.id
+   ) SELECT count(*) FROM tree) AS iteration_count`
 
 export async function searchCatalog(
   db: D1Database,

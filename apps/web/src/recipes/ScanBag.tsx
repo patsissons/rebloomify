@@ -36,8 +36,11 @@ export function BagPhoto({
   photo: string | null
   /** Called with a new photo (data URL), or null when it is removed. */
   onPhoto: (photo: string | null) => void
-  /** The details read from the bag, and coffees here that it looks like. */
-  onScan: (scan: LabelScan, matches: Brewable[]) => void
+  /**
+   * The details read from the bag, and coffees here that it looks like.
+   * Left out where there are no details to fill in, which hides scanning.
+   */
+  onScan?: (scan: LabelScan, matches: Brewable[]) => void
 }) {
   const [version, setVersion] = useState(0)
   const connection = useLoad('ai-connection', fetchAiConnection, version)
@@ -101,7 +104,7 @@ export function BagPhoto({
       () => ({ ok: false, reason: 'failed' }) as const,
     )
     if (result.ok) {
-      onScan(result.scan, result.matches)
+      onScan?.(result.scan, result.matches)
       setState({ kind: 'done' })
     } else {
       if (result.reason === 'not-connected')
@@ -181,7 +184,7 @@ export function BagPhoto({
           >
             <Trash2 aria-hidden="true" /> Remove photo
           </Button>
-          {scannable && ai?.connected && (
+          {onScan && scannable && ai?.connected && (
             <Button
               type="button"
               variant="outline"
@@ -203,7 +206,7 @@ export function BagPhoto({
           kept with the recipe.
         </p>
       )}
-      {ai && !ai.connected && (
+      {onScan && ai && !ai.connected && (
         <p className="text-muted-foreground text-xs">
           {/* A new tab, so the recipe being edited here is not lost. */}
           <a

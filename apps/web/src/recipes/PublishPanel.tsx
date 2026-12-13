@@ -73,7 +73,7 @@ export function PublishPanel({
   defaultName: string
   /** The recipe's description here, offered as the hub description. */
   defaultDescription: string
-  /** Called after linking or unlinking, to reload the branch. */
+  /** Called after linking or unlinking, to reload the recipe. */
   onChanged: () => void
 }) {
   const [shareUrl, setShareUrl] = useState('')

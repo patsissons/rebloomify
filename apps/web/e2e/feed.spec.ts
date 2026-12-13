@@ -39,12 +39,13 @@ async function createRecipe(
   title: string,
   coffee: string | null,
 ) {
-  const response = await request.post('/api/branches', {
+  // Every recipe is for a coffee; one that names none gets its own.
+  const response = await request.post('/api/iterations', {
     data: {
-      title,
+      name: title,
       recipe: RECIPE,
       coffee: {
-        name: coffee,
+        name: coffee ?? `Coffee for ${title}`,
         roaster: null,
         roasterRegion: null,
         origin: null,
@@ -52,12 +53,10 @@ async function createRecipe(
     },
   })
   expect(response.status()).toBe(201)
-  const { branchId } = await response.json()
-  const branch = await (await request.get(`/api/branches/${branchId}`)).json()
+  const { iterationId, brewableId } = await response.json()
   return {
-    branchId: branchId as string,
-    brewableId: branch.brewableId as string | null,
-    iterationId: branch.iterations[0].id as string,
+    iterationId: iterationId as string,
+    brewableId: brewableId as string,
   }
 }
 
@@ -121,7 +120,9 @@ test('a brew is a post: like it, comment on it, brew it too or remix it', async 
   await visitor.getByRole('link', { name: 'Feed', exact: true }).click()
   const seen = visitor.getByTestId('brew').filter({ hasText: `${number}` })
   await expect(seen).toContainText(`Test poster${number}`)
-  await expect(seen).toContainText(`Feed recipe ${number}: iteration 1`)
+  await expect(seen).toContainText(
+    `Feed recipe ${number} for Feed coffee ${number}`,
+  )
   await expect(seen.getByTestId('brew-stats')).toContainText(
     `Feed coffee ${number} · 15 g, 1:16, grind 55, 240 ml of water, 1 pour`,
   )
@@ -164,7 +165,7 @@ test('a brew is a post: like it, comment on it, brew it too or remix it', async 
   await dialog.getByRole('radio', { name: '3 out of 5' }).click()
   await dialog.getByRole('button', { name: 'Log brew' }).click()
   await expect(dialog).toHaveCount(0)
-  await fanPage.goto(`/branches/${recipe.branchId}`)
+  await fanPage.goto(`/recipes/${recipe.iterationId}`)
   await expect(fanPage.getByTestId('brew')).toHaveCount(2)
 
   // "Remix this" opens the editor on that exact iteration.
@@ -315,7 +316,7 @@ test('a brew can carry a photo, which goes when the brew does', async ({
     null,
   )
 
-  await page.goto(`/branches/${recipe.branchId}`)
+  await page.goto(`/recipes/${recipe.iterationId}`)
   await page.getByRole('button', { name: 'Log a brew' }).click()
   const dialog = page.getByRole('dialog', { name: 'Log a brew' })
   await dialog
@@ -338,7 +339,7 @@ test('a brew can carry a photo, which goes when the brew does', async ({
   // Only the brewer can set the photo, and only an image is accepted.
   const [brew] = (
     await (
-      await page.request.get(`/api/branches/${recipe.branchId}/brews`)
+      await page.request.get(`/api/iterations/${recipe.iterationId}/brews`)
     ).json()
   ).brews
   const other = await browser.newContext()
@@ -387,7 +388,8 @@ test('profiles and coffees show brewing in numbers', async ({
 
   await page.goto(`/users/${await me(page.request)}`)
   await expect(page.getByTestId('user-stats')).toHaveText(
-    '3 brews of 2 recipes · 1 coffee or tea · average rating given 4.5 of 5',
+    // Every recipe is for a coffee, so two recipes here are two coffees.
+    '3 brews of 2 recipes · 2 coffees and teas · average rating given 4.5 of 5',
   )
   const numbers = page.getByRole('region', { name: 'Brewing in numbers' })
   await expect(numbers).toContainText(
@@ -418,7 +420,7 @@ test('the feed and a brew are sent as readable pages', async ({ request }) => {
 
   const brew = await (await request.get(`/brews/${brewId}`)).text()
   expect(brew).toContain(
-    `<title>Test crawled${number} brewed Crawl brew &lt;${number}&gt; | ReBloomify</title>`,
+    `<title>Test crawled${number} brewed Coffee for Crawl brew &lt;${number}&gt; | ReBloomify</title>`,
   )
   expect(brew).toContain(`Bright &amp; &lt;clean&gt; ${number}`)
   expect(brew).toContain(`Agreed &lt;b&gt;${number}&lt;/b&gt;`)
@@ -426,7 +428,9 @@ test('the feed and a brew are sent as readable pages', async ({ request }) => {
 
   const feed = await (await request.get('/feed')).text()
   expect(feed).toContain('<h1>Feed</h1>')
-  expect(feed).toContain(`Crawl brew &lt;${number}&gt; (iteration 1)`)
+  expect(feed).toContain(
+    `Crawl brew &lt;${number}&gt; for Coffee for Crawl brew &lt;${number}&gt;`,
+  )
 
   const missing = await request.get('/brews/nope')
   expect(missing.status()).toBe(404)

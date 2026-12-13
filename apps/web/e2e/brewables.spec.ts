@@ -36,12 +36,13 @@ async function createRecipe(
   title: string,
   coffee: { name: string | null; roaster?: string | null },
 ) {
-  const response = await request.post('/api/branches', {
+  // Every recipe is for a coffee; one that names none gets its own.
+  const response = await request.post('/api/iterations', {
     data: {
-      title,
+      name: title,
       recipe: RECIPE,
       coffee: {
-        name: coffee.name,
+        name: coffee.name ?? `Coffee for ${title}`,
         roaster: coffee.roaster ?? null,
         roasterRegion: null,
         origin: null,
@@ -49,16 +50,14 @@ async function createRecipe(
     },
   })
   expect(response.status()).toBe(201)
-  const { branchId } = await response.json()
-  const branch = await (await request.get(`/api/branches/${branchId}`)).json()
+  const { iterationId, brewableId } = await response.json()
   return {
-    branchId: branchId as string,
-    brewableId: branch.brewableId as string | null,
-    iterationId: branch.iterations[0].id as string,
+    iterationId: iterationId as string,
+    brewableId: brewableId as string,
   }
 }
 
-test('brews, share links and attaching coffees need an account', async ({
+test('brews, share links and changing coffees need an account', async ({
   request,
 }) => {
   const brew = { data: { rating: 4, notes: '' } }
@@ -75,13 +74,11 @@ test('brews, share links and attaching coffees need an account', async ({
       })
     ).status(),
   ).toBe(401)
-  expect(
-    (
-      await request.put('/api/branches/x/brewable', {
-        data: { brewableId: 'x' },
-      })
-    ).status(),
-  ).toBe(401)
+  // Changing or deleting a coffee needs one too.
+  expect((await request.patch('/api/reblooms/x', { data: {} })).status()).toBe(
+    401,
+  )
+  expect((await request.delete('/api/reblooms/x')).status()).toBe(401)
   // Anyone can read coffees and profiles.
   expect((await request.get('/api/reblooms')).status()).toBe(200)
   expect((await request.get('/api/users/nobody')).status()).toBe(404)
@@ -103,14 +100,20 @@ test('log a brew from the catalogue; it shows on the recipe, your page and your 
   await dialog.getByLabel('Tasting notes').fill(`Sweet and clean ${who}`)
   await dialog.getByRole('button', { name: 'Log brew' }).click()
 
-  // The card says so and links to the recipe, which is now stored.
-  await card.getByRole('link', { name: 'See it on the recipe' }).click()
+  // The card says so and links to the brew, and from there to the recipe,
+  // which is now stored.
+  await card.getByRole('link', { name: 'See your brew' }).click()
+  await expect(page).toHaveURL(/\/brews\/[^/]+$/)
+  await page
+    .getByTestId('brew')
+    .getByRole('link', { name: new RegExp(`^${title} for `) })
+    .click()
+  await expect(page).toHaveURL(/\/recipes\/[^/]+$/)
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
   const brew = page.getByTestId('brew').filter({ hasText: who })
   await expect(brew).toContainText(`Test ${who}`)
-  await expect(brew).toContainText('Iteration 1')
   await expect(brew.getByRole('img', { name: '4 out of 5' })).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Iterations' })).toContainText(
+  await expect(page.getByRole('list', { name: 'Lineage' })).toContainText(
     /\d+ brews?/,
   )
 
@@ -126,7 +129,7 @@ test('log a brew from the catalogue; it shows on the recipe, your page and your 
   await page.goto('/me')
   const mine = page.getByRole('region', { name: 'My brews' })
   await expect(mine.getByTestId('brew')).toHaveCount(2)
-  await expect(mine).toContainText(`${title}: iteration 1`)
+  await expect(mine).toContainText(`${title} for `)
 
   // The public profile shows them to someone who is not signed in.
   const { user } = await (await page.request.get('/api/auth/me')).json()
@@ -179,7 +182,7 @@ test('someone else cannot remove your brew', async ({ page, browser }) => {
   expect((await page.request.delete(`/api/brews/${brewId}`)).status()).toBe(200)
 })
 
-test('start from a pasted xBloom share link: keep it as it is, or remix it', async ({
+test('start from a pasted xBloom share link: keep it as it is, or iterate on it', async ({
   page,
 }) => {
   await page.request.post('/api/dev/login')
@@ -200,7 +203,9 @@ test('start from a pasted xBloom share link: keep it as it is, or remix it', asy
   await page.getByRole('textbox', { name: 'xBloom share link' }).fill(link)
   await page.getByRole('button', { name: 'Open recipe' }).click()
   await expect(
-    page.getByRole('heading', { name: `Remix: Dynamic recipe ${number}` }),
+    page.getByRole('heading', {
+      name: `New iteration: Dynamic recipe ${number}`,
+    }),
   ).toBeVisible()
   await expect(page.getByText('Link Author’s recipe')).toBeVisible()
   await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
@@ -209,45 +214,60 @@ test('start from a pasted xBloom share link: keep it as it is, or remix it', asy
   await page.getByRole('button', { name: 'Keep it as it is' }).click()
   await expect(
     page.getByRole('heading', {
-      name: `Dynamic recipe ${number}`,
-      exact: true,
+      name: new RegExp(`^Dynamic recipe ${number}`),
     }),
   ).toBeVisible()
+  await expect(page.getByText('First recipe for this coffee')).toBeVisible()
   await expect(page.getByText('As published on xBloom').first()).toBeVisible()
   await expect(page.getByTestId('iteration-author')).toContainText(
     'Link Author',
   )
   const upstreamUrl = page.url()
+  // It is xBloom's recipe, kept by this person: they can delete it, but
+  // nobody changes it.
+  await expect(page.getByTestId('locked-note')).toContainText(
+    'It came from xBloom and is kept as published there',
+  )
+  await expect(
+    page.getByRole('link', { name: 'Edit', exact: true }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible()
 
-  // Pasting the same link again finds the stored copy and remixes that.
+  // Pasting the same link again finds the stored copy and bases on that.
   await page.goto('/new')
   await page.getByRole('textbox', { name: 'xBloom share link' }).fill(link)
   await page.getByRole('button', { name: 'Open recipe' }).click()
   await expect(
-    page.getByRole('link', { name: `Dynamic recipe ${number}`, exact: true }),
-  ).toBeVisible()
+    page.getByRole('link', {
+      name: new RegExp(`^Dynamic recipe ${number}`),
+    }),
+  ).toHaveAttribute('href', new URL(upstreamUrl).pathname)
   await expect(
     page.getByRole('button', { name: 'Keep it as it is' }),
   ).toHaveCount(0)
   await page.getByLabel('Grind', { exact: true }).fill('50')
-  await page.getByLabel('Name for your version').fill(`Linked ${number}`)
+  await page.getByLabel('Recipe name').fill(`Linked ${number}`)
   await page.getByRole('button', { name: 'Save iteration' }).click()
   await expect(
     page.getByRole('heading', { name: `Linked ${number}` }),
   ).toBeVisible()
   await page
-    .getByRole('link', { name: `Dynamic recipe ${number}`, exact: true })
+    .getByRole('list', { name: 'Lineage' })
+    .getByRole('link', { name: new RegExp(`Dynamic recipe ${number}`) })
     .click()
   await expect(page).toHaveURL(upstreamUrl)
+  // Now that a recipe is based on it, even by the same person, it is
+  // still theirs to delete: nobody else depends on it.
+  await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible()
 
   // Keeping the same link twice gives the same recipe, not a copy.
   const again = await page.request.post('/api/share-link/import', {
     data: { shareUrl: link },
   })
-  expect(upstreamUrl).toContain((await again.json()).branchId)
+  expect(upstreamUrl).toContain((await again.json()).iterationId)
 })
 
-test('saving a remix of an unstored share link stores the original as its origin', async ({
+test('saving a recipe based on an unstored share link stores the original first', async ({
   page,
 }) => {
   await page.request.post('/api/dev/login')
@@ -257,18 +277,35 @@ test('saving a remix of an unstored share link stores the original as its origin
   )
   await page.getByLabel('Grind', { exact: true }).fill('48')
   await page.getByRole('button', { name: 'Save iteration' }).click()
+  // It has no name of its own, so it is called by its place.
   await expect(
-    page.getByRole('heading', { name: `Dynamic recipe ${number} (remix)` }),
+    page.getByRole('heading', { name: 'Iteration', exact: true }),
   ).toBeVisible()
-  await expect(
-    page.getByText(`Forked from Dynamic recipe ${number}`),
-  ).toBeVisible()
-  // The remix is kept with the original's coffee.
+  const lineage = page.getByRole('list', { name: 'Lineage' })
+  await expect(lineage.getByRole('listitem')).toHaveCount(2)
+  await expect(lineage).toContainText(
+    `Original recipe: Dynamic recipe ${number}`,
+  )
+  // Both are recipes for the original's coffee, which came from xBloom:
+  // it belongs to the person who stored it, with details nobody changes.
   await page.getByTestId('coffee-link').click()
   await expect(
     page.getByRole('heading', { name: `Dynamic coffee ${number}` }),
   ).toBeVisible()
   await expect(page.getByTestId('brewable-stats')).toContainText('2 recipes')
+  await expect(page.getByTestId('brewable-added-by')).toHaveText(
+    'From xBloom, added by Test Brewer',
+  )
+  await expect(page.getByRole('button', { name: 'Edit details' })).toHaveCount(
+    0,
+  )
+  await expect(page.getByTestId('brewable-locked')).toContainText(
+    'came from xBloom, so its details are kept as published there',
+  )
+  // Its owner can still delete it, since everything in it is theirs.
+  await expect(
+    page.getByRole('button', { name: 'Delete this coffee' }),
+  ).toBeVisible()
 })
 
 test('recipes for the same coffee are kept together, however it is spelled', async ({
@@ -299,6 +336,13 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   expect(elsewhere.brewableId).not.toBe(first.brewableId)
   await other.close()
 
+  // The second is based on the first: a coffee has one root recipe.
+  const secondDetail = await (
+    await page.request.get(`/api/iterations/${second.iterationId}`)
+  ).json()
+  expect(secondDetail.iteration.baseId).toBe(first.iterationId)
+  expect(secondDetail.brewable.rootIterationId).toBe(first.iterationId)
+
   // Find the coffee by searching, and see both recipes on its page.
   await page.goto('/')
   await page.getByRole('link', { name: 'ReBlooms' }).click()
@@ -309,10 +353,10 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   // search, one list at a time.
   await page.getByRole('button', { name: 'Recipes', exact: true }).click()
   await expect(page).toHaveURL(/show=recipes/)
-  await expect(page.getByTestId('branch')).toHaveCount(2)
+  await expect(page.getByTestId('recipe')).toHaveCount(2)
   await expect(page.getByTestId('brewable')).toHaveCount(0)
   await page.getByRole('button', { name: 'Coffees and teas' }).click()
-  await expect(page.getByTestId('branch')).toHaveCount(0)
+  await expect(page.getByTestId('recipe')).toHaveCount(0)
   await expect(result).toHaveCount(1)
   await expect(result).toContainText(`Café Tostador · Finca Prueba ${number}`)
   await expect(result).toContainText('2 recipes')
@@ -321,9 +365,17 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
     page.getByRole('heading', { name: `Finca Prueba ${number}` }),
   ).toBeVisible()
   await expect(page.getByText('Roasted by Café Tostador')).toBeVisible()
+  await expect(page.getByTestId('brewable-added-by')).toHaveText(
+    `Owned by Test first${number}`,
+  )
   const recipes = page.getByRole('region', { name: 'Recipes' })
-  await expect(recipes.getByTestId('branch')).toHaveCount(2)
+  await expect(recipes.getByTestId('recipe')).toHaveCount(2)
   await expect(recipes).toContainText(`by Test second${number}`)
+  await expect(recipes.getByText('First recipe')).toHaveCount(1)
+  // Each later recipe says what it is based on.
+  await expect(recipes.getByTestId('based-on')).toHaveText(
+    `Based on First ${number} by Test first${number}`,
+  )
 
   // Compare the two from here: pick one, then the other.
   await recipes.getByRole('button', { name: `Compare First ${number}` }).click()
@@ -333,7 +385,7 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   )
   await expect(
     bar.getByRole('link', { name: 'find one to compare it with' }),
-  ).toHaveAttribute('href', `/compare?a=recipe:${first.branchId}`)
+  ).toHaveAttribute('href', `/compare?a=${first.iterationId}`)
   await recipes
     .getByRole('button', { name: `Compare Second ${number}` })
     .click()
@@ -341,27 +393,33 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   await expect(
     page
       .getByRole('table', { name: 'Side by side' })
-      .getByRole('columnheader', { name: `Second ${number} · iteration 1` }),
+      .getByRole('columnheader', {
+        name: new RegExp(`^Second ${number} for .* · Test second${number}$`),
+      }),
   ).toBeVisible()
   await expect(page.getByTestId('difference-count')).toHaveText(
     'No differences.',
   )
   await page.goBack()
 
-  // Start a new recipe for it: the coffee is filled in and stays attached.
+  // Start a new recipe for it: there is no coffee to fill in, and it is
+  // saved as an iteration based on the coffee's first recipe.
   await page.getByRole('link', { name: 'New recipe for this coffee' }).click()
-  await expect(page.getByLabel('Coffee', { exact: true })).toHaveValue(
-    `Finca Prueba ${number}`,
-  )
-  await expect(page.getByLabel('Roaster', { exact: true })).toHaveValue(
-    'Café Tostador',
-  )
-  await expect(page.getByTestId('linked-coffee')).toBeVisible()
+  await expect(
+    page.getByRole('heading', {
+      name: `New recipe for Café Tostador · Finca Prueba ${number}`,
+    }),
+  ).toBeVisible()
+  await expect(page.getByLabel('Coffee', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save recipe' }).click()
+  await expect(
+    page.getByRole('list', { name: 'Lineage' }).getByRole('listitem'),
+  ).toHaveCount(2)
   await page.getByTestId('coffee-link').click()
   await expect(page.getByTestId('brewable-stats')).toContainText('3 recipes')
 
-  // Typing a coffee that is already here offers it; picking it attaches.
+  // Typing a coffee that is already here offers it; picking it saves the
+  // recipe for that coffee.
   await page.goto('/new')
   await page
     .getByLabel('Coffee', { exact: true })
@@ -377,75 +435,49 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   // Renaming the coffee drops the choice: it is a different coffee now.
   await page.getByLabel('Coffee', { exact: true }).fill('Something else')
   await expect(page.getByTestId('linked-coffee')).toHaveCount(0)
-
-  // Renaming a saved recipe's coffee moves it to that coffee.
-  const renamed = await page.request.patch(`/api/branches/${first.branchId}`, {
-    data: {
-      coffee: {
-        name: `Otra Finca ${number}`,
-        roaster: 'Café Tostador',
-        roasterRegion: null,
-        origin: null,
-      },
-    },
-  })
-  expect(renamed.status()).toBe(200)
-  const moved = await (
-    await page.request.get(`/api/branches/${first.branchId}`)
-  ).json()
-  expect(moved.brewableId).toBeTruthy()
-  expect(moved.brewableId).not.toBe(first.brewableId)
+  // Even typed a little differently, with no roaster, picking it is what
+  // decides which coffee the recipe is for.
+  await page
+    .getByLabel('Coffee', { exact: true })
+    .fill(`finca prueba ${number}`)
+  await page
+    .getByRole('list', { name: 'Matching coffees' })
+    .getByRole('button', { name: /Café Tostador/ })
+    .click()
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+  await page.getByTestId('coffee-link').click()
+  await expect(page.getByTestId('brewable-stats')).toContainText('4 recipes')
 })
 
-test('a recipe from xBloom with no coffee can be attached to one by hand, once', async ({
+test('a recipe from xBloom that names no coffee is filed under its own title', async ({
   page,
-  browser,
 }) => {
   const number = unique()
-  await page.request.post(`/api/dev/login?as=attacher${number}`)
-  const target = await createRecipe(page.request, `Target ${number}`, {
-    name: `Attach Estate ${number}`,
-  })
+  await page.request.post(`/api/dev/login?as=keeper${number}`)
   const imported = await page.request.post('/api/share-link/import', {
     data: { shareUrl: shareLink(`TESTDYNX${number}`) },
   })
-  const { branchId } = await imported.json()
-
-  await page.goto(`/branches/${branchId}`)
-  await expect(page.getByTestId('coffee-link')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Attach to a coffee' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Find the coffee').fill(`attach estate ${number}`)
-  await dialog
-    .getByRole('button', { name: new RegExp(`Attach Estate ${number}`) })
-    .click()
-
-  await expect(page.getByTestId('coffee-link')).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Attach to a coffee' }),
-  ).toHaveCount(0)
-  const attached = await (
-    await page.request.get(`/api/branches/${branchId}`)
+  expect(imported.status()).toBe(201)
+  const { iterationId } = await imported.json()
+  const detail = await (
+    await page.request.get(`/api/iterations/${iterationId}`)
   ).json()
-  expect(attached.brewableId).toBe(target.brewableId)
-
-  // Once attached, only an owner could move it; this recipe has none.
-  const other = await browser.newContext()
-  await other.request.post(`/api/dev/login?as=mover${number}`)
-  const moved = await other.request.put(`/api/branches/${branchId}/brewable`, {
-    data: { name: 'Somewhere else', roaster: null },
+  // Every recipe belongs to a brewable: with no coffee named, the recipe's
+  // own title stands in.
+  expect(detail.brewable).toMatchObject({
+    name: detail.iteration.name,
+    imported: true,
+    rootIterationId: iterationId,
   })
-  expect(moved.status()).toBe(403)
-  // Nor can someone attach a recipe that belongs to another person.
-  const theirs = await other.request.put(
-    `/api/branches/${target.branchId}/brewable`,
-    { data: { name: 'Somewhere else', roaster: null } },
+
+  await page.goto(`/recipes/${iterationId}`)
+  await expect(page.getByTestId('coffee-link')).toHaveText(
+    detail.iteration.name,
   )
-  expect(theirs.status()).toBe(403)
-  await other.close()
+  await expect(page.getByText('As published on xBloom').first()).toBeVisible()
 })
 
-test('tea recipes open, remix and save like coffee, worded as steeps', async ({
+test('tea recipes open, iterate and save like coffee, worded as steeps', async ({
   page,
 }) => {
   await page.request.post('/api/dev/login')
@@ -457,17 +489,13 @@ test('tea recipes open, remix and save like coffee, worded as steeps', async ({
   )
   await expect(
     page.getByRole('heading', {
-      name: `Remix: Dynamic tea recipe ${number}`,
+      name: `New iteration: Dynamic tea recipe ${number}`,
     }),
   ).toBeVisible()
   await expect(page.getByRole('region', { name: 'Steeps' })).toBeVisible()
   await expect(page.getByRole('tab', { name: /^Steep 1:/ })).toBeVisible()
   await expect(page.getByLabel('Steep time (s)')).toHaveValue('150')
   await expect(page.getByLabel('Dose (g)')).toHaveValue('5')
-  // The producer comes from xBloom's record.
-  await expect(page.getByLabel('Producer', { exact: true })).toHaveValue(
-    'Leaf Collective',
-  )
   // Tea's long steeps and strong ratio are normal, not warnings.
   await expect(
     page.getByRole('note', { name: 'xBloom compatibility' }),
@@ -477,10 +505,11 @@ test('tea recipes open, remix and save like coffee, worded as steeps', async ({
   await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
     'Steep 1 steep time150 s → 180 s',
   )
+  await page.getByLabel('Recipe name').fill(`Longer steep ${number}`)
   await page.getByRole('button', { name: 'Save iteration' }).click()
 
   await expect(
-    page.getByRole('heading', { name: `Dynamic tea recipe ${number} (remix)` }),
+    page.getByRole('heading', { name: `Longer steep ${number}` }),
   ).toBeVisible()
   await expect(
     page.getByRole('columnheader', { name: 'Steep time' }),
@@ -498,7 +527,9 @@ test('tea recipes open, remix and save like coffee, worded as steeps', async ({
   // A new recipe for the tea starts as a tea recipe.
   await page.getByRole('link', { name: 'New recipe for this tea' }).click()
   await expect(
-    page.getByRole('heading', { name: 'New tea recipe' }),
+    page.getByRole('heading', {
+      name: `New recipe for Leaf Collective · Dynamic tea ${number}`,
+    }),
   ).toBeVisible()
   await expect(page.getByRole('region', { name: 'Steeps' })).toBeVisible()
 })
@@ -551,13 +582,13 @@ test('search recipes by title, author, coffee or roaster', async ({
     return (recipes as { id: string }[]).map((recipe) => recipe.id)
   }
   // By title, whatever the case; by author; by coffee without its accents.
-  expect(await search(`zesty ${number}`)).toEqual([made.branchId])
-  expect(await search(`finder${number}`)).toEqual([made.branchId])
-  expect(await search(`montana aneja ${number}`)).toEqual([made.branchId])
-  expect(await search(`tueste ${number}`)).toEqual([made.branchId])
+  expect(await search(`zesty ${number}`)).toEqual([made.iterationId])
+  expect(await search(`finder${number}`)).toEqual([made.iterationId])
+  expect(await search(`montana aneja ${number}`)).toEqual([made.iterationId])
+  expect(await search(`tueste ${number}`)).toEqual([made.iterationId])
   // Every word has to match, and wildcards are ordinary characters.
   expect(await search(`zesty ${number} nothingmatches`)).toEqual([])
-  expect(await search(`100%_sure ${number}`)).toEqual([made.branchId])
+  expect(await search(`100%_sure ${number}`)).toEqual([made.iterationId])
   expect(await search(`1_0%_sure ${number}`)).toEqual([])
   // With nothing typed, recipes are listed without a filter.
   expect((await search('')).length).toBeGreaterThan(0)
@@ -567,11 +598,11 @@ test('search recipes by title, author, coffee or roaster', async ({
   await page.getByLabel('Search ReBlooms').fill(`zesty ${number}`)
   const found = page
     .getByRole('region', { name: 'Recipes' })
-    .getByTestId('branch')
+    .getByTestId('recipe')
   await expect(found).toHaveCount(1)
   await expect(found).toContainText(`by Test finder${number}`)
   await found.getByRole('link', { name: /Zesty/ }).click()
-  await expect(page).toHaveURL(new RegExp(`/branches/${made.branchId}$`))
+  await expect(page).toHaveURL(new RegExp(`/recipes/${made.iterationId}$`))
 })
 
 test('compare iterations side by side, and any two recipes', async ({
@@ -583,27 +614,39 @@ test('compare iterations side by side, and any two recipes', async ({
   const first = await createRecipe(request, `Compare A ${number}`, {
     name: `Compare coffee ${number}`,
   })
-  // A second iteration of the first recipe: a finer grind.
-  const added = await request.post(
-    `/api/branches/${first.branchId}/iterations`,
-    { data: { recipe: { ...RECIPE, grindSize: 50 }, message: 'Finer' } },
-  )
-  expect(added.status()).toBe(201)
-  // Another recipe altogether: a bigger dose and a second pour.
-  const response = await request.post('/api/branches', {
+  // A recipe based on the first: a finer grind.
+  const added = await request.post('/api/iterations', {
     data: {
-      title: `Compare B ${number}`,
+      baseId: first.iterationId,
+      name: 'Finer',
+      recipe: { ...RECIPE, grindSize: 50 },
+    },
+  })
+  expect(added.status()).toBe(201)
+  const finerId = (await added.json()).iterationId as string
+  // Another recipe altogether, for another coffee: a bigger dose and a
+  // second pour.
+  const response = await request.post('/api/iterations', {
+    data: {
+      name: `Compare B ${number}`,
       recipe: {
         ...RECIPE,
         doseG: 18,
         pours: [...RECIPE.pours, { ...RECIPE.pours[0], volumeMl: 48 }],
       },
+      coffee: {
+        name: `Other compare coffee ${number}`,
+        roaster: null,
+        roasterRegion: null,
+        origin: null,
+      },
     },
   })
-  const { branchId: otherId } = await response.json()
+  const { iterationId: otherId } = await response.json()
 
-  // Two iterations of one recipe: the short list, then side by side.
-  await page.goto(`/branches/${first.branchId}`)
+  // A recipe against the one it is based on: the short list, then side
+  // by side.
+  await page.goto(`/recipes/${finerId}`)
   await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
     'Grind',
   )
@@ -617,12 +660,17 @@ test('compare iterations side by side, and any two recipes', async ({
     /Grind.*55.*50/,
   )
   await expect(
-    table.getByRole('columnheader', { name: 'Iteration 1' }),
+    table.getByRole('columnheader', {
+      name: `Original recipe: Compare A ${number}`,
+    }),
+  ).toBeVisible()
+  await expect(
+    table.getByRole('columnheader', { name: 'Iteration 2: Finer' }),
   ).toBeVisible()
   // Settings that are the same are still listed.
   await expect(table.getByRole('row', { name: /Dose/ })).toContainText('15 g')
 
-  // Any other recipe: found by searching, compared at its latest iteration.
+  // Any other recipe: found by searching.
   await page.getByRole('link', { name: 'Compare with another recipe' }).click()
   await expect(page).toHaveURL(/\/compare\?a=/)
   await page.getByLabel('Find the second recipe').fill(`Compare B ${number}`)
@@ -633,12 +681,12 @@ test('compare iterations side by side, and any two recipes', async ({
   const wide = page.getByRole('table', { name: 'Side by side' })
   await expect(
     wide.getByRole('columnheader', {
-      name: `Compare A ${number} · iteration 2`,
+      name: new RegExp(`^Finer for Compare coffee ${number} · `),
     }),
   ).toBeVisible()
   await expect(
     wide.getByRole('columnheader', {
-      name: `Compare B ${number} · iteration 1`,
+      name: new RegExp(`^Compare B ${number} for `),
     }),
   ).toBeVisible()
   await expect(wide.getByRole('row', { name: /Dose/ })).toContainText(
@@ -649,13 +697,14 @@ test('compare iterations side by side, and any two recipes', async ({
     wide.getByRole('row', { name: /Volume.*—.*48 ml/ }),
   ).toBeVisible()
 
-  // Switch the first side to its earlier iteration; the link keeps both.
-  await page.getByLabel('Iteration of the first recipe').selectOption({
-    label: `Iteration 1 (Test comparer${number})`,
+  // Step the first side back to the recipe it was based on; the link
+  // keeps both.
+  await page.getByLabel('Version of the first recipe').selectOption({
+    label: `Original: Compare A ${number} (Test comparer${number})`,
   })
   await expect(
     wide.getByRole('columnheader', {
-      name: `Compare A ${number} · iteration 1`,
+      name: new RegExp(`^Compare A ${number} for `),
     }),
   ).toBeVisible()
   await page.reload()
@@ -663,8 +712,8 @@ test('compare iterations side by side, and any two recipes', async ({
     /55.*55/,
   )
   await expect(
-    page.getByRole('link', { name: `Compare B ${number}` }),
-  ).toHaveAttribute('href', new RegExp(`/branches/${otherId}`))
+    page.getByRole('link', { name: new RegExp(`^Compare B ${number} for `) }),
+  ).toHaveAttribute('href', `/recipes/${otherId}`)
   // The short list of changes is one click away here too.
   await page.getByRole('button', { name: 'Changes only' }).click()
   await expect(page.getByRole('list', { name: 'Changes' })).toContainText(
@@ -684,7 +733,7 @@ test('compare a saved recipe with one straight from the xBloom catalogue', async
   })
 
   // Search finds recipes in the xBloom catalogue that nobody has saved.
-  await page.goto(`/compare?a=recipe:${mine.branchId}`)
+  await page.goto(`/compare?a=${mine.iterationId}`)
   await page.getByLabel('Find the second recipe').fill(UNSAVED)
   const choice = page
     .getByRole('region', { name: 'xBloom catalogue' })
@@ -697,7 +746,9 @@ test('compare a saved recipe with one straight from the xBloom catalogue', async
     table.getByRole('columnheader', { name: `${UNSAVED} · xBloom` }),
   ).toBeVisible()
   await expect(
-    table.getByRole('columnheader', { name: `Mine ${number} · iteration 1` }),
+    table.getByRole('columnheader', {
+      name: new RegExp(`^Mine ${number} for `),
+    }),
   ).toBeVisible()
   await expect(
     page.getByRole('region', { name: 'The second recipe' }),
@@ -707,7 +758,7 @@ test('compare a saved recipe with one straight from the xBloom catalogue', async
   const found = await (
     await page.request.get(`/api/catalog?q=${encodeURIComponent(UNSAVED)}`)
   ).json()
-  expect(found.items[0].branchId).toBeNull()
+  expect(found.items[0].iterationId).toBeNull()
 
   // Reading an unsaved xBloom recipe needs an account; the link says so.
   const visitor = await browser.newContext()
@@ -822,7 +873,7 @@ test('anyone signed in can correct a shared coffee, and the change is recorded',
   expect(again.brewableId).toBe(made.brewableId)
 })
 
-test('only someone who added one of two coffees can merge them', async ({
+test('only the owner of one of two coffees can merge them, and only its owner edits one', async ({
   page,
   browser,
 }) => {
@@ -836,7 +887,7 @@ test('only someone who added one of two coffees can merge them', async ({
   })
   await page.goto(`/reblooms/${first.brewableId}`)
   await expect(page.getByTestId('brewable-added-by')).toHaveText(
-    `Added by Test adder${number}`,
+    `Owned by Test adder${number}`,
   )
 
   // Someone who added neither is refused, and is offered neither to pick.
@@ -870,7 +921,38 @@ test('only someone who added one of two coffees can merge them', async ({
     `Owned coffee mine ${number}`,
   )
 
-  // Having added one side is enough.
+  // Someone else is not offered editing or deleting, and is refused both.
+  await strangerPage.keyboard.press('Escape')
+  await expect(
+    strangerPage.getByRole('button', { name: 'Edit details' }),
+  ).toHaveCount(0)
+  await expect(
+    strangerPage.getByRole('button', { name: 'Delete this coffee' }),
+  ).toHaveCount(0)
+  const details = {
+    name: `Hijacked ${number}`,
+    roaster: null,
+    roasterRegion: null,
+    origin: null,
+    process: null,
+    varietal: null,
+    roast: null,
+    pageUrl: null,
+  }
+  expect(
+    (
+      await stranger.request.patch(`/api/reblooms/${first.brewableId}`, {
+        data: details,
+      })
+    ).status(),
+  ).toBe(403)
+  expect(
+    (
+      await stranger.request.delete(`/api/reblooms/${first.brewableId}`)
+    ).status(),
+  ).toBe(403)
+
+  // Owning one side is enough to merge.
   expect(
     (
       await stranger.request.post(`/api/reblooms/${theirs.brewableId}/merge`, {
@@ -878,6 +960,39 @@ test('only someone who added one of two coffees can merge them', async ({
       })
     ).status(),
   ).toBe(200)
+  // The merged coffee's first recipe now hangs from the other's: one root.
+  const merged = await (
+    await page.request.get(`/api/reblooms/${second.brewableId}`)
+  ).json()
+  expect(merged.brewable.rootIterationId).toBe(second.iterationId)
+  expect(
+    merged.iterations.filter(
+      (item: { baseId: string | null }) => item.baseId === null,
+    ),
+  ).toHaveLength(1)
+  expect(
+    merged.iterations.find(
+      (item: { id: string }) => item.id === theirs.iterationId,
+    ).baseId,
+  ).toBe(second.iterationId)
+  // With someone else's recipe in it, its owner can still correct its
+  // details but can no longer delete it.
+  expect(merged.editBlock).toBeNull()
+  expect(merged.deleteBlock).toBe('others-depend')
+  expect(
+    (
+      await page.request.patch(`/api/reblooms/${second.brewableId}`, {
+        data: {
+          ...details,
+          name: `Owned coffee two ${number}`,
+          origin: 'Peru',
+        },
+      })
+    ).status(),
+  ).toBe(200)
+  expect(
+    (await page.request.delete(`/api/reblooms/${second.brewableId}`)).status(),
+  ).toBe(409)
   await stranger.close()
 })
 

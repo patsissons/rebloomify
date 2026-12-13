@@ -1,17 +1,28 @@
 import { useEffect, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   isPageUrl,
   describeBrewableChange,
   formatRating,
+  MUTATION_BLOCK_MESSAGES,
+  type Brewable,
   ROAST_LABELS,
 } from '@rebloomify/core'
-import { BranchList } from '@/branches/BranchList'
+import { refusalMessage } from '@/recipes/DeleteRecipe'
+import { RecipeList } from '@/recipes/RecipeList'
 import { BrewList } from '@/brews/BrewList'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { fetchBrewable } from '@/lib/api'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { deleteBrewable, fetchBrewable, type MutationRefusal } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { useSession } from '@/session/SessionContext'
 import { brewableFacts } from './BrewableSearch'
@@ -41,7 +52,17 @@ export function BrewablePage() {
   if (loaded.status === 'error') {
     return <p role="alert">That coffee could not be found.</p>
   }
-  const { brewable, branches, brews, changes, stats } = loaded.data
+  const {
+    brewable,
+    iterations,
+    brews,
+    changes,
+    stats,
+    editBlock,
+    deleteBlock,
+  } = loaded.data
+  const isOwner = user !== null && brewable.createdBy === user.id
+  const what = brewable.kind === 'tea' ? 'tea' : 'coffee'
   const rated = stats.ratings.reduce((sum, count) => sum + count, 0)
   const facts = [
     brewableFacts(brewable),
@@ -75,6 +96,17 @@ export function BrewablePage() {
           </p>
         )}
         {facts && <p className="text-muted-foreground text-sm">{facts}</p>}
+        {brewable.flavor && (
+          <p className="text-muted-foreground text-sm">{brewable.flavor}</p>
+        )}
+        {brewable.photoUrl && (
+          <img
+            data-testid="brewable-photo"
+            src={brewable.photoUrl}
+            alt={`The ${what} bag for ${brewable.name}`}
+            className="max-h-72 max-w-sm rounded-xl border object-contain"
+          />
+        )}
         {brewable.pageUrl && isPageUrl(brewable.pageUrl) && (
           <p className="text-sm">
             <a
@@ -91,7 +123,7 @@ export function BrewablePage() {
         )}
         {brewable.createdBy && (
           <p data-testid="brewable-added-by" className="text-sm">
-            Added by{' '}
+            {brewable.imported ? 'From xBloom, added by' : 'Owned by'}{' '}
             <Link
               to={`/users/${brewable.createdBy}`}
               className="underline-offset-4 hover:underline"
@@ -113,21 +145,40 @@ export function BrewablePage() {
               {brewable.kind === 'tea' ? 'tea' : 'coffee'}
             </Link>
           </Button>
+          {user && editBlock === null && (
+            <EditBrewable
+              brewable={brewable}
+              onChanged={() => setVersion((current) => current + 1)}
+              onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
+            />
+          )}
           {user && (
-            <>
-              <EditBrewable
-                brewable={brewable}
-                onChanged={() => setVersion((current) => current + 1)}
-                onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
-              />
-              <MergeBrewable
-                brewable={brewable}
-                viewerId={user.id}
-                onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
-              />
-            </>
+            <MergeBrewable
+              brewable={brewable}
+              viewerId={user.id}
+              onMerged={(intoId) => navigate(`/reblooms/${intoId}`)}
+            />
+          )}
+          {user && deleteBlock === null && (
+            <DeleteBrewable
+              brewable={brewable}
+              onDeleted={() => navigate('/me')}
+            />
           )}
         </div>
+        {isOwner && (editBlock || deleteBlock) && (
+          <p
+            data-testid="brewable-locked"
+            className="text-muted-foreground text-sm"
+          >
+            {editBlock === 'imported'
+              ? `This ${what} came from xBloom, so its details are kept as published there.`
+              : ''}
+            {deleteBlock
+              ? ` It can no longer be deleted: ${MUTATION_BLOCK_MESSAGES[deleteBlock]}`
+              : ''}
+          </p>
+        )}
       </header>
       {brewable.brews > 0 && (
         <section
@@ -172,7 +223,7 @@ export function BrewablePage() {
       )}
       <section aria-label="Recipes" className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold tracking-tight">Recipes</h3>
-        <BranchList branches={branches} />
+        <RecipeList recipes={iterations} showCoffee={false} />
       </section>
       <section aria-label="Recent brews" className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold tracking-tight">Recent brews</h3>
@@ -196,5 +247,81 @@ export function BrewablePage() {
         </section>
       )}
     </div>
+  )
+}
+
+/**
+ * Delete your own coffee or tea with every recipe for it, after
+ * confirming. Possible while every recipe and brew of it is yours.
+ */
+function DeleteBrewable({
+  brewable,
+  onDeleted,
+}: {
+  brewable: Brewable
+  onDeleted: () => void
+}) {
+  const what = brewable.kind === 'tea' ? 'tea' : 'coffee'
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [refusal, setRefusal] = useState<MutationRefusal | null>(null)
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setRefusal(null)
+        setOpen(next)
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          <Trash2 aria-hidden="true" /> Delete this {what}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete this {what}?</DialogTitle>
+          <DialogDescription>
+            “{brewable.name}”, its photo,{' '}
+            {brewable.recipes === 1
+              ? 'its recipe'
+              : `all ${brewable.recipes} of its recipes`}{' '}
+            and your brews of them will be removed for good.
+          </DialogDescription>
+        </DialogHeader>
+        {refusal && (
+          <p role="alert" className="text-destructive text-sm">
+            It cannot be deleted. {refusalMessage(refusal)}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              setRefusal(null)
+              const result = await deleteBrewable(brewable.id)
+              setBusy(false)
+              if (!result.ok) {
+                setRefusal(result.reason)
+                return
+              }
+              setOpen(false)
+              onDeleted()
+            }}
+          >
+            {busy ? 'Deleting…' : `Delete ${what}`}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => setOpen(false)}
+          >
+            Keep it
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

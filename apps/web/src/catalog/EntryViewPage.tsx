@@ -1,6 +1,6 @@
 import { Link, Navigate, useParams } from 'react-router'
 import { ROAST_LABELS } from '@rebloomify/core'
-import { LoadProblem } from '@/branches/RemixPage'
+import { LoadProblem } from '@/recipes/RemixPage'
 import { Button } from '@/components/ui/button'
 import { fetchEntryRecipe } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
@@ -31,12 +31,7 @@ export function EntryViewPage() {
   }
   const { preview } = loaded.data
   if (preview.existing) {
-    return (
-      <Navigate
-        replace
-        to={`/branches/${preview.existing.branchId}?iteration=${preview.existing.iterationId}`}
-      />
-    )
+    return <Navigate replace to={`/recipes/${preview.existing.iterationId}`} />
   }
   const { coffee } = preview
   const facts = [

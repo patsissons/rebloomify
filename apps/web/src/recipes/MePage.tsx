@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { profilePath } from '@rebloomify/core'
+import { iterationLabel, profilePath } from '@rebloomify/core'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { RecipeCard } from '@/catalog/RecipeCard'
@@ -7,15 +7,15 @@ import { BrewList } from '@/brews/BrewList'
 import {
   fetchFavouriteEntries,
   fetchFavourites,
-  fetchMyBranches,
+  fetchMyIterations,
   fetchMyBrews,
 } from '@/lib/api'
-import { BranchList } from './BranchList'
+import { RecipeList } from './RecipeList'
 import { UsernameForm } from '@/profiles/UsernameForm'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
 
-/** The signed-in user's own branches and favourite recipes. */
+/** The signed-in user's own recipes, brews and favourites. */
 export function MePage() {
   const { user, ready } = useSession()
   if (!ready) return <p>Loading…</p>
@@ -33,7 +33,7 @@ export function MePage() {
 }
 
 function MyRecipes() {
-  const branches = useLoad('my-branches', fetchMyBranches)
+  const recipes = useLoad('my-recipes', fetchMyIterations)
   const favourites = useLoad('my-favourites', fetchFavouriteEntries)
   const mine = useLoad('my-favourite-iterations', fetchFavourites)
   const { user } = useSession()
@@ -53,16 +53,16 @@ function MyRecipes() {
           </p>
         )}
         {user && <UsernameForm />}
-        {branches.status === 'ready' &&
-          (branches.data.length === 0 ? (
+        {recipes.status === 'ready' &&
+          (recipes.data.length === 0 ? (
             <p className="text-muted-foreground">
               Nothing yet. Open a recipe in the catalogue and choose Remix to
               start your own version.
             </p>
           ) : (
-            <BranchList branches={branches.data} showOwner={false} />
+            <RecipeList recipes={recipes.data} showOwner={false} />
           ))}
-        {branches.status === 'error' && (
+        {recipes.status === 'error' && (
           <p role="alert">Your recipes could not be loaded.</p>
         )}
       </section>
@@ -96,10 +96,14 @@ function MyRecipes() {
               {mine.data.iterations.map((item) => (
                 <li key={item.iterationId} className="rounded-lg border p-3">
                   <Link
-                    to={`/branches/${item.branchId}?iteration=${item.iterationId}`}
+                    to={`/recipes/${item.iterationId}`}
                     className="font-medium underline-offset-4 hover:underline"
                   >
-                    {item.branchTitle}: iteration {item.number}
+                    {iterationLabel({
+                      name: item.name,
+                      baseId: item.root ? null : item.iterationId,
+                    })}{' '}
+                    for {item.brewableLabel}
                   </Link>
                   <p className="text-muted-foreground text-sm">
                     by {item.authorName}

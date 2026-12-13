@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { BranchList } from '@/branches/BranchList'
+import { RecipeList } from '@/recipes/RecipeList'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { searchBrewables, searchRecipes } from '@/lib/api'
@@ -109,7 +109,7 @@ export function BrewablesPage() {
                 {settled ? 'No recipe matches that.' : 'None yet.'}
               </p>
             ) : (
-              <BranchList branches={recipes.data} />
+              <RecipeList recipes={recipes.data} />
             ))}
         </section>
       )}

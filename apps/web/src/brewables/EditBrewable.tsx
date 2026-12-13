@@ -15,8 +15,16 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { PageUrlField } from '@/branches/DraftRecipe'
-import { ApiError, editBrewable, mergeBrewable } from '@/lib/api'
+import { PageUrlField } from '@/recipes/DraftRecipe'
+import { PagePhotoOffer } from '@/recipes/PagePhotoOffer'
+import { BagPhoto } from '@/recipes/ScanBag'
+import {
+  ApiError,
+  editBrewable,
+  mergeBrewable,
+  removeBrewablePhoto,
+  uploadBrewablePhoto,
+} from '@/lib/api'
 
 type TextField = Exclude<keyof Details, 'roast' | 'pageUrl'>
 
@@ -50,6 +58,8 @@ export function EditBrewable({
   const tea = brewable.kind === 'tea'
   const [open, setOpen] = useState(false)
   const [details, setDetails] = useState<Details>(brewable)
+  // The coffee's photo: a saved URL, a newly chosen one (a data URL), or none.
+  const [photo, setPhoto] = useState<string | null>(brewable.photoUrl)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<
     | { kind: 'failed' }
@@ -73,6 +83,7 @@ export function EditBrewable({
             roast: brewable.roast,
             pageUrl: brewable.pageUrl,
           })
+          setPhoto(brewable.photoUrl)
           setProblem(null)
         }
         setOpen(next)
@@ -87,8 +98,8 @@ export function EditBrewable({
         <DialogHeader>
           <DialogTitle>Edit this {tea ? 'tea' : 'coffee'}</DialogTitle>
           <DialogDescription>
-            These details are shared by every recipe for it. Your change is
-            recorded with your name.
+            These details and the photo are shared by every recipe for it.
+            Changes to the details are recorded.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -100,6 +111,15 @@ export function EditBrewable({
             const result = await editBrewable(brewable.id, details).catch(
               () => ({ ok: false, reason: 'failed' }) as const,
             )
+            if (result.ok && photo !== brewable.photoUrl) {
+              // The details are saved either way; a photo that fails to
+              // upload can be tried again.
+              await (
+                photo
+                  ? uploadBrewablePhoto(brewable.id, photo)
+                  : removeBrewablePhoto(brewable.id)
+              ).catch(() => {})
+            }
             setBusy(false)
             if (result.ok) {
               setOpen(false)
@@ -126,6 +146,12 @@ export function EditBrewable({
               />
             </label>
           ))}
+          <BagPhoto photo={photo} onPhoto={setPhoto} />
+          <PagePhotoOffer
+            url={details.pageUrl ?? ''}
+            hasPhoto={photo !== null}
+            onUse={setPhoto}
+          />
           <PageUrlField
             id="brewable-page-url"
             value={details.pageUrl ?? ''}
