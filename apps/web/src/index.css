@@ -144,6 +144,8 @@
 .logo-ring-outer,
 .logo-ring-inner,
 .logo-coffee,
+.logo-drop,
+.logo-ripple,
 .logo-stream-orbit {
   transform-box: view-box;
   transform-origin: 32px 32px;
@@ -155,7 +157,18 @@
   animation: logo-turn-inner 10s linear infinite;
 }
 .logo-coffee {
-  animation: logo-pulse 2.4s ease-in-out infinite;
+  animation: logo-landing 2.8s ease-out infinite;
+}
+.logo-drop {
+  animation: logo-drop 2.8s ease-in infinite;
+}
+.logo-ripple {
+  /* The ring keeps its thickness as it spreads. */
+  vector-effect: non-scaling-stroke;
+  animation: logo-ripple 2.8s ease-out infinite;
+}
+.logo-ripple-late {
+  animation-delay: 0.35s;
 }
 /* The stream circles quickly while drifting between the two rings. */
 .logo-stream-orbit {
@@ -181,15 +194,55 @@
     transform: rotate(-300deg);
   }
 }
-@keyframes logo-pulse {
-  0%,
-  100% {
-    transform: scale(0.85);
-    fill: #9a5e30;
+/*
+ * One drop every cycle. Seen from above, the drop starts large and faint
+ * (near the eye) and shrinks as it falls; it lands at 20%, the coffee
+ * swells for a moment, and two rings spread out and fade.
+ */
+@keyframes logo-drop {
+  0% {
+    transform: scale(2.6);
+    opacity: 0;
   }
-  50% {
-    transform: scale(1.25);
-    fill: #d6995f;
+  12% {
+    opacity: 0.9;
+  }
+  20% {
+    transform: scale(0.9);
+    opacity: 1;
+  }
+  24%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+}
+@keyframes logo-landing {
+  0%,
+  19% {
+    transform: scale(1);
+  }
+  27% {
+    transform: scale(1.3);
+  }
+  45%,
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes logo-ripple {
+  0%,
+  20% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.9;
+  }
+  75%,
+  100% {
+    transform: scale(2.5);
+    opacity: 0;
   }
 }
 @keyframes logo-orbit {
@@ -214,8 +267,15 @@
   .logo-ring-outer,
   .logo-ring-inner,
   .logo-coffee,
+  .logo-drop,
+  .logo-ripple,
   .logo-stream-orbit,
   .logo-stream {
     animation: none;
+  }
+  /* Still: just the coffee, with no drop or rings left hanging. */
+  .logo-drop,
+  .logo-ripple {
+    opacity: 0;
   }
 }
