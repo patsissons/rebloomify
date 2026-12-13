@@ -298,6 +298,7 @@ export function NewRecipePage() {
                 origin: shared.origin,
                 process: shared.process,
                 varietal: shared.varietal,
+                pageUrl: shared.pageUrl,
               }
             : NO_COFFEE,
           brewableId: shared?.id ?? null,

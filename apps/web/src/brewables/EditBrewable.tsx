@@ -15,9 +15,10 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { PageUrlField } from '@/branches/DraftRecipe'
 import { ApiError, editBrewable, mergeBrewable } from '@/lib/api'
 
-type TextField = Exclude<keyof Details, 'roast'>
+type TextField = Exclude<keyof Details, 'roast' | 'pageUrl'>
 
 const FIELDS: { key: TextField; label: string; tea?: string }[] = [
   { key: 'name', label: 'Coffee', tea: 'Tea' },
@@ -70,6 +71,7 @@ export function EditBrewable({
             process: brewable.process,
             varietal: brewable.varietal,
             roast: brewable.roast,
+            pageUrl: brewable.pageUrl,
           })
           setProblem(null)
         }
@@ -124,6 +126,12 @@ export function EditBrewable({
               />
             </label>
           ))}
+          <PageUrlField
+            id="brewable-page-url"
+            value={details.pageUrl ?? ''}
+            onChange={(pageUrl) => setDetails({ ...details, pageUrl })}
+            tea={tea}
+          />
           {!tea && (
             <div className="flex flex-col gap-1 text-sm">
               <label htmlFor="brewable-roast" className="text-muted-foreground">

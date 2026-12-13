@@ -131,7 +131,7 @@ export function CoffeeDetailsFields({
       process: value.process || coffee.process,
       varietal: value.varietal || coffee.varietal,
       roast: value.roast ?? coffee.roast,
-      pageUrl: value.pageUrl,
+      pageUrl: value.pageUrl || coffee.pageUrl,
     })
     onBrewableId?.(coffee.id)
   }

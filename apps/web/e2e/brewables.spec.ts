@@ -796,7 +796,9 @@ test('anyone signed in can correct a shared coffee, and the change is recorded',
   await page.goto(`/reblooms/${made.brewableId}`)
   await page.getByRole('button', { name: 'Edit details' }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit this coffee' })
-  await dialog.getByLabel('Coffee').fill(`Guji Natural ${number}`)
+  await dialog
+    .getByLabel('Coffee', { exact: true })
+    .fill(`Guji Natural ${number}`)
   await dialog.getByLabel('Roaster', { exact: true }).fill('Bright Side')
   await dialog.getByLabel('Growing region').fill('Guji, Ethiopia')
   await dialog
@@ -930,7 +932,7 @@ test('merge a coffee that is listed twice; its recipes and its address move', as
   await page.goto(`/reblooms/${third.brewableId}`)
   await page.getByRole('button', { name: 'Edit details' }).click()
   const edit = page.getByRole('dialog', { name: 'Edit this coffee' })
-  await edit.getByLabel('Coffee').fill(`Kiambu AA ${number}`)
+  await edit.getByLabel('Coffee', { exact: true }).fill(`Kiambu AA ${number}`)
   await edit.getByRole('button', { name: 'Save details' }).click()
   await expect(edit.getByRole('alert')).toContainText(
     'already has this name and roaster',

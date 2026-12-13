@@ -141,6 +141,20 @@
       "when": 1797184625211,
       "tag": "0019_greedy_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797189539259,
+      "tag": "0020_chilly_randall",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797189758297,
+      "tag": "0021_brewable_page_backfill",
+      "breakpoints": true
     }
   ]
 }

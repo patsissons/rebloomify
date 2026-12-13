@@ -1,0 +1,1 @@
+ALTER TABLE `brewables` ADD `page_url` text;

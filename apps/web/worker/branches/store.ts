@@ -1,6 +1,7 @@
 import {
   brewableKey,
   coffeeSchema,
+  type Coffee,
   comparableRecipe,
   diffRecipes,
   isEmptyDiff,
@@ -82,6 +83,8 @@ interface BranchRow {
   source_url: string | null
   coffee: string
   brewable_id: string | null
+  /** The page of the shared coffee the recipe is kept with, if any. */
+  brewable_page_url: string | null
   brew_count: number
   brew_rating: number | null
   iteration_count: number
@@ -91,12 +94,22 @@ interface BranchRow {
 const BRANCH_SUMMARY = `
   SELECT b.id, b.title, b.description, b.photo_key, b.owner_id, u.name AS owner_name,
     b.catalog_entry_id, b.source_url, b.coffee, b.brewable_id, b.updated_at,
+    (SELECT c.page_url FROM brewables c WHERE c.id = b.brewable_id)
+      AS brewable_page_url,
     (SELECT count(*) FROM brews w WHERE w.branch_id = b.id) AS brew_count,
     (SELECT avg(w.rating) FROM brews w WHERE w.branch_id = b.id)
       AS brew_rating,
     (SELECT count(*) FROM iterations i WHERE i.branch_id = b.id)
       AS iteration_count
   FROM branches b LEFT JOIN users u ON u.id = b.owner_id`
+
+/**
+ * The roaster's page belongs to the shared coffee: a recipe kept with one
+ * shows that coffee's page. Only a recipe with no shared coffee falls back
+ * to the page saved with it.
+ */
+const withSharedPage = (coffee: Coffee, shared: string | null): Coffee =>
+  shared ? { ...coffee, pageUrl: shared } : coffee
 
 const toSummary = (row: BranchRow): BranchSummary => ({
   id: row.id,
@@ -107,7 +120,10 @@ const toSummary = (row: BranchRow): BranchSummary => ({
   ownerName: row.owner_name,
   catalogEntryId: row.catalog_entry_id,
   sourceUrl: row.source_url,
-  coffee: coffeeSchema.parse(JSON.parse(row.coffee)),
+  coffee: withSharedPage(
+    coffeeSchema.parse(JSON.parse(row.coffee)),
+    row.brewable_page_url,
+  ),
   brewableId: row.brewable_id,
   brews: row.brew_count,
   rating: row.brew_rating,
@@ -656,6 +672,7 @@ export async function createBranch(
       input.recipe.cupType === 'tea' ? 'tea' : 'coffee',
     ),
     userId: user.id,
+    pageUrl: input.coffee?.pageUrl,
   })
 
   const now = Date.now()
@@ -749,6 +766,7 @@ export async function updateBranch(
             branch.cup === 'tea' ? 'tea' : 'coffee',
           ),
           userId: user.id,
+          pageUrl: input.coffee?.pageUrl,
         })
   await db
     .prepare(

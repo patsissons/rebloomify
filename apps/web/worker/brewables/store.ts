@@ -6,6 +6,7 @@ import {
   type BrewableChange,
   type EditBrewable,
 } from '@rebloomify/core'
+import { isPageUrl } from '@rebloomify/core'
 import { ulid } from '../lib/id'
 
 /**
@@ -24,11 +25,16 @@ export type BrewableFacts = Partial<
     | 'process'
     | 'varietal'
     | 'roast'
+    | 'pageUrl'
   >
 > & {
   /** Set from the recipe being attached: tea recipes make tea records. */
   kind?: 'coffee' | 'tea'
 }
+
+/** Only a public https address is kept as a coffee's page. */
+const usablePage = (value: string | null | undefined) =>
+  value && isPageUrl(value.trim()) ? value.trim() : null
 
 interface BrewableRow {
   id: string
@@ -39,6 +45,7 @@ interface BrewableRow {
   process: string | null
   varietal: string | null
   roast: number | null
+  page_url: string | null
   kind: 'coffee' | 'tea'
   recipes: number
   brews: number
@@ -50,7 +57,7 @@ interface BrewableRow {
 /** Coffee columns plus how many recipes and brews hang from it. */
 const BREWABLE_SELECT = `
   SELECT c.id, c.name, c.roaster, c.roaster_region, c.origin, c.process,
-    c.varietal, c.roast, c.kind, c.created_by,
+    c.varietal, c.roast, c.page_url, c.kind, c.created_by,
     (SELECT u.name FROM users u WHERE u.id = c.created_by) AS created_by_name,
     (SELECT count(*) FROM branches b WHERE b.brewable_id = c.id) AS recipes,
     (SELECT count(*) FROM brews w JOIN branches b ON b.id = w.branch_id
@@ -72,6 +79,7 @@ const toBrewable = (row: BrewableRow): Brewable => ({
   recipes: row.recipes,
   brews: row.brews,
   rating: row.rating,
+  pageUrl: row.page_url,
   createdBy: row.created_by,
   createdByName: row.created_by_name,
 })
@@ -175,8 +183,9 @@ export async function findOrCreateBrewable(
     .prepare(
       `INSERT OR IGNORE INTO brewables (id, name, name_key, roaster,
          roaster_key, roaster_region, origin, process, varietal, roast,
-         created_by, created_at, updated_at, kind)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)`,
+         created_by, created_at, updated_at, kind, page_url)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13,
+         ?14)`,
     )
     .bind(
       ulid(now),
@@ -192,6 +201,7 @@ export async function findOrCreateBrewable(
       createdBy,
       now,
       facts.kind ?? 'coffee',
+      usablePage(facts.pageUrl),
     )
     .run()
   const row = await db
@@ -223,7 +233,8 @@ async function enrichBrewable(
            origin = coalesce(origin, ?3),
            process = coalesce(process, ?4),
            varietal = coalesce(varietal, ?5),
-           roast = coalesce(roast, ?6)
+           roast = coalesce(roast, ?6),
+           page_url = coalesce(page_url, ?7)
          WHERE id = ?1`,
       )
       .bind(
@@ -233,6 +244,7 @@ async function enrichBrewable(
         facts.process ?? null,
         facts.varietal ?? null,
         facts.roast ?? null,
+        usablePage(facts.pageUrl),
       ),
     ...(roasterKey
       ? [
@@ -265,6 +277,12 @@ export async function resolveBrewableId(
     inherited?: { brewableId: string | null; name: string | null } | null
     facts: BrewableFacts
     userId: string | null
+    /**
+     * The roaster's page for the coffee, when the person gave one in this
+     * request. It belongs to the shared coffee, so it is set there (and
+     * logged as a change when it replaces another).
+     */
+    pageUrl?: string | null | undefined
   },
 ): Promise<string | null> {
   const { facts } = input
@@ -295,8 +313,27 @@ export async function resolveBrewableId(
       input.userId,
     )
   }
-  if (id) await enrichBrewable(db, id, facts)
+  if (id) {
+    const pageUrl = usablePage(input.pageUrl)
+    await enrichBrewable(db, id, { ...facts, pageUrl })
+    if (pageUrl) await setBrewablePage(db, input.userId, id, pageUrl)
+  }
   return id
+}
+
+/**
+ * Set a shared coffee's page. A no-op when it already has that one;
+ * replacing a different one is an edit like any other, kept in the log.
+ */
+async function setBrewablePage(
+  db: D1Database,
+  userId: string | null,
+  id: string,
+  pageUrl: string,
+): Promise<void> {
+  const row = await storedBrewable(db, id)
+  if (!row || row.page_url === pageUrl) return
+  await editBrewable(db, userId, id, { ...editable(row), pageUrl })
 }
 
 /** The parts of a branch's coffee details that describe the coffee itself. */
@@ -436,6 +473,8 @@ interface StoredBrewable {
   process: string | null
   varietal: string | null
   roast: number | null
+  /** Missing on records kept in the change log before the page was. */
+  page_url?: string | null
   kind: 'coffee' | 'tea'
   created_by: string | null
   created_at: number
@@ -456,6 +495,7 @@ const editable = (row: StoredBrewable): EditBrewable => ({
   process: row.process,
   varietal: row.varietal,
   roast: row.roast,
+  pageUrl: row.page_url ?? null,
 })
 
 export type EditResult =
@@ -502,7 +542,7 @@ export async function editBrewable(
       .prepare(
         `UPDATE brewables SET name = ?2, name_key = ?3, roaster = ?4,
            roaster_key = ?5, roaster_region = ?6, origin = ?7, process = ?8,
-           varietal = ?9, roast = ?10, updated_at = ?11
+           varietal = ?9, roast = ?10, updated_at = ?11, page_url = ?12
          WHERE id = ?1`,
       )
       .bind(
@@ -517,6 +557,7 @@ export async function editBrewable(
         input.varietal,
         input.roast,
         now,
+        input.pageUrl ?? null,
       ),
     // The new spelling is this coffee's own now, whatever it pointed to.
     db
@@ -604,7 +645,8 @@ export async function mergeBrewable(
            process = coalesce(process, ?4),
            varietal = coalesce(varietal, ?5),
            roast = coalesce(roast, ?6),
-           updated_at = ?7
+           updated_at = ?7,
+           page_url = coalesce(page_url, ?8)
          WHERE id = ?1`,
       )
       .bind(
@@ -615,6 +657,7 @@ export async function mergeBrewable(
         from.varietal,
         from.roast,
         now,
+        from.page_url ?? null,
       ),
     // Everything that led to the merged coffee now leads to the other one.
     db
@@ -747,7 +790,8 @@ export async function revertBrewableChange(
         .prepare(
           `UPDATE brewables SET name = ?2, name_key = ?3, roaster = ?4,
              roaster_key = ?5, roaster_region = ?6, origin = ?7,
-             process = ?8, varietal = ?9, roast = ?10, updated_at = ?11
+             process = ?8, varietal = ?9, roast = ?10, updated_at = ?11,
+             page_url = CASE WHEN ?12 = 1 THEN ?13 ELSE page_url END
            WHERE id = ?1`,
         )
         .bind(
@@ -762,6 +806,9 @@ export async function revertBrewableChange(
           before.varietal,
           before.roast,
           now,
+          // Changes logged before the page was kept say nothing about it.
+          'pageUrl' in before ? 1 : 0,
+          before.pageUrl ?? null,
         ),
       db
         .prepare(
@@ -798,8 +845,9 @@ export async function revertBrewableChange(
       .prepare(
         `INSERT INTO brewables (id, name, name_key, roaster, roaster_key,
            roaster_region, origin, process, varietal, roast, kind,
-           created_by, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+           created_by, created_at, updated_at, page_url)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+           ?15)`,
       )
       .bind(
         row.id,
@@ -816,6 +864,7 @@ export async function revertBrewableChange(
         row.created_by,
         row.created_at,
         now,
+        row.page_url ?? null,
       ),
     // Only recipes still where the merge put them go back.
     ...branchIds.map((branchId) =>

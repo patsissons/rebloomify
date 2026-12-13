@@ -30,10 +30,15 @@ const details = (changes: Partial<EditBrewable>): EditBrewable => ({
   process: null,
   varietal: null,
   roast: null,
+  pageUrl: null,
   ...changes,
 })
 
-async function recipeFor(name: string, roaster: string | null = null) {
+async function recipeFor(
+  name: string,
+  roaster: string | null = null,
+  pageUrl?: string | null,
+) {
   const made = await createBranch(
     db,
     {
@@ -55,6 +60,7 @@ async function recipeFor(name: string, roaster: string | null = null) {
         origin: null,
         process: null,
         varietal: null,
+        ...(pageUrl === undefined ? {} : { pageUrl }),
       },
     },
   )
@@ -302,5 +308,67 @@ describe('matchBrewables', () => {
   it('finds nothing for a name with no letters, or an unknown coffee', async () => {
     expect(await matchBrewables(db, '—', null)).toEqual([])
     expect(await matchBrewables(db, 'Nothing like it', null)).toEqual([])
+  })
+})
+
+describe('the roaster’s page belongs to the shared coffee', () => {
+  const PAGE = 'https://roaster.test/harvest-moon'
+
+  it('is set from the first recipe that gives one, and shown on every recipe for the coffee', async () => {
+    const first = await recipeFor('Harvest Moon', 'Agro', PAGE)
+    expect((await getBrewable(db, first.brewableId))?.pageUrl).toBe(PAGE)
+
+    // A recipe that says nothing about the page still shows the coffee's.
+    const second = await recipeFor('Harvest Moon', 'Agro')
+    expect(second.brewableId).toBe(first.brewableId)
+    expect((await getBranchSummary(db, second.branchId))?.coffee.pageUrl).toBe(
+      PAGE,
+    )
+    // Filling in a blank is not a correction, so nothing is logged.
+    expect(await listBrewableChanges(db, first.brewableId)).toEqual([])
+  })
+
+  it('is replaced, with a note in the change log, when a recipe gives another', async () => {
+    const first = await recipeFor('Harvest Moon', 'Agro', PAGE)
+    const other = 'https://roaster.test/harvest-moon-2026'
+    const second = await recipeFor('Harvest Moon', 'Agro', other)
+    expect((await getBrewable(db, first.brewableId))?.pageUrl).toBe(other)
+    expect((await getBranchSummary(db, first.branchId))?.coffee.pageUrl).toBe(
+      other,
+    )
+    expect(second.brewableId).toBe(first.brewableId)
+    const [change] = await listBrewableChanges(db, first.brewableId)
+    expect(change).toMatchObject({ kind: 'edit', fields: ['pageUrl'] })
+    // Putting that change back restores the page it replaced.
+    expect(await revertBrewableChange(db, change!.id)).toMatchObject({
+      ok: true,
+    })
+    expect((await getBrewable(db, first.brewableId))?.pageUrl).toBe(PAGE)
+  })
+
+  it('is not removed by a recipe that leaves it empty, nor set to anything but a public page', async () => {
+    const first = await recipeFor('Harvest Moon', 'Agro', PAGE)
+    await recipeFor('Harvest Moon', 'Agro', null)
+    expect((await getBrewable(db, first.brewableId))?.pageUrl).toBe(PAGE)
+    const plain = await recipeFor('Plain Coffee', null, 'http://roaster.test/x')
+    expect((await getBrewable(db, plain.brewableId))?.pageUrl).toBeNull()
+  })
+
+  it('can be corrected or removed from the coffee itself', async () => {
+    const { brewableId } = await recipeFor('Harvest Moon', 'Agro', PAGE)
+    await editBrewable(
+      db,
+      userId,
+      brewableId,
+      details({ name: 'Harvest Moon', roaster: 'Agro', pageUrl: null }),
+    )
+    expect((await getBrewable(db, brewableId))?.pageUrl).toBeNull()
+  })
+
+  it('is taken from a coffee merged in when the other has none', async () => {
+    const withPage = await recipeFor('Harvest Moon Lot 2', 'Agro', PAGE)
+    const kept = await recipeFor('Harvest Moon', 'Agro')
+    await mergeBrewable(db, userId, withPage.brewableId, kept.brewableId)
+    expect((await getBrewable(db, kept.brewableId))?.pageUrl).toBe(PAGE)
   })
 })

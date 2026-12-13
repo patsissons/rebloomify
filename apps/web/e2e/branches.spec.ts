@@ -1514,6 +1514,39 @@ test('the roaster’s page is saved with the recipe, and its photo is offered', 
   ).json()
   expect(saved.coffee.pageUrl).toBe('https://roaster.test/la-esperanza')
 
+  // The page belongs to the coffee: it is on the coffee's own page, and
+  // correcting it there changes what every recipe for it shows.
+  const coffee = await (
+    await page.request.get(`/api/reblooms/${saved.brewableId}`)
+  ).json()
+  expect(coffee.brewable.pageUrl).toBe('https://roaster.test/la-esperanza')
+  await page.goto(`/reblooms/${saved.brewableId}`)
+  await expect(page.getByTestId('brewable-page')).toHaveAttribute(
+    'href',
+    'https://roaster.test/la-esperanza',
+  )
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit this coffee' })
+  await edit.locator('#brewable-page-url').fill('https://roaster.test/moved')
+  await edit.getByRole('button', { name: 'Save details' }).click()
+  await expect(page.getByTestId('brewable-page')).toHaveAttribute(
+    'href',
+    'https://roaster.test/moved',
+  )
+  await expect(page.getByTestId('brewable-change').first()).toContainText(
+    'roaster’s page',
+  )
+  await page.goto(`/branches/${branchId}`)
+  await expect(page.getByTestId('roaster-page')).toHaveAttribute(
+    'href',
+    'https://roaster.test/moved',
+  )
+  // A new recipe for the coffee starts with its page filled in.
+  await page.goto(`/new?brewable=${saved.brewableId}`)
+  await expect(page.locator('#coffee-page-url')).toHaveValue(
+    'https://roaster.test/moved',
+  )
+
   // An address that is not a public https page is refused by the server.
   expect(
     (

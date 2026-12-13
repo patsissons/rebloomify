@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
+  isPageUrl,
   describeBrewableChange,
   formatRating,
   ROAST_LABELS,
@@ -74,6 +75,20 @@ export function BrewablePage() {
           </p>
         )}
         {facts && <p className="text-muted-foreground text-sm">{facts}</p>}
+        {brewable.pageUrl && isPageUrl(brewable.pageUrl) && (
+          <p className="text-sm">
+            <a
+              href={brewable.pageUrl}
+              data-testid="brewable-page"
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              className="underline"
+            >
+              {brewable.roaster ? `${brewable.roaster}’s` : 'The roaster’s'}{' '}
+              page for it
+            </a>
+          </p>
+        )}
         {brewable.createdBy && (
           <p data-testid="brewable-added-by" className="text-sm">
             Added by{' '}

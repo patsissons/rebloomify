@@ -1,3 +1,4 @@
+import { isPageUrl } from './urls'
 import { z } from 'zod'
 
 /**
@@ -22,6 +23,8 @@ export const brewableSchema = z.object({
   /** Brews logged across all of its recipes, and their average rating. */
   brews: z.number().int().default(0),
   rating: z.number().nullable().default(null),
+  /** The roaster's own page for this coffee, when someone has given it. */
+  pageUrl: z.string().nullable().default(null),
   /**
    * Who added it (the first person to save a recipe for it), when known.
    * Only they can merge it with another.
@@ -93,6 +96,17 @@ export const editBrewableSchema = z.object({
   varietal: detail,
   /** 1 (light) to 5 (dark). */
   roast: z.number().int().min(1).max(5).nullable(),
+  /** The roaster's own page for it: a public https address, or none. */
+  pageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .nullable()
+    .transform((value) => value || null)
+    .refine((value) => value === null || isPageUrl(value), {
+      message: 'Give a full https address',
+    })
+    .default(null),
 })
 export type EditBrewable = z.infer<typeof editBrewableSchema>
 
@@ -108,6 +122,7 @@ export const BREWABLE_FIELD_LABELS: Record<keyof EditBrewable, string> = {
   process: 'process',
   varietal: 'variety',
   roast: 'roast',
+  pageUrl: 'roaster’s page',
 }
 
 /** One correction to a shared coffee: who changed what, or merged what in. */

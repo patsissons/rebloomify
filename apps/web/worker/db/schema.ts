@@ -158,6 +158,8 @@ export const brewables = sqliteTable(
     process: text('process'),
     varietal: text('varietal'),
     roast: integer('roast'),
+    /** The roaster's own page for this coffee (a public https address). */
+    pageUrl: text('page_url'),
     /** Teas are kept alongside coffees. */
     kind: text('kind', { enum: ['coffee', 'tea'] })
       .notNull()
