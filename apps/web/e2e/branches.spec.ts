@@ -609,7 +609,7 @@ test('fill in the coffee details from a photo of the bag', async ({ page }) => {
   await expect(card.getByTestId('ai-status')).toHaveText('Not connected')
   await expect(
     card.getByRole('link', { name: 'Connect with OpenRouter' }),
-  ).toHaveAttribute('href', '/api/ai/connect/openrouter?return_to=/settings')
+  ).toHaveAttribute('href', '/api/ai/connect/openrouter?return_to=%2Fsettings')
   const start = await page.request.get(
     '/api/ai/connect/openrouter?return_to=/settings',
     { maxRedirects: 0 },
@@ -1005,4 +1005,89 @@ test('a scanned bag is matched to its coffee, and a recipe is drafted from the r
     ).status(),
   ).toBe(401)
   await visitor.close()
+})
+
+test('start a new recipe from one photo of the bag, connecting AI on the way', async ({
+  page,
+  browser,
+}) => {
+  // Signed out, the option is explained and asks for an account.
+  await page.goto('/new')
+  const card = page.getByTestId('start-from-photo')
+  const start = card.getByRole('button', {
+    name: 'Start from a photo of the bag',
+  })
+  await expect(card).toContainText('Have the bag in front of you?')
+  await expect(start).toBeDisabled()
+  await expect(card.getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+  // Signed in with no AI account: the card walks through connecting one,
+  // and the approval page comes back to this page.
+  await page.request.post(`/api/dev/login?as=photostart${Date.now()}`)
+  await page.goto('/new')
+  const connect = card.getByTestId('start-from-photo-connect')
+  await expect(connect).toContainText('First, connect an AI account (once)')
+  await expect(start).toBeDisabled()
+  const link = connect.getByRole('link', { name: 'Connect with OpenRouter' })
+  await expect(link).toHaveAttribute(
+    'href',
+    '/api/ai/connect/openrouter?return_to=%2Fnew',
+  )
+  const begun = await page.request.get(
+    '/api/ai/connect/openrouter?return_to=%2Fnew',
+    { maxRedirects: 0 },
+  )
+  expect(begun.status()).toBe(302)
+  await page.goto('/api/ai/callback?code=dev-code')
+  await expect(page).toHaveURL(/\/new\?ai=connected$/)
+  await expect(connect).toHaveCount(0)
+  await expect(card.getByRole('status')).toContainText(
+    'Your AI account is connected. Now take or choose a photo of the bag.',
+  )
+  await expect(start).toBeEnabled()
+
+  // One photo fills in the coffee, names the recipe and drafts it.
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+  await card
+    .getByLabel('Photo of the bag to start from')
+    .setInputFiles('e2e/fixtures/bag.png')
+  await expect(card.getByRole('status')).toContainText(
+    'The details and the recipe below are filled in from the photo. Drafted from the roaster’s advice.',
+  )
+  await expect(
+    card.getByRole('link', { name: 'La Esperanza brew guide' }),
+  ).toBeVisible()
+  await expect(page.getByLabel('Recipe name')).toHaveValue(
+    'La Esperanza Lot 12',
+  )
+  await expect(page.getByLabel('Coffee', { exact: true })).toHaveValue(
+    'La Esperanza Lot 12',
+  )
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('16')
+  await expect(page.getByRole('img', { name: 'The coffee bag' })).toBeVisible()
+  // Undo brings back the recipe the draft replaced.
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('15')
+
+  // Pasting a key connects without leaving the page.
+  const other = await browser.newContext()
+  await other.request.post(`/api/dev/login?as=photokey${Date.now()}`)
+  const otherPage = await other.newPage()
+  await otherPage.goto('/new')
+  const otherCard = otherPage.getByTestId('start-from-photo')
+  await otherCard
+    .getByLabel('Or paste an existing API key')
+    .fill('dev-openrouter-key')
+  await otherCard.getByRole('button', { name: 'Save key' }).click()
+  await expect(
+    otherCard.getByRole('button', { name: 'Start from a photo of the bag' }),
+  ).toBeEnabled()
+  await expect(otherCard.getByRole('status')).toContainText(
+    'Your AI account is connected',
+  )
+  await other.close()
+
+  // Not offered when the recipe is for a coffee that is already chosen.
+  await page.goto('/remix/link')
+  await expect(page.getByTestId('start-from-photo')).toHaveCount(0)
 })

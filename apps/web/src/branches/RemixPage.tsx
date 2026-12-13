@@ -9,6 +9,7 @@ import {
   STARTER_RECIPE,
   STARTER_TEA_RECIPE,
   studioRangeIssues,
+  type Brewable,
   type Coffee,
   type IngestFailure,
   type CoffeeDetails,
@@ -35,6 +36,7 @@ import { RecipeEditor } from '@/recipes/RecipeEditor'
 import { signInUrl, useSession } from '@/session/SessionContext'
 import { CoffeeDetailsFields } from './CoffeeDetailsFields'
 import { DraftRecipe } from './DraftRecipe'
+import { StartFromPhoto } from './StartFromPhoto'
 
 /** What the editor starts from, whichever way it was opened. */
 interface RemixBase {
@@ -325,6 +327,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
   const [brewableId, setBrewableId] = useState(base.brewableId)
   const [description, setDescription] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
+  // Coffees already here that a scanned bag looks like.
+  const [matches, setMatches] = useState<Brewable[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -395,6 +399,28 @@ function RemixEditor({ base }: { base: RemixBase }) {
 
   return (
     <section aria-label="Remix recipe" className="flex flex-col gap-6">
+      {scratch && !base.brewableId && (
+        <StartFromPhoto
+          tea={tea}
+          onPhoto={setPhoto}
+          onScan={(scan, found) => {
+            // Only what the label showed is filled in; the rest is kept.
+            setCoffee((current) => ({
+              ...current,
+              ...Object.fromEntries(
+                Object.entries(scan).filter(([, text]) => text !== null),
+              ),
+            }))
+            setMatches(found)
+            // Name the recipe after the coffee unless it was named already.
+            if (scan.name?.trim() && title === base.title) {
+              setTitle(scan.name.trim().slice(0, 120))
+            }
+          }}
+          // Its own step, so Undo brings back the recipe it replaced.
+          onDraft={(draft) => setRecipe(draft, { separate: true })}
+        />
+      )}
       <header className="flex flex-col gap-1">
         <h2 className="text-2xl font-semibold tracking-tight">
           {scratch
@@ -494,6 +520,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
               brewableId={brewableId}
               onBrewableId={setBrewableId}
               tea={tea}
+              matches={matches}
+              onMatches={setMatches}
             />
           )}
           {!ownBranch && user && (

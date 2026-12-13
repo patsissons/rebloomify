@@ -11,6 +11,48 @@ const PROBLEMS = {
   failed: 'A recipe could not be drafted. Please try again.',
 } as const
 
+/** What a draft was based on: whether advice was found, notes, sources. */
+export function DraftResult({
+  draft,
+  tea,
+  lead,
+}: {
+  draft: RecipeDraft
+  tea: boolean
+  /** Said first, when more than the recipe was filled in. */
+  lead?: string
+}) {
+  const what = tea ? 'tea' : 'coffee'
+  return (
+    <div role="status" className="flex flex-col gap-1">
+      <p className="font-medium">
+        {lead && `${lead} `}
+        {draft.foundGuidance
+          ? `Drafted from the ${tea ? 'producer' : 'roaster'}’s advice.`
+          : `No advice for this exact ${what} was found, so this is drafted from similar ones.`}{' '}
+        Check it before saving; Undo brings back the recipe it replaced.
+      </p>
+      {draft.notes && <p>{draft.notes}</p>}
+      {draft.sources.length > 0 && (
+        <ul aria-label="Sources" className="list-disc pl-5">
+          {draft.sources.map((source) => (
+            <li key={source.url}>
+              <a
+                href={source.url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="underline"
+              >
+                {source.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /**
  * Draft a recipe for the coffee named in the details, from what a web
  * search finds about it (the roaster's own brewing advice above all). It
@@ -92,33 +134,7 @@ export function DraftRecipe({
           ? `Searches the web for the ${tea ? 'producer' : 'roaster'}’s brewing advice and turns it into a recipe for the Studio. It replaces the recipe in the editor, and costs a few cents on your AI account.`
           : `Fill in the ${what}’s name or ${tea ? 'producer' : 'roaster'} first.`}
       </p>
-      {state.kind === 'done' && (
-        <div role="status" className="flex flex-col gap-1">
-          <p className="font-medium">
-            {state.draft.foundGuidance
-              ? `Drafted from the ${tea ? 'producer' : 'roaster'}’s advice.`
-              : `No advice for this exact ${what} was found, so this is drafted from similar ones.`}{' '}
-            Check it before saving; Undo brings back the recipe it replaced.
-          </p>
-          {state.draft.notes && <p>{state.draft.notes}</p>}
-          {state.draft.sources.length > 0 && (
-            <ul aria-label="Sources" className="list-disc pl-5">
-              {state.draft.sources.map((source) => (
-                <li key={source.url}>
-                  <a
-                    href={source.url}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow"
-                    className="underline"
-                  >
-                    {source.title}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {state.kind === 'done' && <DraftResult draft={state.draft} tea={tea} />}
       {state.kind === 'problem' && (
         <p role="alert" className="text-destructive">
           {state.message}

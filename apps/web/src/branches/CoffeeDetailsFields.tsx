@@ -90,6 +90,8 @@ export function CoffeeDetailsFields({
   brewableId = null,
   onBrewableId,
   tea = false,
+  matches,
+  onMatches,
 }: {
   value: CoffeeDetails
   onChange: (value: CoffeeDetails) => void
@@ -104,9 +106,16 @@ export function CoffeeDetailsFields({
   onBrewableId?: (brewableId: string | null) => void
   /** Word the fields for a tea recipe. */
   tea?: boolean
+  /**
+   * Coffees already here that a scanned bag looks like, when the owner of
+   * this form also scans bags itself. Otherwise this keeps its own.
+   */
+  matches?: Brewable[]
+  onMatches?: (matches: Brewable[]) => void
 }) {
-  // Coffees already here that the scanned bag looks like.
-  const [scanMatches, setScanMatches] = useState<Brewable[]>([])
+  const [ownMatches, setOwnMatches] = useState<Brewable[]>([])
+  const scanMatches = matches ?? ownMatches
+  const setScanMatches = onMatches ?? setOwnMatches
   /** Keep the recipe with a shared coffee: its spelling, blanks filled in. */
   const pick = (coffee: Brewable) => {
     onChange({
@@ -127,13 +136,13 @@ export function CoffeeDetailsFields({
       <BagPhoto
         photo={photo}
         onPhoto={onPhoto}
-        onScan={(scan, matches) => {
+        onScan={(scan, similar) => {
           // Only what the label showed is filled in; the rest is kept.
           const found = Object.fromEntries(
             Object.entries(scan).filter(([, text]) => text !== null),
           )
           onChange({ ...value, ...found })
-          setScanMatches(onBrewableId ? matches : [])
+          setScanMatches(onBrewableId ? similar : [])
         }}
       />
       {scanMatches.length > 0 && !brewableId && (
