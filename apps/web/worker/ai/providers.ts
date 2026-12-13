@@ -4,6 +4,7 @@ import type {
   LabelScan,
   RecipeDraft,
 } from '@rebloomify/core'
+import type { DraftContext } from './context'
 import * as openrouter from './openrouter'
 
 /**
@@ -22,11 +23,15 @@ export interface AiProvider {
     apiKey: string,
     imageDataUrl: string,
   ): Promise<LabelScan>
-  /** Draft a recipe from a web search about the coffee. Throws AiError. */
+  /**
+   * Draft a recipe from a web search about the coffee, the roaster's page
+   * and similar coffees' recipes. Throws AiError.
+   */
   draftRecipe(
     fetcher: typeof fetch,
     apiKey: string,
     input: DraftRecipeRequest,
+    context?: DraftContext,
   ): Promise<RecipeDraft>
   /** Present when the provider has a "connect your account" approval flow. */
   oauth?: {

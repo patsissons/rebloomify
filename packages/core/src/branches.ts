@@ -35,6 +35,8 @@ export const coffeeDetailsSchema = z.object({
   origin: detail,
   process: detail.default(null),
   varietal: detail.default(null),
+  /** 1 (light) to 5 (dark). Left out, the roast already stored is kept. */
+  roast: z.number().int().min(1).max(5).nullable().optional(),
 })
 export type CoffeeDetails = z.infer<typeof coffeeDetailsSchema>
 

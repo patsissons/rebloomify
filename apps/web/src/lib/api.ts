@@ -53,7 +53,7 @@ import {
   type HubShare,
   type IngestFailure,
   type LabelScan,
-  type DraftRecipeRequest,
+  draftRecipeRequestSchema,
   type RecipeDraft,
   type Iteration,
   type Recipe,
@@ -156,6 +156,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly reason: string | null,
+    /** What went wrong in words, when the server said. */
+    readonly detail: string | null = null,
   ) {
     super(`Request failed (${status})`)
   }
@@ -173,10 +175,13 @@ async function send(
   })
   const data: unknown = await response.json().catch(() => null)
   if (!response.ok) {
-    const reason = z.object({ error: z.string() }).safeParse(data)
+    const reason = z
+      .object({ error: z.string(), detail: z.string().optional() })
+      .safeParse(data)
     throw new ApiError(
       response.status,
       reason.success ? reason.data.error : null,
+      reason.success ? (reason.data.detail ?? null) : null,
     )
   }
   return data
@@ -458,20 +463,26 @@ export async function scanBagLabel(image: string): Promise<LabelScanOutcome> {
 }
 
 export type RecipeDraftOutcome =
-  { ok: true; draft: RecipeDraft } | { ok: false; reason: AiProblem }
+  | { ok: true; draft: RecipeDraft }
+  /** `detail` is what the AI provider or the model said went wrong. */
+  | { ok: false; reason: AiProblem; detail: string | null }
 
 /**
  * Draft a recipe for a coffee from what a web search finds about it, with
  * the user's own AI account. Nothing is stored.
  */
 export async function draftRecipe(
-  coffee: DraftRecipeRequest,
+  coffee: z.input<typeof draftRecipeRequestSchema>,
 ): Promise<RecipeDraftOutcome> {
   try {
     const body = await send('POST', '/api/ai/draft-recipe', coffee)
     return { ok: true, draft: recipeDraftSchema.parse(body) }
   } catch (error) {
-    return { ok: false, reason: aiProblem(error) }
+    return {
+      ok: false,
+      reason: aiProblem(error),
+      detail: error instanceof ApiError ? error.detail : null,
+    }
   }
 }
 

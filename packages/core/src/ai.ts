@@ -31,6 +31,15 @@ export const labelScanSchema = z.object({
   origin: field,
   process: field,
   varietal: field,
+  /** 1 (light) to 5 (dark), when the bag states the roast. */
+  roast: z
+    .preprocess(
+      (value) => (typeof value === 'string' ? Number(value) : value),
+      z.number().int().min(1).max(5),
+    )
+    .nullable()
+    .catch(null)
+    .default(null),
 })
 export type LabelScan = z.infer<typeof labelScanSchema>
 
@@ -112,6 +121,15 @@ const draftDetail = z
   .nullish()
   .transform((value) => value || null)
 
+/** Whether an address is one a roaster's page could be read from. */
+export function isPageUrl(value: string): boolean {
+  // https, a host name ending in a word (so not a numeric address), no
+  // sign-in details, and nothing with spaces in it.
+  return /^https:\/\/([a-z0-9-]+\.)+[a-z][a-z0-9-]*(:\d+)?([/?#]\S*)?$/i.test(
+    value,
+  )
+}
+
 /**
  * Body of `POST /api/ai/draft-recipe`: the coffee or tea to draft a recipe
  * for. It needs at least a name or a roaster to search for.
@@ -124,6 +142,21 @@ export const draftRecipeRequestSchema = z
     origin: draftDetail,
     process: draftDetail,
     varietal: draftDetail,
+    /** 1 (light) to 5 (dark). */
+    roast: z.number().int().min(1).max(5).nullish().default(null),
+    /**
+     * The roaster's own page for this coffee, if the person has it. It is
+     * read and handed to the model alongside what the search finds.
+     */
+    url: z
+      .string()
+      .trim()
+      .max(500)
+      .nullish()
+      .transform((value) => value || null)
+      .refine((value) => value === null || isPageUrl(value), {
+        message: 'Give a full https address',
+      }),
   })
   .refine((body) => body.name !== null || body.roaster !== null, {
     message: 'Give a name or a roaster',
@@ -149,6 +182,17 @@ export const recipeDraftSchema = z.object({
   /** Whether the roaster's own advice for this coffee was found. */
   foundGuidance: z.boolean(),
   sources: z.array(draftSourceSchema),
+  /**
+   * Similar coffees here whose recipes were shown to the model, so the
+   * draft suits the machine as well as the roaster's advice.
+   */
+  basedOn: z
+    .array(z.object({ brewableId: z.string(), label: z.string() }))
+    .default([]),
+  /** False when the web search failed and the draft was made without it. */
+  searched: z.boolean().default(true),
+  /** Why the roaster's page that was given could not be used, if so. */
+  pageProblem: z.string().nullable().default(null),
 })
 export type RecipeDraft = z.infer<typeof recipeDraftSchema>
 

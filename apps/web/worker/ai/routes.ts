@@ -15,6 +15,7 @@ import {
 } from '../auth/sessions'
 import { matchBrewables } from '../brewables/store'
 import { seal, unseal } from '../hub/crypto'
+import { readPage, similarRecipes } from './context'
 import { AiError } from './openrouter'
 import { PROVIDERS } from './providers'
 
@@ -97,7 +98,10 @@ export function aiRoutes(
       return c.json({ error: 'not-connected' }, 409)
     }
     if (error.status === 402) return c.json({ error: 'no-credit' }, 402)
-    return c.json({ error: fallback }, 502)
+    // What went wrong, for the person (it is their own account) and for
+    // the logs. Provider messages do not contain the key.
+    console.warn(`${fallback}: ${error.message}`)
+    return c.json({ error: fallback, detail: error.message.slice(0, 500) }, 502)
   }
 
   routes.use('/ai/*', async (c, next) => {
@@ -244,13 +248,23 @@ export function aiRoutes(
     const connection = await connected(c, user.id)
     if (!connection) return c.json({ error: 'not-connected' }, 409)
     try {
-      return c.json(
-        await PROVIDERS[connection.provider].draftRecipe(
-          aiFetcher,
-          connection.key,
-          body.data,
-        ),
+      const [page, similar] = await Promise.all([
+        body.data.url
+          ? readPage(aiFetcher, body.data.url, body.data.name)
+          : null,
+        similarRecipes(c.env.DB, body.data),
+      ])
+      const draft = await PROVIDERS[connection.provider].draftRecipe(
+        aiFetcher,
+        connection.key,
+        body.data,
+        {
+          page: page && 'text' in page ? page : null,
+          pageProblem: page && 'problem' in page ? page.problem : null,
+          similar,
+        },
       )
+      return c.json(draft)
     } catch (error) {
       return failure(c, user.id, error, 'draft-failed')
     }

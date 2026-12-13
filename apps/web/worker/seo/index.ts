@@ -22,7 +22,8 @@ import {
 export const SITE_ORIGIN = 'https://rebloomify.com'
 
 /** Pages about the signed-in person, or tools with nothing to index. */
-const PRIVATE = /^\/(me|settings|new|compare|remix(\/.*)?)\/?$/
+const PRIVATE =
+  /^\/(me|settings|new|compare|remix(\/.*)?|recipes\/entry\/[^/]+)\/?$/
 
 /**
  * What to put into the page at this address before sending it, or null to

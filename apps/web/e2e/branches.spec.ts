@@ -177,7 +177,7 @@ test('remix a catalogue recipe, save iterations and compare them', async ({
   ).toHaveAttribute('href', 'https://share-h5.xbloom.com/?id=TESTPUB1%3D%3D')
 
   // A second iteration on the same branch.
-  await page.getByRole('link', { name: 'Remix this iteration' }).click()
+  await page.getByRole('link', { name: 'Edit this recipe' }).click()
   await expect(
     page.getByRole('heading', {
       name: 'New iteration: Guji, finer and hotter',
@@ -317,7 +317,7 @@ test('write a recipe from scratch, then favourite a specific iteration of it', a
   await expect(page.getByText('xPod').first()).toBeVisible()
 
   // Add a second iteration, then favourite the first one specifically.
-  await page.getByRole('link', { name: 'Remix this iteration' }).click()
+  await page.getByRole('link', { name: 'Edit this recipe' }).click()
   await page.getByLabel('Grind', { exact: true }).fill('50')
   await page.getByRole('button', { name: 'Save iteration' }).click()
   await expect(page.getByRole('heading', { name: 'Iteration 2' })).toBeVisible()
@@ -650,6 +650,8 @@ test('fill in the coffee details from a photo of the bag', async ({ page }) => {
   await expect(page.getByLabel('Growing region')).toHaveValue('Huila, Colombia')
   await expect(page.getByLabel('Process')).toHaveValue('Washed')
   await expect(page.getByLabel('Variety')).toHaveValue('Typed by hand')
+  // The roast shown on the bag sets the roast (3 is Medium).
+  await expect(page.getByLabel('Roast', { exact: true })).toHaveValue('3')
 
   // The scanned details are saved with the recipe.
   await page.getByLabel('Recipe name').fill(`Scanned ${Date.now()}`)
@@ -1090,4 +1092,169 @@ test('start a new recipe from one photo of the bag, connecting AI on the way', a
   // Not offered when the recipe is for a coffee that is already chosen.
   await page.goto('/remix/link')
   await expect(page.getByTestId('start-from-photo')).toHaveCount(0)
+})
+
+test('draft again on your own recipe, with the roaster’s page and a clear reason when it fails', async ({
+  page,
+}) => {
+  const number = Date.now()
+  await page.request.post(`/api/dev/login?as=redrafter${number}`)
+  await page.request.put('/api/ai/key', {
+    data: { provider: 'openrouter', key: 'dev-openrouter-key' },
+  })
+
+  // A failed draft says what the AI provider said, on both tries.
+  await page.goto('/new')
+  const draft = page.getByTestId('draft-recipe')
+  await page.getByLabel('Coffee', { exact: true }).fill('Overloaded')
+  await draft
+    .getByRole('button', { name: 'Draft a recipe for this coffee' })
+    .click()
+  await expect(draft.getByRole('alert')).toContainText(
+    'A recipe could not be drafted',
+  )
+  await expect(draft.getByTestId('draft-problem-detail')).toHaveText(
+    'What went wrong: With a web search: OpenRouter responded 503: The model is overloaded. Without one: OpenRouter responded 503: The model is overloaded',
+  )
+
+  // When only the web search fails, the draft is made without it.
+  await page.getByLabel('Coffee', { exact: true }).fill('Searchless')
+  await draft
+    .getByRole('button', { name: 'Draft a recipe for this coffee' })
+    .click()
+  await expect(draft.getByRole('status')).toContainText(
+    'The web search did not work this time, so this was drafted without one.',
+  )
+
+  // Save a recipe with the roast set, then come back to it as its owner.
+  await page.getByLabel('Recipe name').fill(`Redraft ${number}`)
+  await page
+    .getByLabel('Coffee', { exact: true })
+    .fill(`Redraft coffee ${number}`)
+  await page.getByLabel('Roaster', { exact: true }).fill('Bright Side Roasters')
+  await page.getByLabel('Roast', { exact: true }).selectOption('5')
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+  await expect(page).toHaveURL(/\/branches\//)
+  const branchId = page.url().split('/branches/')[1]!.split('?')[0]!
+  const branch = await (
+    await page.request.get(`/api/branches/${branchId}`)
+  ).json()
+  expect(branch.coffee.roast).toBe(5)
+  const coffee = await (
+    await page.request.get(`/api/reblooms/${branch.brewableId}`)
+  ).json()
+  expect(coffee.brewable.roast).toBe(5)
+
+  // The owner edits the recipe, and can draft it again there. An address
+  // that is not a page is refused before anything is sent.
+  await page.getByRole('link', { name: 'Edit this recipe' }).click()
+  await expect(
+    page.getByRole('heading', { name: `New iteration: Redraft ${number}` }),
+  ).toBeVisible()
+  const again = draft.getByRole('button', {
+    name: 'Draft a recipe for this coffee',
+  })
+  const address = draft.getByLabel(/The roaster’s page for this coffee/)
+  await address.fill('roaster.test/la-esperanza')
+  await expect(again).toBeDisabled()
+  await expect(draft).toContainText('Give the full address')
+
+  // A page that cannot be read does not stop the draft, and is mentioned.
+  await address.fill('https://roaster.test/missing')
+  await again.click()
+  await expect(draft.getByTestId('draft-page-problem')).toHaveText(
+    'The page you gave was not used: The page answered with an error (404).',
+  )
+
+  // A page that can be read is the first source.
+  await address.fill('https://roaster.test/la-esperanza')
+  await again.click()
+  await expect(draft.getByRole('status')).toContainText(
+    'Read from the page given.',
+  )
+  const sources = draft.getByRole('list', { name: 'Sources' })
+  await expect(sources.getByRole('link').first()).toHaveAttribute(
+    'href',
+    'https://roaster.test/la-esperanza',
+  )
+  await expect(draft.getByTestId('draft-page-problem')).toHaveCount(0)
+  await expect(page.getByLabel('Dose (g)')).toHaveValue('16')
+  await page.getByRole('button', { name: 'Save iteration' }).click()
+  await expect(page).toHaveURL(/\/branches\//)
+  await expect(page.getByText('Iteration 2').first()).toBeVisible()
+})
+
+test('view a catalogue recipe without keeping it', async ({
+  page,
+  request,
+}) => {
+  // A recipe nobody has acted on yet.
+  const number = Date.now() % 1e9
+  const title = `Viewable ${number}`
+  const seeded = await request.post('/api/dev/seed', {
+    data: [
+      {
+        communityRecipeId: 800000000 + number,
+        recipeId: 700000000 + number,
+        recipeName: title,
+        userName: 'View Roasters',
+        official: 1,
+        model: 'Studio',
+        cupTypeInt: 2,
+        type: 'Single Origin',
+        roast: 2,
+        origin: ['Kenya'],
+        varietal: ['SL28'],
+        process: ['Washed'],
+        flavor: ['Blackcurrant'],
+        likesCount: 1,
+        dose: 15,
+        grinderSize: 60,
+        rpm: 60,
+        pourCount: 3,
+        grandWater: 14,
+        shareRecipeLink: `https://share-h5.xbloom.com/?id=TESTDYN${number}`,
+      },
+    ],
+  })
+  expect(seeded.ok()).toBe(true)
+
+  await page.request.post(`/api/dev/login?as=viewer${number}`)
+  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  const card = page.getByTestId('recipe-card').filter({ hasText: title })
+  await card.getByRole('button', { name: `View ${title}` }).click()
+  await expect(page).toHaveURL(/\/recipes\/entry\/\d+$/)
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  await expect(page.getByText('as published on xBloom')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Recipe' })).toContainText(
+    'Ratio',
+  )
+
+  // Looking stored nothing.
+  const id = Number(page.url().split('/').at(-1))
+  const listed = await (
+    await request.get(`/api/catalog?q=${encodeURIComponent(title)}`)
+  ).json()
+  const found = listed.items[0]
+  expect(found.id).toBe(id)
+  expect(found.branchId).toBeNull()
+
+  // From here it can be remixed.
+  await page.getByRole('link', { name: 'Remix this recipe' }).click()
+  await expect(page).toHaveURL(new RegExp(`/remix/entry/${id}$`))
+
+  // Once it is stored (favouriting does that), View opens its own page.
+  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  await card.getByRole('button', { name: /favourite/i }).click()
+  await expect(card.getByTestId('favourite-count')).toHaveText('1')
+  await page.reload()
+  await card.getByRole('button', { name: `View ${title}` }).click()
+  await expect(page).toHaveURL(/\/branches\//)
+
+  // Signed out, viewing asks for an account.
+  const visitor = await page.context().browser()!.newContext()
+  const visitorPage = await visitor.newPage()
+  await visitorPage.goto(`/recipes/entry/${id}`)
+  await expect(visitorPage).toHaveURL(/\/branches\/|\/recipes\/entry\//)
+  await visitor.close()
 })

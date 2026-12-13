@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   brewableKey,
   brewableLabel,
+  ROAST_LABELS,
   type CoffeeDetails,
   type Brewable,
 } from '@rebloomify/core'
@@ -11,8 +12,10 @@ import { useDebounced } from '@/lib/useDebounced'
 import { useLoad } from '@/lib/useLoad'
 import { BagPhoto } from './ScanBag'
 
+type TextField = Exclude<keyof CoffeeDetails, 'roast'>
+
 const FIELDS: {
-  key: keyof CoffeeDetails
+  key: TextField
   label: string
   placeholder: string
 }[] = [
@@ -33,7 +36,7 @@ const FIELDS: {
 ]
 
 /** What the same fields are called for a tea. */
-const TEA_LABELS: Partial<Record<keyof CoffeeDetails, string>> = {
+const TEA_LABELS: Partial<Record<TextField, string>> = {
   name: 'Tea',
   roaster: 'Producer',
   roasterRegion: 'Producer location',
@@ -125,6 +128,7 @@ export function CoffeeDetailsFields({
       origin: value.origin || coffee.origin,
       process: value.process || coffee.process,
       varietal: value.varietal || coffee.varietal,
+      roast: value.roast ?? coffee.roast,
     })
     onBrewableId?.(coffee.id)
   }
@@ -240,6 +244,31 @@ export function CoffeeDetailsFields({
             ))}
         </div>
       ))}
+      {!tea && (
+        <div className="flex flex-col gap-1 text-sm">
+          <label htmlFor="coffee-roast" className="text-muted-foreground">
+            Roast
+          </label>
+          <select
+            id="coffee-roast"
+            className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+            value={value.roast ?? ''}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                roast: event.target.value ? Number(event.target.value) : null,
+              })
+            }
+          >
+            <option value="">Not known</option>
+            {Object.entries(ROAST_LABELS).map(([level, name]) => (
+              <option key={level} value={level}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
     </fieldset>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 import {
   AI_PROVIDERS,
+  isPageUrl,
   type Brewable,
   type LabelScan,
   type Recipe,
@@ -13,7 +14,12 @@ import { photoToDataUrl } from '@/lib/image'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
 import { ConnectProvider } from '@/settings/ConnectProvider'
-import { DraftResult } from './DraftRecipe'
+import {
+  DraftProblem,
+  DraftResult,
+  draftRequest,
+  PageUrlField,
+} from './DraftRecipe'
 
 const PROBLEMS = {
   'not-connected': 'Your AI connection has ended. Set it up again in Settings.',
@@ -26,7 +32,7 @@ const PROVIDER = AI_PROVIDERS[0]
 type State =
   | { kind: 'idle' | 'reading' | 'drafting' }
   | { kind: 'done'; draft: RecipeDraft }
-  | { kind: 'problem'; message: string }
+  | { kind: 'problem'; message: string; detail?: string | null }
 
 /**
  * Start a new recipe from one photo of the bag: the label is read into the
@@ -53,6 +59,7 @@ export function StartFromPhoto({
   const connection = useLoad('ai-connection', fetchAiConnection, version)
   const input = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<State>({ kind: 'idle' })
+  const [url, setUrl] = useState('')
   // Seen without a connection on this visit, so one that appears is new.
   const [wasDisconnected, setWasDisconnected] = useState(false)
 
@@ -70,6 +77,7 @@ export function StartFromPhoto({
   if (ready && user && connection.status === 'ready' && !ai) return null
   const connected = Boolean(user && ai?.connected)
   const busy = state.kind === 'reading' || state.kind === 'drafting'
+  const badUrl = url.trim() !== '' && !isPageUrl(url.trim())
   if (user && ai && !ai.connected && !wasDisconnected) {
     setWasDisconnected(true)
   }
@@ -115,14 +123,9 @@ export function StartFromPhoto({
       return
     }
     setState({ kind: 'drafting' })
-    const drafted = await draftRecipe({
-      kind: tea ? 'tea' : 'coffee',
-      name: read.scan.name,
-      roaster: read.scan.roaster,
-      origin: read.scan.origin,
-      process: read.scan.process,
-      varietal: read.scan.varietal,
-    }).catch(() => ({ ok: false, reason: 'failed' }) as const)
+    const drafted = await draftRecipe(draftRequest(read.scan, tea, url)).catch(
+      () => ({ ok: false, reason: 'failed', detail: null }) as const,
+    )
     if (!drafted.ok) {
       setState({
         kind: 'problem',
@@ -130,6 +133,7 @@ export function StartFromPhoto({
           drafted.reason === 'failed'
             ? `The details below are filled in from the photo, but a recipe could not be drafted. Try “Draft a recipe for this ${what}” below.`
             : PROBLEMS[drafted.reason],
+        detail: drafted.detail,
       })
       return
     }
@@ -149,6 +153,14 @@ export function StartFromPhoto({
         and a recipe is drafted from the {maker}’s brewing advice, for you to
         check and save. It runs on your own AI account and costs a few cents.
       </p>
+      {connected && (
+        <PageUrlField
+          id="start-page-url"
+          value={url}
+          onChange={setUrl}
+          tea={tea}
+        />
+      )}
       <input
         ref={input}
         type="file"
@@ -169,7 +181,7 @@ export function StartFromPhoto({
       <Button
         type="button"
         className="self-start"
-        disabled={!connected || busy}
+        disabled={!connected || busy || badUrl}
         onClick={() => input.current?.click()}
       >
         <Camera aria-hidden="true" />
@@ -234,9 +246,7 @@ export function StartFromPhoto({
           </p>
         )}
       {state.kind === 'problem' && (
-        <p role="alert" className="text-destructive">
-          {state.message}
-        </p>
+        <DraftProblem message={state.message} detail={state.detail} />
       )}
     </section>
   )

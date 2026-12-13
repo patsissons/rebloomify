@@ -25,6 +25,10 @@ The catalogue is link-out only. A daily scheduled job (`apps/web/worker/catalog/
 
 Sources describe origin as free text in many spellings and languages. `growingRegions` in `packages/core/src/regions.ts` normalises it to a country (`Ethiopia`) and, where the text names a well-known area, a country and area (`Ethiopia/Guji`). An area always implies its country, a blend yields several countries, and recipes with no origin fall back to their title. Add spellings or areas to the table in that file; a resync applies them. Roaster location is not captured, and the sources' recipe lists do not say who roasted the coffee (a recipe's full record sometimes does: see Tea, below).
 
+## Looking at a catalogue recipe
+
+**View** on a catalogue card shows a recipe's settings and pours without changing or keeping it (`/recipes/entry/:id`, `EntryViewPage.tsx`). Like opening the remix editor, it fetches the recipe from xBloom for that one viewing and stores nothing, and it needs an account. A recipe that is already stored opens its own page (`/branches/:id`) instead.
+
 ## Branches and iterations
 
 A branch is a line of recipe iterations for one coffee, and an iteration is an immutable saved recipe (like a commit).
@@ -144,6 +148,10 @@ A recipe (branch) can carry one photo, normally of the coffee bag. It is added i
 The coffee details on a recipe can be filled in from a photo of the bag, and a recipe can be drafted from the roaster's brewing advice (`apps/web/worker/ai`, `apps/web/src/branches/ScanBag.tsx`).
 
 - **Start from a photo of the bag** (`StartFromPhoto.tsx`), at the top of the New recipe page, does both in one go: one photo is kept with the recipe, read into the coffee details (which also names the recipe), and turned into a drafted recipe, all left in the editor to check and save. Someone with no AI account connected is taken through connecting one inside the same card (`ConnectProvider.tsx`, shared with Settings): approving at the provider comes back to the page they were on, and pasting a key never leaves it. The two steps are still available separately further down the form.
+- **What a draft is made from** (`apps/web/worker/ai/context.ts`, `draftPrompt`): the coffee's details including its roast; the roaster's own page for it, when the person gives its address (read by the Worker, reduced to text and handed to the model as information, never instructions; only public `https` pages are fetched); a web search for the roaster's advice; and up to three recipes people here already brew for similar coffees (same process and roast first, then a shared growing region or variety), so the numbers suit the machine. The result says which pages and which similar coffees were used.
+- **When a draft fails.** If the request with the web search fails for any reason other than the account, it is tried once more without the search. If that fails too, the reply carries a `detail` with what the provider or the model said (for example the provider's error message, or how the model's reply began), which the form shows under "What went wrong". The same line goes to the Worker's log.
+- **Drafting again.** The draft panel is in the editor for every recipe, including a new iteration of your own (**Edit this recipe** on its page), so a recipe saved without a draft can be drafted later.
+- **Roast.** The bag scan reads the roast (1 light to 5 dark) from the words or the roast scale on the bag, and the coffee details have a Roast field, saved with the recipe and its shared coffee.
 - AI runs on each user's own provider account; ReBloomify pays for no AI usage. Providers are connector modules: described in `AI_PROVIDERS` (`packages/core/src/ai.ts`) and implemented behind the `AiProvider` interface in `apps/web/worker/ai/providers.ts`. OpenRouter is the first. A user has one connected provider at a time.
 - Connecting happens on the **Settings** page (`/settings`, "AI connections"): either approve access at the provider (OAuth PKCE: `GET /api/ai/connect/:provider`, then `/api/ai/callback`) or paste an existing API key (`PUT /api/ai/key`), which is checked with the provider before it is saved.
 - The key is stored encrypted under the same Worker secret as hub sessions (`HUB_SESSION_KEY`) and is deleted on disconnect or when OpenRouter rejects it.

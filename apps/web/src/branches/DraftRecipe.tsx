@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Sparkles } from 'lucide-react'
-import type { CoffeeDetails, Recipe, RecipeDraft } from '@rebloomify/core'
+import { Link } from 'react-router'
+import {
+  isPageUrl,
+  type CoffeeDetails,
+  type Recipe,
+  type RecipeDraft,
+} from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { draftRecipe, fetchAiConnection } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 
@@ -10,6 +17,80 @@ const PROBLEMS = {
   'no-credit': 'Your AI account is out of credit.',
   failed: 'A recipe could not be drafted. Please try again.',
 } as const
+
+/** What is sent to draft a recipe for the coffee in the form. */
+export const draftRequest = (
+  coffee: Partial<CoffeeDetails>,
+  tea: boolean,
+  url: string,
+) => ({
+  kind: tea ? ('tea' as const) : ('coffee' as const),
+  name: coffee.name ?? null,
+  roaster: coffee.roaster ?? null,
+  origin: coffee.origin ?? null,
+  process: coffee.process ?? null,
+  varietal: coffee.varietal ?? null,
+  roast: coffee.roast ?? null,
+  url: url.trim() || null,
+})
+
+/** An optional address of the roaster's own page for the coffee. */
+export function PageUrlField({
+  id,
+  value,
+  onChange,
+  tea,
+}: {
+  id: string
+  value: string
+  onChange: (value: string) => void
+  tea: boolean
+}) {
+  const invalid = value.trim() !== '' && !isPageUrl(value.trim())
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-muted-foreground text-xs">
+        The {tea ? 'producer' : 'roaster'}’s page for this{' '}
+        {tea ? 'tea' : 'coffee'} (optional)
+      </label>
+      <Input
+        id={id}
+        type="url"
+        inputMode="url"
+        value={value}
+        maxLength={500}
+        placeholder="https://…"
+        aria-invalid={invalid}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <p className="text-muted-foreground text-xs">
+        {invalid
+          ? 'Give the full address, starting with https://'
+          : 'If you have it, the page is read for its brewing advice, which makes the draft much more reliable.'}
+      </p>
+    </div>
+  )
+}
+
+/** Why a draft failed, with whatever the AI provider or the model said. */
+export function DraftProblem({
+  message,
+  detail,
+}: {
+  message: string
+  detail?: string | null
+}) {
+  return (
+    <div role="alert" className="text-destructive flex flex-col gap-1">
+      <p>{message}</p>
+      {detail && (
+        <p data-testid="draft-problem-detail" className="text-xs break-words">
+          What went wrong: {detail}
+        </p>
+      )}
+    </div>
+  )
+}
 
 /** What a draft was based on: whether advice was found, notes, sources. */
 export function DraftResult({
@@ -33,6 +114,17 @@ export function DraftResult({
         Check it before saving; Undo brings back the recipe it replaced.
       </p>
       {draft.notes && <p>{draft.notes}</p>}
+      {draft.pageProblem && (
+        <p data-testid="draft-page-problem">
+          The page you gave was not used: {draft.pageProblem}
+        </p>
+      )}
+      {!draft.searched && (
+        <p>
+          The web search did not work this time, so this was drafted without
+          one.
+        </p>
+      )}
       {draft.sources.length > 0 && (
         <ul aria-label="Sources" className="list-disc pl-5">
           {draft.sources.map((source) => (
@@ -49,31 +141,51 @@ export function DraftResult({
           ))}
         </ul>
       )}
+      {draft.basedOn.length > 0 && (
+        <p data-testid="draft-based-on">
+          Also shaped by recipes here for similar {what}s:{' '}
+          {draft.basedOn.map((item, index) => (
+            <span key={item.brewableId}>
+              {index > 0 && ', '}
+              <Link
+                to={`/reblooms/${item.brewableId}`}
+                target="_blank"
+                className="underline"
+              >
+                {item.label}
+              </Link>
+            </span>
+          ))}
+          .
+        </p>
+      )}
     </div>
   )
 }
 
 /**
- * Draft a recipe for the coffee named in the details, from what a web
- * search finds about it (the roaster's own brewing advice above all). It
- * runs on the user's own AI account. The draft replaces the recipe in the
- * editor, where it can be changed, or undone; nothing is saved by this.
+ * Draft a recipe for the coffee named in the details, from the roaster's
+ * brewing advice (their page, if its address is given, and what a web
+ * search finds) and from recipes here for similar coffees. It runs on the
+ * user's own AI account. The draft replaces the recipe in the editor,
+ * where it can be changed, or undone; nothing is saved by this.
  */
 export function DraftRecipe({
   coffee,
   tea,
   onDraft,
 }: {
-  coffee: CoffeeDetails
+  coffee: Partial<CoffeeDetails>
   tea: boolean
   onDraft: (recipe: Recipe) => void
 }) {
   const [version, setVersion] = useState(0)
   const connection = useLoad('ai-connection', fetchAiConnection, version)
+  const [url, setUrl] = useState('')
   const [state, setState] = useState<
     | { kind: 'idle' | 'working' }
     | { kind: 'done'; draft: RecipeDraft }
-    | { kind: 'problem'; message: string }
+    | { kind: 'problem'; message: string; detail: string | null }
   >({ kind: 'idle' })
 
   // Connecting AI happens in another tab; pick it up when this one is back.
@@ -89,17 +201,13 @@ export function DraftRecipe({
   if (!ai?.connected) return null
   const what = tea ? 'tea' : 'coffee'
   const named = Boolean(coffee.name?.trim() || coffee.roaster?.trim())
+  const badUrl = url.trim() !== '' && !isPageUrl(url.trim())
 
   async function draft() {
     setState({ kind: 'working' })
-    const result = await draftRecipe({
-      kind: tea ? 'tea' : 'coffee',
-      name: coffee.name,
-      roaster: coffee.roaster,
-      origin: coffee.origin,
-      process: coffee.process,
-      varietal: coffee.varietal,
-    }).catch(() => ({ ok: false, reason: 'failed' }) as const)
+    const result = await draftRecipe(draftRequest(coffee, tea, url)).catch(
+      () => ({ ok: false, reason: 'failed', detail: null }) as const,
+    )
     if (result.ok) {
       onDraft(result.draft.recipe)
       setState({ kind: 'done', draft: result.draft })
@@ -107,7 +215,11 @@ export function DraftRecipe({
       if (result.reason === 'not-connected') {
         setVersion((current) => current + 1)
       }
-      setState({ kind: 'problem', message: PROBLEMS[result.reason] })
+      setState({
+        kind: 'problem',
+        message: PROBLEMS[result.reason],
+        detail: result.detail,
+      })
     }
   }
 
@@ -116,12 +228,18 @@ export function DraftRecipe({
       data-testid="draft-recipe"
       className="flex flex-col gap-2 rounded-lg border p-3 text-sm"
     >
+      <PageUrlField
+        id="draft-page-url"
+        value={url}
+        onChange={setUrl}
+        tea={tea}
+      />
       <Button
         type="button"
         variant="outline"
         size="sm"
         className="self-start"
-        disabled={!named || state.kind === 'working'}
+        disabled={!named || badUrl || state.kind === 'working'}
         onClick={draft}
       >
         <Sparkles aria-hidden="true" />
@@ -131,14 +249,12 @@ export function DraftRecipe({
       </Button>
       <p className="text-muted-foreground text-xs">
         {named
-          ? `Searches the web for the ${tea ? 'producer' : 'roaster'}’s brewing advice and turns it into a recipe for the Studio. It replaces the recipe in the editor, and costs a few cents on your AI account.`
+          ? `Looks up the ${tea ? 'producer' : 'roaster'}’s brewing advice, compares recipes here for similar ${what}s, and turns both into a recipe for the Studio. It replaces the recipe in the editor, and costs a few cents on your AI account.`
           : `Fill in the ${what}’s name or ${tea ? 'producer' : 'roaster'} first.`}
       </p>
       {state.kind === 'done' && <DraftResult draft={state.draft} tea={tea} />}
       {state.kind === 'problem' && (
-        <p role="alert" className="text-destructive">
-          {state.message}
-        </p>
+        <DraftProblem message={state.message} detail={state.detail} />
       )}
     </div>
   )

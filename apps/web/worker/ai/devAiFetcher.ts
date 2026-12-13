@@ -4,8 +4,26 @@
  */
 const DEV_KEY = 'dev-openrouter-key'
 
+/** A roaster's product page, as a shop would serve it. */
+const ROASTER_PAGE = `<!doctype html><html><head>
+<title>La Esperanza Lot 12 &ndash; Bright Side Roasters</title>
+<meta name="description" content="A washed Colombian with red apple &amp; caramel.">
+<style>.menu { color: red }</style><script>window.shop = { ignore: 'me' }</script>
+</head><body><nav>Shop Subscriptions Wholesale Cart</nav>
+<h1>La Esperanza Lot 12</h1>
+<p>Medium roast. Brew guide: 16&nbsp;g of coffee to 250&nbsp;ml of water at 94&deg;C.</p>
+</body></html>`
+
 export const devAiFetcher: typeof fetch = async (input, init) => {
-  const path = new URL(String(input)).pathname
+  const { hostname, pathname: path } = new URL(String(input))
+  if (hostname !== 'openrouter.ai') {
+    // A roaster's page being read for a draft. Nothing real is fetched.
+    return hostname === 'roaster.test' && path !== '/missing'
+      ? new Response(ROASTER_PAGE, {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        })
+      : new Response('Not found', { status: 404 })
+  }
   if (path === '/api/v1/auth/keys') {
     const body = JSON.parse(String(init?.body ?? '{}')) as { code?: string }
     return body.code === 'dev-code'
@@ -32,6 +50,18 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
       // A recipe draft: numbers a little outside the machine's ranges, as
       // real models produce, with the pages the search returned.
       const prompt = String(request.messages[0]?.content ?? '')
+      if (prompt.includes('Overloaded')) {
+        return Response.json(
+          { error: { message: 'The model is overloaded' } },
+          { status: 503 },
+        )
+      }
+      if (prompt.includes('Searchless')) {
+        return Response.json(
+          { error: { message: 'Web search is unavailable' } },
+          { status: 400 },
+        )
+      }
       if (prompt.includes('Unsearchable')) {
         return Response.json({
           choices: [{ message: { content: 'I could not find anything.' } }],
@@ -62,7 +92,11 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
               ],
           foundGuidance: true,
           notes:
-            'The roaster suggests 16 g to 250 ml at 94 C with a 35 second bloom.',
+            'The roaster suggests 16 g to 250 ml at 94 C with a 35 second bloom.' +
+            (prompt.includes('<<<PAGE') ? ' Read from the page given.' : '') +
+            (prompt.includes('on this same machine')
+              ? ' Similar recipes were compared.'
+              : ''),
           sources: [
             { title: 'Made up by the model', url: 'https://ignored.test/' },
           ],
@@ -99,6 +133,44 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
         ],
       })
     }
+    if (
+      typeof request.messages[0]?.content === 'string' &&
+      request.messages[0].content.includes('You are drafting')
+    ) {
+      // A draft made without a web search (the second try).
+      if (request.messages[0].content.includes('Unsearchable')) {
+        return Response.json({
+          choices: [{ message: { content: 'I could not find anything.' } }],
+        })
+      }
+      if (request.messages[0].content.includes('Overloaded')) {
+        return Response.json(
+          { error: { message: 'The model is overloaded' } },
+          { status: 503 },
+        )
+      }
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                doseG: 15,
+                ratio: 16,
+                grindSize: 58,
+                rpm: 100,
+                pours: [
+                  { volumeMl: 60, temperatureC: 93, pauseS: 30 },
+                  { volumeMl: 180, temperatureC: 93, pauseS: 0 },
+                ],
+                foundGuidance: false,
+                notes: 'Drafted from similar coffees.',
+                sources: [],
+              }),
+            },
+          },
+        ],
+      })
+    }
     // A fenced reply with a missing field, as real models often produce.
     const content =
       'Here is what the bag shows:\n```json\n' +
@@ -109,6 +181,7 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
         origin: 'Huila, Colombia',
         process: 'Washed',
         varietal: null,
+        roast: '3',
       }) +
       '\n```'
     return Response.json({ choices: [{ message: { content } }] })

@@ -278,7 +278,11 @@ function BranchView({
                   />
                 )}
                 <Button asChild size="sm">
-                  <Link to={`/remix/${selected.id}`}>Remix this iteration</Link>
+                  <Link to={`/remix/${selected.id}`}>
+                    {isOwner && selected.branchId === branch.id
+                      ? 'Edit this recipe'
+                      : 'Remix this iteration'}
+                  </Link>
                 </Button>
               </div>
             </div>
@@ -388,6 +392,7 @@ function EditDetails({
     origin: branch.coffee.origin,
     process: branch.coffee.process,
     varietal: branch.coffee.varietal,
+    roast: branch.coffee.roast,
   })
   const [brewableId, setBrewableId] = useState(branch.brewableId)
   const [busy, setBusy] = useState(false)

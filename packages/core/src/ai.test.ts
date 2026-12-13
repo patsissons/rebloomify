@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { draftRecipeRequestSchema, draftToRecipe } from './ai'
+import {
+  draftRecipeRequestSchema,
+  draftToRecipe,
+  isPageUrl,
+  labelScanSchema,
+} from './ai'
 import { isWaterBalanced, studioRangeIssues, totalPourVolumeMl } from './recipe'
 
 const pour = (volumeMl: number, temperatureC: number, extra = {}) => ({
@@ -140,5 +145,71 @@ describe('draftRecipeRequestSchema', () => {
     expect(
       draftRecipeRequestSchema.parse({ roaster: ' Bright Side ', name: '' }),
     ).toMatchObject({ kind: 'coffee', roaster: 'Bright Side', name: null })
+  })
+})
+
+describe('labelScanSchema roast', () => {
+  const bag = {
+    name: 'Harvest Moon',
+    roaster: null,
+    roasterRegion: null,
+    origin: null,
+    process: null,
+    varietal: null,
+  }
+
+  it('keeps a roast from 1 to 5, as a number or a quoted number', () => {
+    expect(labelScanSchema.parse({ ...bag, roast: 5 }).roast).toBe(5)
+    expect(labelScanSchema.parse({ ...bag, roast: '4' }).roast).toBe(4)
+  })
+
+  it('drops anything else instead of failing the whole scan', () => {
+    for (const roast of [0, 6, 2.5, 'dark', null, undefined]) {
+      expect(labelScanSchema.parse({ ...bag, roast }).roast).toBeNull()
+    }
+  })
+})
+
+describe('isPageUrl', () => {
+  it('accepts public https pages', () => {
+    for (const url of [
+      'https://agrocoffee.com/collections/subscriptions/products/harvest-moon-1',
+      'https://shop.example.co.uk/coffee?variant=1#brew',
+      'https://example.com',
+    ]) {
+      expect(isPageUrl(url)).toBe(true)
+    }
+  })
+
+  it('refuses anything else', () => {
+    for (const url of [
+      'http://example.com/x',
+      'https://localhost/x',
+      'https://10.0.0.1/x',
+      'https://[::1]/x',
+      'https://user:pass@example.com/x',
+      'https://example.com/a b',
+      'javascript:alert(1)',
+      'example.com',
+      '',
+    ]) {
+      expect(isPageUrl(url)).toBe(false)
+    }
+  })
+
+  it('is applied to a draft request, where an empty address means none', () => {
+    const base = { name: 'Harvest Moon' }
+    expect(draftRecipeRequestSchema.parse({ ...base, url: ' ' }).url).toBeNull()
+    expect(
+      draftRecipeRequestSchema.safeParse({ ...base, url: 'http://x.test' })
+        .success,
+    ).toBe(false)
+    expect(
+      draftRecipeRequestSchema.parse({
+        ...base,
+        url: 'https://x.test/a',
+        roast: 5,
+      }),
+    ).toMatchObject({ url: 'https://x.test/a', roast: 5 })
   })
 })

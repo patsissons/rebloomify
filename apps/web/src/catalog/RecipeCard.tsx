@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Coffee,
   ExternalLink,
+  Eye,
   GitBranch,
   GitCompareArrows,
   Heart,
@@ -154,6 +155,17 @@ export function RecipeCard({
   function onRemix() {
     if (needsSignIn()) return
     void navigate(`/remix/entry/${entry.id}`)
+  }
+
+  // Looking at a recipe stores nothing either. One that is already stored
+  // has a page of its own, with its history and brews.
+  function onView() {
+    if (entry.branchId) {
+      void navigate(`/branches/${entry.branchId}`)
+      return
+    }
+    if (needsSignIn()) return
+    void navigate(`/recipes/entry/${entry.id}`)
   }
 
   // Normalised regions and the roast are namespaced tags; everything else
@@ -322,6 +334,16 @@ export function RecipeCard({
           />
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            aria-label={`View ${entry.title}`}
+            title="See the recipe's settings and pours"
+            onClick={onView}
+          >
+            <Eye aria-hidden="true" /> View
+          </Button>
           <Button asChild size="sm" className="flex-1">
             <a
               href={entry.shareUrl}

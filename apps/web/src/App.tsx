@@ -16,6 +16,7 @@ import { BrewablePage } from './brewables/BrewablePage'
 import { BrewablesPage } from './brewables/BrewablesPage'
 import { BrewPage } from './feed/BrewPage'
 import { FeedPage } from './feed/FeedPage'
+import { EntryViewPage } from '@/catalog/EntryViewPage'
 import { ProfilePage } from './profiles/ProfilePage'
 import { CataloguePage } from './catalog/CataloguePage'
 import { SessionProvider } from './session/SessionContext'
@@ -90,6 +91,7 @@ function Shell() {
           <Route path="/" element={<CataloguePage />} />
           <Route path="/new" element={<NewRecipePage />} />
           <Route path="/remix/entry/:entryId" element={<RemixEntryPage />} />
+          <Route path="/recipes/entry/:entryId" element={<EntryViewPage />} />
           <Route path="/remix/link" element={<RemixLinkPage />} />
           <Route path="/reblooms" element={<BrewablesPage />} />
           <Route path="/reblooms/:brewableId" element={<BrewablePage />} />

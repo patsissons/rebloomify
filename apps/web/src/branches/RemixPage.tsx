@@ -131,16 +131,19 @@ export function RemixEntryPage() {
 }
 
 /** Why a recipe could not be opened from xBloom, and what to do next. */
-function LoadProblem({
+export function LoadProblem({
   reason,
+  action = 'remix',
 }: {
   reason: IngestFailure | 'sign-in' | 'unknown'
+  /** What the visitor was trying to do, for the sign-in prompt. */
+  action?: 'remix' | 'view'
 }) {
   return (
     <div className="flex flex-col items-start gap-3">
       <p role="alert">
         {reason === 'sign-in'
-          ? 'Sign in to remix recipes.'
+          ? `Sign in to ${action} recipes.`
           : reason === 'unknown'
             ? 'This recipe could not be loaded. Please try again.'
             : INGEST_FAILURE_MESSAGES[reason]}
@@ -323,6 +326,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
     origin: base.coffee.origin,
     process: base.coffee.process,
     varietal: base.coffee.varietal,
+    roast: base.coffee.roast,
   })
   const [brewableId, setBrewableId] = useState(base.brewableId)
   const [description, setDescription] = useState('')
@@ -524,7 +528,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
               onMatches={setMatches}
             />
           )}
-          {!ownBranch && user && (
+          {user && (
             <DraftRecipe
               coffee={coffee}
               tea={tea}
