@@ -1402,3 +1402,135 @@ test('a draft is shown xBloom’s own recipes for similar coffees, fetched by th
   ).toBe(401)
   await visitor.close()
 })
+
+test('generate a recipe, look at it, then delete it', async ({
+  page,
+  browser,
+}) => {
+  const number = Date.now()
+  await page.request.post(`/api/dev/login?as=deleter${number}`)
+  await page.goto('/new')
+  await page.getByLabel('Recipe name').fill(`Throwaway ${number}`)
+  await page
+    .getByLabel('Coffee', { exact: true })
+    .fill(`Throwaway coffee ${number}`)
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+  await expect(page).toHaveURL(/\/branches\//)
+  const branchId = page.url().split('/branches/')[1]!.split('?')[0]!
+  const { brewableId } = await (
+    await page.request.get(`/api/branches/${branchId}`)
+  ).json()
+
+  // Someone else cannot delete it, and is not offered to.
+  const stranger = await browser.newContext()
+  await stranger.request.post(`/api/dev/login?as=notowner${number}`)
+  expect(
+    (await stranger.request.delete(`/api/branches/${branchId}`)).status(),
+  ).toBe(403)
+  const strangerPage = await stranger.newPage()
+  await strangerPage.goto(`/branches/${branchId}`)
+  await expect(
+    strangerPage.getByRole('heading', { name: `Throwaway ${number}` }),
+  ).toBeVisible()
+  await expect(
+    strangerPage.getByRole('button', { name: 'Delete recipe' }),
+  ).toHaveCount(0)
+
+  // A brew stands in the way, and the reason is given.
+  const logged = await stranger.request.post(
+    `/api/iterations/${(await (await page.request.get(`/api/branches/${branchId}`)).json()).iterations[0].id}/brews`,
+    { data: { rating: 4, notes: '' } },
+  )
+  expect(logged.ok()).toBe(true)
+  const { brewId } = await logged.json()
+  await page.getByRole('button', { name: 'Delete recipe' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Delete this recipe?' })
+  await dialog.getByRole('button', { name: 'Delete recipe' }).click()
+  await expect(dialog.getByRole('alert')).toContainText(
+    'It cannot be deleted: Brews have been logged of this recipe.',
+  )
+  await dialog.getByRole('button', { name: 'Keep it' }).click()
+  expect((await stranger.request.delete(`/api/brews/${brewId}`)).ok()).toBe(
+    true,
+  )
+  await stranger.close()
+
+  // With nothing depending on it, it goes, and so does its coffee.
+  await page.getByRole('button', { name: 'Delete recipe' }).click()
+  await dialog.getByRole('button', { name: 'Delete recipe' }).click()
+  await expect(page).toHaveURL(/\/me$/)
+  expect((await page.request.get(`/api/branches/${branchId}`)).status()).toBe(
+    404,
+  )
+  expect((await page.request.get(`/api/reblooms/${brewableId}`)).status()).toBe(
+    404,
+  )
+  await expect(page.getByText(`Throwaway ${number}`)).toHaveCount(0)
+})
+
+test('the roaster’s page is saved with the recipe, and its photo is offered', async ({
+  page,
+}) => {
+  const number = Date.now()
+  await page.request.post(`/api/dev/login?as=pagesaver${number}`)
+  await page.goto('/new')
+  await page.getByLabel('Recipe name').fill(`With a page ${number}`)
+  await page
+    .getByLabel('Coffee', { exact: true })
+    .fill(`Paged coffee ${number}`)
+  await page.getByLabel('Roaster', { exact: true }).fill('Bright Side Roasters')
+
+  // A page with no photo offers nothing.
+  const address = page.locator('#coffee-page-url')
+  await address.fill('https://roaster.test/no-photo')
+  await expect(page.getByTestId('page-photo-offer')).toHaveCount(0)
+
+  // A page with a photo offers it; nothing changes until it is taken.
+  await address.fill('https://roaster.test/la-esperanza')
+  const offer = page.getByTestId('page-photo-offer')
+  await expect(offer).toContainText(
+    'The roaster’s page has a photo of this coffee. Use it as the recipe’s photo?',
+  )
+  await expect(page.getByRole('img', { name: 'The coffee bag' })).toHaveCount(0)
+  await offer.getByRole('button', { name: 'Use the roaster’s photo' }).click()
+  await expect(page.getByRole('img', { name: 'The coffee bag' })).toBeVisible()
+  await expect(
+    page.getByText('Using the photo from the roaster’s page.'),
+  ).toBeVisible()
+
+  await page.getByRole('button', { name: 'Save recipe' }).click()
+  await expect(page).toHaveURL(/\/branches\//)
+  await expect(page.getByTestId('roaster-page')).toHaveAttribute(
+    'href',
+    'https://roaster.test/la-esperanza',
+  )
+  await expect(page.getByTestId('roaster-page')).toHaveText(
+    'Bright Side Roasters’s page for it',
+  )
+  await expect(page.getByTestId('recipe-photo')).toBeVisible()
+  const branchId = page.url().split('/branches/')[1]!.split('?')[0]!
+  const saved = await (
+    await page.request.get(`/api/branches/${branchId}`)
+  ).json()
+  expect(saved.coffee.pageUrl).toBe('https://roaster.test/la-esperanza')
+
+  // An address that is not a public https page is refused by the server.
+  expect(
+    (
+      await page.request.patch(`/api/branches/${branchId}`, {
+        data: {
+          coffee: { ...saved.coffee, pageUrl: 'http://roaster.test/plain' },
+        },
+      })
+    ).status(),
+  ).toBe(400)
+  const visitor = await page.context().browser()!.newContext()
+  expect(
+    (
+      await visitor.request.post('/api/ai/page-photo', {
+        data: { url: 'https://roaster.test/la-esperanza' },
+      })
+    ).status(),
+  ).toBe(401)
+  await visitor.close()
+})

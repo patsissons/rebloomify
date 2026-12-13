@@ -1,3 +1,4 @@
+import { isPageUrl } from './urls'
 import { describe, expect, it } from 'vitest'
 import {
   AI_MODELS,
@@ -5,7 +6,6 @@ import {
   DEFAULT_AI_MODELS,
   draftRecipeRequestSchema,
   draftToRecipe,
-  isPageUrl,
   labelScanSchema,
   setAiModelsSchema,
 } from './ai'

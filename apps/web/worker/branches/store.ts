@@ -989,3 +989,132 @@ export async function listFavouriteIterations(
     .all<FavouriteIteration>()
   return results
 }
+
+export type DeleteBranchResult =
+  | {
+      ok: true
+      /** Photos to remove from storage: the recipe's and its brews'. */
+      photoKeys: string[]
+      /** The shared coffee that went with it, when this was its only recipe. */
+      brewableId: string | null
+      brewableDeleted: boolean
+    }
+  | {
+      ok: false
+      reason:
+        | 'not-found'
+        | 'forbidden'
+        /** It has been changed since it was made: there is history to keep. */
+        | 'has-iterations'
+        | 'has-brews'
+        /** Someone made a recipe from it. */
+        | 'has-remixes'
+        /** Someone else keeps it as a favourite. */
+        | 'has-favourites'
+    }
+
+/**
+ * Delete a recipe. Its owner can, while deleting it touches nothing else:
+ * it still has only the iteration it was made with, nobody has logged a
+ * brew of it, nobody has remixed it, and nobody else keeps it as a
+ * favourite. A shared coffee whose only recipe this was goes with it.
+ *
+ * A null `userId` is an operator, who can delete any recipe: its brews go
+ * with it, and remixes of it stay, no longer pointing at it.
+ */
+export async function deleteBranch(
+  db: D1Database,
+  userId: string | null,
+  branchId: string,
+): Promise<DeleteBranchResult> {
+  const branch = await db
+    .prepare(
+      `SELECT owner_id, photo_key, brewable_id,
+         (SELECT count(*) FROM iterations i WHERE i.branch_id = b.id) AS iterations,
+         (SELECT count(*) FROM brews w WHERE w.branch_id = b.id) AS brews,
+         (SELECT count(*) FROM branches f WHERE f.forked_from_iteration_id IN
+           (SELECT id FROM iterations WHERE branch_id = b.id)) AS remixes,
+         (SELECT count(*) FROM iteration_favourites v
+          JOIN iterations i ON i.id = v.iteration_id
+          WHERE i.branch_id = b.id AND v.user_id IS NOT ?2) AS favourites
+       FROM branches b WHERE b.id = ?1`,
+    )
+    .bind(branchId, userId)
+    .first<{
+      owner_id: string | null
+      photo_key: string | null
+      brewable_id: string | null
+      iterations: number
+      brews: number
+      remixes: number
+      favourites: number
+    }>()
+  if (!branch) return { ok: false, reason: 'not-found' }
+  if (userId !== null) {
+    if (branch.owner_id !== userId) return { ok: false, reason: 'forbidden' }
+    if (branch.iterations > 1) return { ok: false, reason: 'has-iterations' }
+    if (branch.brews > 0) return { ok: false, reason: 'has-brews' }
+    if (branch.remixes > 0) return { ok: false, reason: 'has-remixes' }
+    if (branch.favourites > 0) return { ok: false, reason: 'has-favourites' }
+  }
+
+  const { results: brewPhotos } = await db
+    .prepare(
+      'SELECT photo_key FROM brews WHERE branch_id = ?1 AND photo_key IS NOT NULL',
+    )
+    .bind(branchId)
+    .all<{ photo_key: string }>()
+  const ofBranch = '(SELECT id FROM iterations WHERE branch_id = ?1)'
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE branches SET forked_from_iteration_id = NULL
+         WHERE forked_from_iteration_id IN ${ofBranch}`,
+      )
+      .bind(branchId),
+    db
+      .prepare(
+        `DELETE FROM iteration_favourites WHERE iteration_id IN ${ofBranch}`,
+      )
+      .bind(branchId),
+    // Likes and comments go with their brew.
+    db.prepare('DELETE FROM brews WHERE branch_id = ?1').bind(branchId),
+    db.prepare('DELETE FROM iterations WHERE branch_id = ?1').bind(branchId),
+    db.prepare('DELETE FROM branches WHERE id = ?1').bind(branchId),
+  ])
+
+  // A shared coffee with no recipe left has nothing to show.
+  let brewableDeleted = false
+  if (branch.brewable_id) {
+    const left = await db
+      .prepare('SELECT count(*) AS n FROM branches WHERE brewable_id = ?1')
+      .bind(branch.brewable_id)
+      .first<{ n: number }>()
+    if (left?.n === 0) {
+      await db.batch([
+        db
+          .prepare('DELETE FROM brewable_aliases WHERE brewable_id = ?1')
+          .bind(branch.brewable_id),
+        db
+          .prepare('DELETE FROM brewable_redirects WHERE to_id = ?1')
+          .bind(branch.brewable_id),
+        db
+          .prepare('DELETE FROM brewable_changes WHERE brewable_id = ?1')
+          .bind(branch.brewable_id),
+        db
+          .prepare('DELETE FROM brewables WHERE id = ?1')
+          .bind(branch.brewable_id),
+      ])
+      brewableDeleted = true
+    }
+  }
+  return {
+    ok: true,
+    photoKeys: [
+      ...(branch.photo_key ? [branch.photo_key] : []),
+      ...brewPhotos.map((row) => row.photo_key),
+    ],
+    brewableId: branch.brewable_id,
+    brewableDeleted,
+  }
+}

@@ -4,10 +4,15 @@
  */
 const DEV_KEY = 'dev-openrouter-key'
 
+/** The photo on the roaster's page: a small green square. */
+const PAGE_PHOTO_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPQWBCFFTEMLQkAR+xIgWLXeVkAAAAASUVORK5CYII='
+
 /** A roaster's product page, as a shop would serve it. */
 const ROASTER_PAGE = `<!doctype html><html><head>
 <title>La Esperanza Lot 12 &ndash; Bright Side Roasters</title>
 <meta name="description" content="A washed Colombian with red apple &amp; caramel.">
+<meta property="og:image" content="http://roaster.test/cdn/la-esperanza.png?width=1200&amp;v=2">
 <style>.menu { color: red }</style><script>window.shop = { ignore: 'me' }</script>
 </head><body><nav>Shop Subscriptions Wholesale Cart</nav>
 <h1>La Esperanza Lot 12</h1>
@@ -17,7 +22,18 @@ const ROASTER_PAGE = `<!doctype html><html><head>
 export const devAiFetcher: typeof fetch = async (input, init) => {
   const { hostname, pathname: path } = new URL(String(input))
   if (hostname !== 'openrouter.ai') {
-    // A roaster's page being read for a draft. Nothing real is fetched.
+    // A roaster's page, or the photo on it. Nothing real is fetched.
+    if (hostname === 'roaster.test' && path.endsWith('.png')) {
+      return new Response(
+        Uint8Array.from(atob(PAGE_PHOTO_PNG), (letter) => letter.charCodeAt(0)),
+        { headers: { 'Content-Type': 'image/png' } },
+      )
+    }
+    if (hostname === 'roaster.test' && path === '/no-photo') {
+      return new Response('<html><body>Coffee, no pictures.</body></html>', {
+        headers: { 'Content-Type': 'text/html' },
+      })
+    }
     return hostname === 'roaster.test' && path !== '/missing'
       ? new Response(ROASTER_PAGE, {
           headers: { 'Content-Type': 'text/html; charset=utf-8' },

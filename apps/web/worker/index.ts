@@ -7,6 +7,7 @@ import { sha256Base64Url } from './auth/oidc'
 import { createSession, upsertUser } from './auth/sessions'
 import { devShareFetcher } from './branches/devShareFetcher'
 import { branchRoutes } from './branches/routes'
+import { deleteBranch } from './branches/store'
 import { brewRoutes } from './brews/routes'
 import { deleteBrew, deleteComment } from './brews/store'
 import {
@@ -129,6 +130,16 @@ app.post('/admin/reblooms/:id/merge', async (c) => {
     { error: result.reason },
     result.reason === 'not-found' ? 404 : 400,
   )
+})
+
+// Take down a recipe, whatever hangs from it: its brews go too, and
+// remixes of it stay.
+app.delete('/admin/branches/:id', async (c) => {
+  const result = await deleteBranch(c.env.DB, null, c.req.param('id'))
+  if (!result.ok) return c.json({ error: result.reason }, 404)
+  const media = (c.env as Partial<Env>).MEDIA
+  await Promise.all(result.photoKeys.map((key) => media?.delete(key)))
+  return c.json({ ok: true, brewableDeleted: result.brewableDeleted })
 })
 
 // Take down a brew (with its photo, likes and comments) or one comment.

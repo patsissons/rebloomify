@@ -377,3 +377,90 @@ export async function similarCatalogEntries(
     limit,
   )
 }
+
+/** The largest photo taken from a roaster's page, before it is scaled. */
+const PAGE_PHOTO_MAX_BYTES = 8_000_000
+
+/** An address found in a page, made absolute and https; null if unusable. */
+function absoluteUrl(found: string, pageUrl: string): string | null {
+  try {
+    const url = new URL(decode(found.trim()), pageUrl)
+    // Shops often give the plain-http form of an address that also
+    // answers on https.
+    if (url.protocol === 'http:') url.protocol = 'https:'
+    return isPageUrl(url.toString()) ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The photo a page puts forward for itself: the picture link previews
+ * use, which on a roaster's product page is the product photo.
+ */
+export function pagePhotoUrl(html: string, pageUrl: string): string | null {
+  for (const property of [
+    'og:image:secure_url',
+    'og:image',
+    'twitter:image',
+    'twitter:image:src',
+  ]) {
+    for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+      const named = new RegExp(
+        `(?:property|name)=["']${property}["']`,
+        'i',
+      ).test(tag[0])
+      const content = /content=["']([^"']+)["']/i.exec(tag[0])?.[1]
+      if (!named || !content) continue
+      const url = absoluteUrl(content, pageUrl)
+      if (url) return url
+    }
+  }
+  return null
+}
+
+/**
+ * Fetch the photo a roaster's page puts forward. The bytes go back to the
+ * person's browser, which scales them like any photo it is given; nothing
+ * is stored here.
+ */
+export async function readPagePhoto(
+  fetcher: typeof fetch,
+  pageUrl: string,
+): Promise<{ bytes: ArrayBuffer; type: string } | { problem: string }> {
+  if (!isPageUrl(pageUrl)) return { problem: 'The address is not a web page.' }
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (compatible; recipe-page-reader)',
+  }
+  try {
+    const page = await fetcher(pageUrl, {
+      headers: { ...headers, Accept: 'text/html,application/xhtml+xml' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
+    })
+    if (!page.ok) {
+      return { problem: `The page answered with an error (${page.status}).` }
+    }
+    const html = new TextDecoder().decode(
+      (await page.arrayBuffer()).slice(0, PAGE_MAX_BYTES),
+    )
+    const photoUrl = pagePhotoUrl(html, pageUrl)
+    if (!photoUrl) return { problem: 'The page does not offer a photo.' }
+    const photo = await fetcher(photoUrl, {
+      headers: { ...headers, Accept: 'image/*' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
+    })
+    const type = (photo.headers.get('Content-Type') ?? '').split(';')[0]!.trim()
+    if (!photo.ok || !/^image\/(jpeg|png|webp)$/.test(type)) {
+      return { problem: 'The page’s photo could not be used.' }
+    }
+    const bytes = await photo.arrayBuffer()
+    if (bytes.byteLength === 0 || bytes.byteLength > PAGE_PHOTO_MAX_BYTES) {
+      return { problem: 'The page’s photo could not be used.' }
+    }
+    return { bytes, type }
+  } catch {
+    return { problem: 'The page could not be reached.' }
+  }
+}

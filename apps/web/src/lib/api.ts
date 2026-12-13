@@ -290,6 +290,41 @@ export async function updateBranch(
   await send('PATCH', `/api/branches/${encodeURIComponent(branchId)}`, input)
 }
 
+export type DeleteBranchOutcome =
+  /** `brewableId` is its coffee, if that is still there. */
+  | { ok: true; brewableId: string | null }
+  | {
+      ok: false
+      reason:
+        | 'has-iterations'
+        | 'has-brews'
+        | 'has-remixes'
+        | 'has-favourites'
+        | 'failed'
+    }
+
+/** Delete one of your recipes; refused once others depend on it. */
+export async function deleteBranch(
+  branchId: string,
+): Promise<DeleteBranchOutcome> {
+  try {
+    const body = await send(
+      'DELETE',
+      `/api/branches/${encodeURIComponent(branchId)}`,
+    )
+    return {
+      ok: true,
+      brewableId: z.object({ brewableId: z.string().nullable() }).parse(body)
+        .brewableId,
+    }
+  } catch (error) {
+    const reason = z
+      .enum(['has-iterations', 'has-brews', 'has-remixes', 'has-favourites'])
+      .safeParse(error instanceof ApiError ? error.reason : null)
+    return { ok: false, reason: reason.success ? reason.data : 'failed' }
+  }
+}
+
 export async function createBranch(input: CreateBranch): Promise<string> {
   const body = await send('POST', '/api/branches', input)
   return z.object({ branchId: z.string() }).parse(body).branchId
@@ -573,6 +608,27 @@ export async function draftRecipe(
       reason: aiProblem(error),
       detail: error instanceof ApiError ? error.detail : null,
     }
+  }
+}
+
+/**
+ * The photo on a roaster's page for a coffee, or null when the page has
+ * none that can be used (or cannot be read).
+ */
+export async function fetchPagePhoto(
+  url: string,
+  signal?: AbortSignal,
+): Promise<Blob | null> {
+  try {
+    const response = await fetch('/api/ai/page-photo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+      signal,
+    })
+    return response.ok ? await response.blob() : null
+  } catch {
+    return null
   }
 }
 

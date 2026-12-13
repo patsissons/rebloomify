@@ -8,9 +8,11 @@ import { testDatabase, testUser } from '../testing/d1'
 import { devAiFetcher } from './devAiFetcher'
 import {
   officialLines,
+  pagePhotoUrl,
   pageText,
   rankCatalogEntries,
   readPage,
+  readPagePhoto,
   similarCatalogEntries,
   similarRecipes,
   type CatalogCandidate,
@@ -334,5 +336,77 @@ describe('officialLines', () => {
         ) as string,
       },
     ])
+  })
+})
+
+describe('pagePhotoUrl', () => {
+  const page = 'https://roaster.test/products/harvest-moon'
+
+  it('takes the picture a page puts forward, as an https address', () => {
+    expect(
+      pagePhotoUrl(
+        `<meta property="og:image" content="http://roaster.test/cdn/a.png?v=1&amp;width=1200">
+         <meta property="og:image:secure_url" content="https://roaster.test/cdn/b.png">`,
+        page,
+      ),
+    ).toBe('https://roaster.test/cdn/b.png')
+    expect(
+      pagePhotoUrl(
+        '<meta content="//cdn.roaster.test/a.png?v=1&amp;w=2" property="og:image">',
+        page,
+      ),
+    ).toBe('https://cdn.roaster.test/a.png?v=1&w=2')
+    expect(
+      pagePhotoUrl('<meta name="twitter:image" content="/img/c.jpg">', page),
+    ).toBe('https://roaster.test/img/c.jpg')
+  })
+
+  it('finds nothing where there is nothing usable', () => {
+    expect(pagePhotoUrl('<p>No pictures</p>', page)).toBeNull()
+    expect(
+      pagePhotoUrl(
+        '<meta property="og:image" content="data:image/png;base64,AA">',
+        page,
+      ),
+    ).toBeNull()
+    expect(
+      pagePhotoUrl(
+        '<meta property="og:image" content="https://127.0.0.1/a.png">',
+        page,
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('readPagePhoto', () => {
+  it('fetches the photo on a page (through the stand-in)', async () => {
+    const photo = await readPagePhoto(
+      devAiFetcher,
+      'https://roaster.test/la-esperanza',
+    )
+    expect(photo).toMatchObject({ type: 'image/png' })
+    expect('bytes' in photo && photo.bytes.byteLength).toBeGreaterThan(50)
+  })
+
+  it('says why there is no photo to use', async () => {
+    expect(
+      await readPagePhoto(devAiFetcher, 'https://roaster.test/no-photo'),
+    ).toEqual({ problem: 'The page does not offer a photo.' })
+    expect(
+      await readPagePhoto(devAiFetcher, 'https://roaster.test/missing'),
+    ).toEqual({ problem: 'The page answered with an error (404).' })
+    expect(await readPagePhoto(devAiFetcher, 'http://roaster.test/x')).toEqual({
+      problem: 'The address is not a web page.',
+    })
+    // A page whose "photo" is not an image.
+    const html = (async (input: RequestInfo | URL) =>
+      String(input).endsWith('.png')
+        ? new Response('<html>', { headers: { 'Content-Type': 'text/html' } })
+        : new Response(
+            '<meta property="og:image" content="https://roaster.test/a.png">',
+          )) as typeof fetch
+    expect(await readPagePhoto(html, 'https://roaster.test/x')).toEqual({
+      problem: 'The page’s photo could not be used.',
+    })
   })
 })

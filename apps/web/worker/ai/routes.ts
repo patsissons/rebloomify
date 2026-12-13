@@ -1,8 +1,10 @@
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { z } from 'zod'
 import {
   aiModelChoiceSchema,
   DRAFT_EVIDENCE_MAX,
+  isPageUrl,
   aiProviderIdSchema,
   setAiModelsSchema,
   draftRecipeRequestSchema,
@@ -21,6 +23,7 @@ import { seal, unseal } from '../hub/crypto'
 import {
   officialLines,
   readPage,
+  readPagePhoto,
   similarCatalogEntries,
   similarRecipes,
 } from './context'
@@ -285,6 +288,28 @@ export function aiRoutes(
     } catch (error) {
       return failure(c, user.id, error, 'scan-failed')
     }
+  })
+
+  /**
+   * The photo on a roaster's page for a coffee, for the person to use as
+   * the recipe's photo if they prefer it to their own. Needs an account,
+   * but not an AI connection: no model is involved.
+   */
+  routes.post('/ai/page-photo', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const body = z
+      .object({ url: z.string().trim().max(500).refine(isPageUrl) })
+      .safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid-url' }, 400)
+    const photo = await readPagePhoto(aiFetcher, body.data.url)
+    if ('problem' in photo) {
+      return c.json({ error: 'no-photo', detail: photo.problem }, 404)
+    }
+    return c.body(photo.bytes, 200, {
+      'Content-Type': photo.type,
+      'X-Content-Type-Options': 'nosniff',
+    })
   })
 
   /**

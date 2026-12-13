@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { Coffee as CoffeeIcon } from 'lucide-react'
 import {
   formatRating,
+  isPageUrl,
   type BranchDetail,
   type CoffeeDetails,
   type Iteration,
@@ -36,6 +37,7 @@ import { Comparison } from '@/recipes/Comparison'
 import { RecipeView } from '@/recipes/RecipeView'
 import { signInUrl, useSession } from '@/session/SessionContext'
 import { CoffeeDetailsFields } from './CoffeeDetailsFields'
+import { DeleteRecipe } from './DeleteRecipe'
 import { PublishedLinks, PublishPanel } from './PublishPanel'
 
 const formatDate = (ms: number) =>
@@ -163,6 +165,20 @@ function BranchView({
             {coffee.roasterRegion ? ` · ${coffee.roasterRegion}` : ''}
           </p>
         )}
+        {coffee.pageUrl && isPageUrl(coffee.pageUrl) && (
+          <p className="text-sm">
+            <a
+              href={coffee.pageUrl}
+              data-testid="roaster-page"
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              className="underline"
+            >
+              {coffee.roaster ? `${coffee.roaster}’s` : 'The roaster’s'} page
+              for it
+            </a>
+          </p>
+        )}
         {branch.brewableId ? (
           <p className="text-sm">
             <Link
@@ -181,7 +197,12 @@ function BranchView({
             <AttachBrewable branchId={branch.id} onChanged={onChanged} />
           )
         )}
-        {isOwner && <EditDetails branch={branch} onChanged={onChanged} />}
+        {isOwner && (
+          <div className="flex flex-wrap gap-2">
+            <EditDetails branch={branch} onChanged={onChanged} />
+            <DeleteRecipe branchId={branch.id} title={branch.title} />
+          </div>
+        )}
         {branch.forkedFrom && (
           <p className="text-sm">
             Forked from{' '}
@@ -393,6 +414,7 @@ function EditDetails({
     process: branch.coffee.process,
     varietal: branch.coffee.varietal,
     roast: branch.coffee.roast,
+    pageUrl: branch.coffee.pageUrl,
   })
   const [brewableId, setBrewableId] = useState(branch.brewableId)
   const [busy, setBusy] = useState(false)

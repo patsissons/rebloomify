@@ -3,6 +3,7 @@ import { RotateCcw, Undo2 } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   INGEST_FAILURE_MESSAGES,
+  isPageUrl,
   isTea,
   isWaterBalanced,
   recipeSchema,
@@ -26,6 +27,7 @@ import {
   fetchIteration,
   fetchShareLinkRecipe,
   importShareLink,
+  updateBranch,
   uploadBranchPhoto,
 } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
@@ -251,6 +253,7 @@ const NO_COFFEE: Coffee = {
   flavor: null,
   roaster: null,
   roasterRegion: null,
+  pageUrl: null,
 }
 
 /**
@@ -327,6 +330,7 @@ function RemixEditor({ base }: { base: RemixBase }) {
     process: base.coffee.process,
     varietal: base.coffee.varietal,
     roast: base.coffee.roast,
+    pageUrl: base.coffee.pageUrl,
   })
   const [brewableId, setBrewableId] = useState(base.brewableId)
   const [description, setDescription] = useState('')
@@ -356,6 +360,16 @@ function RemixEditor({ base }: { base: RemixBase }) {
       if (ownBranch && base.branch) {
         await addIteration(base.branch.id, { recipe: valid.data, message })
         branchId = base.branch.id
+        // The roaster's page can be set while drafting; keep it.
+        const pageUrl = coffee.pageUrl?.trim() || null
+        if (
+          pageUrl !== base.coffee.pageUrl &&
+          (!pageUrl || isPageUrl(pageUrl))
+        ) {
+          await updateBranch(branchId, {
+            coffee: { ...coffee, pageUrl },
+          }).catch(() => {})
+        }
       } else {
         branchId = await createBranch({
           ...(base.from === 'scratch'
@@ -407,6 +421,10 @@ function RemixEditor({ base }: { base: RemixBase }) {
         <StartFromPhoto
           tea={tea}
           doseG={recipe.doseG}
+          pageUrl={coffee.pageUrl ?? ''}
+          onPageUrl={(pageUrl) =>
+            setCoffee((current) => ({ ...current, pageUrl }))
+          }
           onPhoto={setPhoto}
           onScan={(scan, found) => {
             // Only what the label showed is filled in; the rest is kept.
@@ -534,6 +552,14 @@ function RemixEditor({ base }: { base: RemixBase }) {
               coffee={coffee}
               tea={tea}
               doseG={recipe.doseG}
+              // On your own recipe the coffee details are not on this
+              // form, so the page is set in the draft panel.
+              {...(ownBranch
+                ? {
+                    onPageUrl: (pageUrl: string) =>
+                      setCoffee((current) => ({ ...current, pageUrl })),
+                  }
+                : {})}
               // Its own step, so Undo brings back the recipe it replaced.
               onDraft={(draft) => setRecipe(draft, { separate: true })}
             />

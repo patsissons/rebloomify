@@ -1,3 +1,4 @@
+import { deleteBranch } from '../branches/store'
 import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { PHOTO_MAX_BYTES, PHOTO_TYPES } from '@rebloomify/core'
@@ -140,6 +141,31 @@ export function mediaRoutes() {
       .run()
     if (brew.photo_key) await media.delete(brew.photo_key)
     return c.json({ photoUrl: `/api/media/${stored.key}` })
+  })
+
+  /**
+   * Delete a recipe, with its photo. Here because the photo lives in the
+   * bucket. See `deleteBranch` for when its owner may.
+   */
+  routes.delete('/branches/:id', async (c) => {
+    const user = await currentUser(c)
+    if (!user) return c.json({ error: 'Sign in required' }, 401)
+    const result = await deleteBranch(c.env.DB, user.id, c.req.param('id'))
+    if (!result.ok) {
+      return c.json(
+        { error: result.reason },
+        result.reason === 'not-found'
+          ? 404
+          : result.reason === 'forbidden'
+            ? 403
+            : 409,
+      )
+    }
+    const media = bucket(c)
+    await Promise.all(result.photoKeys.map((key) => media?.delete(key)))
+    return c.json({
+      brewableId: result.brewableDeleted ? null : result.brewableId,
+    })
   })
 
   routes.delete('/branches/:id/photo', async (c) => {

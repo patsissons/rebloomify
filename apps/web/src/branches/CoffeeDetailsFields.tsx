@@ -10,9 +10,11 @@ import { Input } from '@/components/ui/input'
 import { searchBrewables } from '@/lib/api'
 import { useDebounced } from '@/lib/useDebounced'
 import { useLoad } from '@/lib/useLoad'
+import { PageUrlField } from './DraftRecipe'
+import { PagePhotoOffer } from './PagePhotoOffer'
 import { BagPhoto } from './ScanBag'
 
-type TextField = Exclude<keyof CoffeeDetails, 'roast'>
+type TextField = Exclude<keyof CoffeeDetails, 'roast' | 'pageUrl'>
 
 const FIELDS: {
   key: TextField
@@ -129,6 +131,7 @@ export function CoffeeDetailsFields({
       process: value.process || coffee.process,
       varietal: value.varietal || coffee.varietal,
       roast: value.roast ?? coffee.roast,
+      pageUrl: value.pageUrl,
     })
     onBrewableId?.(coffee.id)
   }
@@ -148,6 +151,11 @@ export function CoffeeDetailsFields({
           onChange({ ...value, ...found })
           setScanMatches(onBrewableId ? similar : [])
         }}
+      />
+      <PagePhotoOffer
+        url={value.pageUrl ?? ''}
+        hasPhoto={photo !== null}
+        onUse={onPhoto}
       />
       {scanMatches.length > 0 && !brewableId && (
         <div
@@ -244,6 +252,12 @@ export function CoffeeDetailsFields({
             ))}
         </div>
       ))}
+      <PageUrlField
+        id="coffee-page-url"
+        value={value.pageUrl ?? ''}
+        onChange={(pageUrl) => onChange({ ...value, pageUrl })}
+        tea={tea}
+      />
       {!tea && (
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor="coffee-roast" className="text-muted-foreground">

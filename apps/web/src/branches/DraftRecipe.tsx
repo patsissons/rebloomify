@@ -22,7 +22,6 @@ const PROBLEMS = {
 export const draftRequest = (
   coffee: Partial<CoffeeDetails>,
   tea: boolean,
-  url: string,
   /** The dose in the editor, which the draft keeps. */
   doseG: number | null = null,
 ) => ({
@@ -33,7 +32,7 @@ export const draftRequest = (
   process: coffee.process ?? null,
   varietal: coffee.varietal ?? null,
   roast: coffee.roast ?? null,
-  url: url.trim() || null,
+  url: coffee.pageUrl?.trim() || null,
   doseG,
 })
 
@@ -69,7 +68,7 @@ export function PageUrlField({
       <p className="text-muted-foreground text-xs">
         {invalid
           ? 'Give the full address, starting with https://'
-          : 'If you have it, the page is read for its brewing advice, which makes the draft much more reliable.'}
+          : 'If you have it, the page is read for its brewing advice and its photo, and is saved with the recipe.'}
       </p>
     </div>
   )
@@ -195,9 +194,15 @@ export function DraftRecipe({
   coffee,
   tea,
   doseG,
+  onPageUrl,
   onDraft,
 }: {
   coffee: Partial<CoffeeDetails>
+  /**
+   * Given where the coffee details are not on the same form (a new
+   * iteration of your own recipe), so the page can be set here.
+   */
+  onPageUrl?: (pageUrl: string) => void
   tea: boolean
   /** The dose in the editor: the draft is made for it. */
   doseG: number
@@ -205,7 +210,6 @@ export function DraftRecipe({
 }) {
   const [version, setVersion] = useState(0)
   const connection = useLoad('ai-connection', fetchAiConnection, version)
-  const [url, setUrl] = useState('')
   const [state, setState] = useState<
     | { kind: 'idle' | 'working' }
     | { kind: 'done'; draft: RecipeDraft }
@@ -225,13 +229,14 @@ export function DraftRecipe({
   if (!ai?.connected) return null
   const what = tea ? 'tea' : 'coffee'
   const named = Boolean(coffee.name?.trim() || coffee.roaster?.trim())
-  const badUrl = url.trim() !== '' && !isPageUrl(url.trim())
+  const url = coffee.pageUrl?.trim() ?? ''
+  const badUrl = url !== '' && !isPageUrl(url)
 
   async function draft() {
     setState({ kind: 'working' })
-    const result = await draftRecipe(
-      draftRequest(coffee, tea, url, doseG),
-    ).catch(() => ({ ok: false, reason: 'failed', detail: null }) as const)
+    const result = await draftRecipe(draftRequest(coffee, tea, doseG)).catch(
+      () => ({ ok: false, reason: 'failed', detail: null }) as const,
+    )
     if (result.ok) {
       onDraft(result.draft.recipe)
       setState({ kind: 'done', draft: result.draft })
@@ -252,12 +257,14 @@ export function DraftRecipe({
       data-testid="draft-recipe"
       className="flex flex-col gap-2 rounded-lg border p-3 text-sm"
     >
-      <PageUrlField
-        id="draft-page-url"
-        value={url}
-        onChange={setUrl}
-        tea={tea}
-      />
+      {onPageUrl && (
+        <PageUrlField
+          id="draft-page-url"
+          value={coffee.pageUrl ?? ''}
+          onChange={onPageUrl}
+          tea={tea}
+        />
+      )}
       <Button
         type="button"
         variant="outline"

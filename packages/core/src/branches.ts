@@ -1,3 +1,4 @@
+import { isPageUrl } from './urls'
 import { z } from 'zod'
 import { recipeSchema, type Recipe } from './recipe'
 
@@ -13,6 +14,8 @@ export const coffeeSchema = z.object({
   roaster: z.string().nullable().default(null),
   /** Where the roaster is, as "City, Country". */
   roasterRegion: z.string().nullable().default(null),
+  /** The roaster's own page for this coffee, when the owner gave it. */
+  pageUrl: z.string().nullable().default(null),
 })
 export type Coffee = z.infer<typeof coffeeSchema>
 
@@ -37,6 +40,20 @@ export const coffeeDetailsSchema = z.object({
   varietal: detail.default(null),
   /** 1 (light) to 5 (dark). Left out, the roast already stored is kept. */
   roast: z.number().int().min(1).max(5).nullable().optional(),
+  /**
+   * The roaster's own page for this coffee (a public https address).
+   * Left out, the one already stored is kept; empty removes it.
+   */
+  pageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .nullable()
+    .transform((value) => (value === '' ? null : value))
+    .refine((value) => value === null || isPageUrl(value), {
+      message: 'Give a full https address',
+    })
+    .optional(),
 })
 export type CoffeeDetails = z.infer<typeof coffeeDetailsSchema>
 

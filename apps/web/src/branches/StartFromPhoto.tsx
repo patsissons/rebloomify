@@ -44,10 +44,15 @@ type State =
 export function StartFromPhoto({
   tea,
   doseG,
+  pageUrl,
+  onPageUrl,
   onPhoto,
   onScan,
   onDraft,
 }: {
+  /** The roaster's page for the coffee, kept with the coffee details. */
+  pageUrl: string
+  onPageUrl: (pageUrl: string) => void
   tea: boolean
   /** The dose in the editor: the draft is made for it. */
   doseG: number
@@ -62,7 +67,7 @@ export function StartFromPhoto({
   const connection = useLoad('ai-connection', fetchAiConnection, version)
   const input = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<State>({ kind: 'idle' })
-  const [url, setUrl] = useState('')
+  const url = pageUrl
   // Seen without a connection on this visit, so one that appears is new.
   const [wasDisconnected, setWasDisconnected] = useState(false)
 
@@ -127,7 +132,7 @@ export function StartFromPhoto({
     }
     setState({ kind: 'drafting' })
     const drafted = await draftRecipe(
-      draftRequest(read.scan, tea, url, doseG),
+      draftRequest({ ...read.scan, pageUrl: url }, tea, doseG),
     ).catch(() => ({ ok: false, reason: 'failed', detail: null }) as const)
     if (!drafted.ok) {
       setState({
@@ -160,7 +165,7 @@ export function StartFromPhoto({
         <PageUrlField
           id="start-page-url"
           value={url}
-          onChange={setUrl}
+          onChange={onPageUrl}
           tea={tea}
         />
       )}

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { brewableSchema } from './brewables'
+import { isPageUrl } from './urls'
 import {
   BOILING_TEMPERATURE_C,
   pourPatternSchema,
@@ -233,15 +234,6 @@ const draftDetail = z
   .max(120)
   .nullish()
   .transform((value) => value || null)
-
-/** Whether an address is one a roaster's page could be read from. */
-export function isPageUrl(value: string): boolean {
-  // https, a host name ending in a word (so not a numeric address), no
-  // sign-in details, and nothing with spaces in it.
-  return /^https:\/\/([a-z0-9-]+\.)+[a-z][a-z0-9-]*(:\d+)?([/?#]\S*)?$/i.test(
-    value,
-  )
-}
 
 /**
  * One of xBloom's own recipes for a similar coffee, given to the model as

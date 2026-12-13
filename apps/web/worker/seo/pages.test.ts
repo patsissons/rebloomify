@@ -74,6 +74,7 @@ const branch: BranchDetail = {
     varietal: null,
     roast: null,
     flavor: null,
+    pageUrl: null,
   },
   brewableId: 'c1',
   brews: 0,
