@@ -65,6 +65,23 @@ test('a signed-in user sees their name and can sign out', async ({ page }) => {
   const menu = page.getByTestId('account-menu')
   await expect(menu.getByText('Test', { exact: true })).toBeVisible()
   await expect(menu).not.toContainText('Brewer')
+
+  // On the narrowest phones the top bar stays on one row, inside the page.
+  await page.setViewportSize({ width: 320, height: 640 })
+  const boxes = await Promise.all(
+    [
+      page.getByRole('link', { name: 'ReBloomify', exact: true }),
+      page.getByRole('link', { name: 'New recipe' }),
+      menu,
+    ].map((part) => part.boundingBox()),
+  )
+  const middles = boxes.map((box) => box!.y + box!.height / 2)
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(4)
+  expect(boxes[2]!.x + boxes[2]!.width).toBeLessThanOrEqual(320)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320)
+  await page.setViewportSize({ width: 1280, height: 720 })
   expect(await (await page.request.get('/api/auth/me')).json()).toMatchObject({
     user: { name: 'Test Brewer', provider: 'dev' },
   })

@@ -41,7 +41,7 @@ function Avatar({ name, picture }: { name: string; picture: string | null }) {
       <img
         src={picture}
         alt=""
-        className="size-6 rounded-full"
+        className="size-6 shrink-0 rounded-full"
         referrerPolicy="no-referrer"
       />
     )
@@ -49,7 +49,7 @@ function Avatar({ name, picture }: { name: string; picture: string | null }) {
   return (
     <span
       aria-hidden="true"
-      className="bg-muted flex size-6 items-center justify-center rounded-full text-xs font-medium uppercase"
+      className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium uppercase"
     >
       {name.trim().charAt(0) || '?'}
     </span>
@@ -131,13 +131,16 @@ export function AccountMenu() {
           variant="ghost"
           size="sm"
           data-testid="account-menu"
-          className="gap-2 px-2"
+          className="min-w-0 shrink gap-1.5 px-1.5 sm:gap-2 sm:px-2"
         >
           <Avatar name={session.user.name} picture={session.user.picture} />
-          <span className="max-w-28 truncate sm:max-w-48">
+          <span className="max-w-28 min-w-0 truncate sm:max-w-48">
             {firstName(session.user.name)}
           </span>
-          <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+          <ChevronDown
+            aria-hidden="true"
+            className="text-muted-foreground hidden sm:block"
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

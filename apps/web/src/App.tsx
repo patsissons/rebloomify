@@ -28,11 +28,11 @@ import { SettingsPage } from './settings/SettingsPage'
  */
 function Wordmark() {
   return (
-    <h1 className="text-2xl tracking-tight sm:text-4xl">
+    <h1 className="text-xl tracking-tight sm:text-4xl">
       <Link
         to="/"
         aria-label="ReBloomify"
-        className="flex items-center gap-2.5"
+        className="flex items-center gap-1.5 sm:gap-2.5"
       >
         <Logo className="size-8 rounded-lg sm:size-10" />
         <span aria-hidden="true">
@@ -53,16 +53,21 @@ function Shell() {
 
   return (
     <div className="mx-auto flex min-h-svh max-w-6xl flex-col gap-6 p-4 sm:gap-8 sm:p-6">
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex flex-col gap-1">
+      <header className="flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex shrink-0 flex-col gap-1">
           <Wordmark />
           <p className="text-muted-foreground hidden sm:block">
             Find recipes for xBloom coffee machines.
           </p>
         </div>
-        {/* Wraps on the narrowest phones instead of widening the page. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
+        {/* One row on every phone: the name in the menu shortens first. */}
+        <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="shrink-0 gap-1 px-2 sm:gap-1.5 sm:px-3"
+          >
             <Link to="/new" aria-label="New recipe">
               <Plus aria-hidden="true" /> New
             </Link>
