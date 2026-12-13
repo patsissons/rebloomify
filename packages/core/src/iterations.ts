@@ -74,6 +74,8 @@ export const iterationCoffeeSchema = z.object({
  */
 export const iterationSchema = z.object({
   id: z.string(),
+  /** Its short code, for reading out and typing in (see `codes.ts`). */
+  code: z.string().default(''),
   brewableId: z.string(),
   /** The iteration this one is based on; null for the brewable's root. */
   baseId: z.string().nullable(),

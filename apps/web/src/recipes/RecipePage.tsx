@@ -10,15 +10,18 @@ import { Link, useNavigate, useParams } from 'react-router'
 import {
   brewableLabel,
   formatRating,
+  formatRecipeCode,
   isPageUrl,
   isTea,
   iterationLabel,
   MUTATION_BLOCK_MESSAGES,
+  recipeCodePath,
   ROAST_LABELS,
   type Iteration,
   type RecipeDetail,
 } from '@rebloomify/core'
 import { EditBrewable } from '@/brewables/EditBrewable'
+import { ShareStack } from '@/share/ShareStack'
 import { BrewDialog } from '@/brews/BrewDialog'
 import { BrewList } from '@/brews/BrewList'
 import { Badge } from '@/components/ui/badge'
@@ -123,6 +126,24 @@ function RecipeDetailView({
             <Badge variant="outline">First recipe for this {what}</Badge>
           )}
         </h2>
+        {iteration.code && (
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-sm">
+            <span>
+              Code{' '}
+              <span
+                data-testid="recipe-code"
+                className="text-foreground font-mono font-medium tracking-wider"
+              >
+                {formatRecipeCode(iteration.code)}
+              </span>
+            </span>
+            <ShareStack
+              url={`${window.location.origin}${recipeCodePath(iteration.code)}`}
+              label="this recipe"
+              title={`${iterationLabel(iteration)} for ${brewableLabel(brewable)}`}
+            />
+          </div>
+        )}
         <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
           <span data-testid="iteration-author">
             by{' '}

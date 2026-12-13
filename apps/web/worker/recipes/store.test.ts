@@ -175,6 +175,30 @@ describe('a brewable and its recipes', () => {
     expect(await getRecipeDetail(db, 'nope', null)).toBeNull()
   })
 
+  it('gives every recipe a code, which finds it however it is typed', async () => {
+    const root = await save(alex, { name: 'Coded', coffee: coffee('Moon') })
+    const child = await save(sam, { baseId: root.iterationId })
+    const code = (await getRecipeDetail(db, root.iterationId, null))!.iteration
+      .code
+    const other = (await getRecipeDetail(db, child.iterationId, null))!
+      .iteration.code
+    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/)
+    expect(other).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/)
+    expect(other).not.toBe(code)
+
+    const typed = `${code.slice(0, 4).toLowerCase()}-${code.slice(4)}`
+    for (const ref of [code, code.toLowerCase(), typed]) {
+      expect((await getRecipeDetail(db, ref, null))?.iteration.id).toBe(
+        root.iterationId,
+      )
+    }
+    expect(await getRecipeDetail(db, 'ZZZZZZZZ', null)).toBeNull()
+    // Searching for a whole code finds exactly that recipe.
+    expect((await searchIterations(db, typed)).map((item) => item.id)).toEqual([
+      root.iterationId,
+    ])
+  })
+
   it('lists a person’s own recipes and finds recipes by name, author or coffee', async () => {
     const mine = await save(alex, {
       name: 'Slow bloom',

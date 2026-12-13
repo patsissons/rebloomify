@@ -95,6 +95,7 @@ function Shell() {
           <Route path="/remix/:iterationId" element={<RemixPage />} />
           <Route path="/edit/:iterationId" element={<EditRecipePage />} />
           <Route path="/recipes/:iterationId" element={<RecipePage />} />
+          <Route path="/r/:iterationId" element={<RecipePage />} />
           <Route path="/compare" element={<ComparePage />} />
           <Route path="/me" element={<MePage />} />
           <Route path="/settings" element={<SettingsPage />} />

@@ -56,6 +56,16 @@ test('a recipe, its coffee and its author are sent as readable pages', async ({
   const ownerId = iteration.ownerId as string
   const coffeeName = `Crawl Roasters · Seo Estate ${number}`
 
+  // The short address by code is the same page, and points at the full one.
+  const short = await request.get(
+    `/r/${(iteration.code as string).toLowerCase()}`,
+  )
+  expect(short.status()).toBe(200)
+  expect(await short.text()).toContain(
+    `<link rel="canonical" href="https://rebloomify.com/recipes/${iterationId}"`,
+  )
+  expect((await request.get('/r/ZZZZZZZZ')).status()).toBe(404)
+
   const response = await request.get(`/recipes/${iterationId}`)
   expect(response.status()).toBe(200)
   const html = await response.text()

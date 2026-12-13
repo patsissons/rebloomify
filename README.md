@@ -113,6 +113,15 @@ A brew records that someone brewed one exact iteration, with an optional rating 
 
 A public profile (`/users/:id`) shows a person's name, picture, recipes, recent brews, followers and brewing numbers. It never includes their email address.
 
+### Recipe codes and sharing
+
+Every recipe has a code: 8 random characters from Crockford's base32 alphabet (no I, L, O or U), about 1.1 trillion possibilities (`iterations.code`, with a unique index; `recipeCode` in `worker/lib/id.ts`). It is given when the recipe is stored, and a clash with an existing code is retried with a new one.
+
+- **Reading a code** (`normalizeRecipeCode` in `packages/core/src/codes.ts`): case, spaces and hyphens do not matter, O is read as 0, and I or L as 1. Codes are shown in two groups, as in `K7M2-9QXA`.
+- **Addresses.** `/r/<code>`, `/r/<id>`, `/recipes/<code>` and `/recipes/<id>` all show the recipe (`iterationIdFor` in the recipes store; ids are 26 characters and codes 8, so one is never taken for the other). `GET /api/iterations/:id` accepts either. Links inside the app use ids, and search engines are given `/recipes/<id>` as the canonical address.
+- **Search.** A whole code typed into a recipe search (`GET /api/recipes?q=`) finds exactly that recipe.
+- **Sharing** (`src/share/ShareStack.tsx`). The recipe page shows the code with three buttons for the short address `/r/<code>`: share (the device's share sheet, or copying where there is none), a QR code in a dialog, and copy link.
+
 ### Usernames
 
 A signed-in person can choose a username on **My recipes** (`/me`), which gives their profile a short address: `/u/<username>`. It is optional and unique (`users.username`, with a unique index).
@@ -264,7 +273,7 @@ REBLOOMIFY_MEDIA=off pnpm run deploy
 
 The site is a single-page app, so on its own every address would send the same HTML. For the public pages the Worker fills that HTML in before sending it (`apps/web/worker/seo`):
 
-- **Recipes** (`/recipes/:id`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id` or `/u/:username`), **brews** (`/brews/:id`) and the **feed** (`/feed`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
+- **Recipes** (`/recipes/:id`, or `/r/:code`), **coffees and teas** (`/reblooms/:id`), **profiles** (`/users/:id` or `/u/:username`), **brews** (`/brews/:id`) and the **feed** (`/feed`) get their own title, description, canonical address and link-preview tags, and their content as plain HTML inside the app's root element. The app replaces that content when it starts, so people see the app and anything that does not run scripts sees the content. A recipe is also described as a schema.org `Recipe`, and its photo, if it has one, is the link-preview picture.
 - A recipe, coffee, brew or person that does not exist answers 404 and is marked `noindex`.
 - Personal pages and tools (`/me`, `/settings`, `/new`, `/remix/*`, `/compare`) are marked `noindex`.
 - `/sitemap.xml` lists every recipe, coffee and profile; `/robots.txt` points at it and keeps crawlers out of `/api/` (photos excepted).

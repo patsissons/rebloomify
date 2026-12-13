@@ -21,6 +21,7 @@ import {
   type RecipePreview,
   type ShareLinkPreview,
   type UpdateIteration,
+  normalizeRecipeCode,
 } from '@rebloomify/core'
 import type { SessionUser } from '../auth/sessions'
 import {
@@ -29,7 +30,7 @@ import {
   getBrewable,
 } from '../brewables/store'
 import { syncBrewableEntry } from '../catalog/reblooms'
-import { ulid } from '../lib/id'
+import { recipeCode, ulid } from '../lib/id'
 import { fetchShareRecord } from './share'
 
 /**
@@ -49,6 +50,7 @@ import { fetchShareRecord } from './share'
 
 interface IterationRow {
   id: string
+  code: string | null
   brewable_id: string
   parent_id: string | null
   author_id: string | null
@@ -74,6 +76,7 @@ interface IterationRow {
 
 const toIteration = (row: IterationRow): Iteration => ({
   id: row.id,
+  code: row.code ?? '',
   brewableId: row.brewable_id,
   baseId: row.parent_id,
   ownerId: row.author_id,
@@ -193,6 +196,15 @@ export async function searchIterations(
         OR c.roaster_key LIKE ${key})`
     })
     .join(' AND ')
+  // A recipe code typed in full finds exactly that recipe.
+  const code = normalizeRecipeCode(text)
+  if (code) {
+    const row = await db
+      .prepare(`${ITERATION_SELECT} WHERE i.code = ?1`)
+      .bind(code)
+      .first<IterationRow>()
+    if (row) return [toIteration(row)]
+  }
   const { results } = await db
     .prepare(
       `${ITERATION_SELECT} ${where ? `WHERE ${where}` : ''}
@@ -262,13 +274,32 @@ const deleteBlock = (row: Ownership, userId: string | null): MutationBlock =>
       : null
 
 /** A recipe's own page: it, its brewable, where it came from, what followed. */
+/**
+ * The id of the recipe an address names: an id is itself, and a recipe
+ * code (however it was typed) is the recipe that has it. Ids are 26
+ * characters and codes 8, so one is never taken for the other.
+ */
+export async function iterationIdFor(
+  db: D1Database,
+  ref: string,
+): Promise<string> {
+  const code = normalizeRecipeCode(ref)
+  if (!code) return ref
+  const row = await db
+    .prepare('SELECT id FROM iterations WHERE code = ?1')
+    .bind(code)
+    .first<{ id: string }>()
+  return row?.id ?? ref
+}
+
 export async function getRecipeDetail(
   db: D1Database,
-  id: string,
+  ref: string,
   viewerId: string | null,
 ): Promise<RecipeDetail | null> {
-  const iteration = await getIteration(db, id)
+  const iteration = await getIteration(db, await iterationIdFor(db, ref))
   if (!iteration) return null
+  const id = iteration.id
   const [brewable, lineage, children, owned] = await Promise.all([
     getBrewable(db, iteration.brewableId),
     db
@@ -348,13 +379,14 @@ async function insertIteration(
 ): Promise<string> {
   const now = Date.now()
   const id = ulid(now)
-  const insert = (baseId: string | null) =>
+  const run = (baseId: string | null) =>
     db
       .prepare(
         `INSERT INTO iterations (id, brewable_id, parent_id, author_id,
            author_name, name, message, recipe, catalog_entry_id,
-           source_recipe_id, source_url, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)`,
+           source_recipe_id, source_url, created_at, updated_at, code)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12,
+           ?13)`,
       )
       .bind(
         id,
@@ -369,8 +401,22 @@ async function insertIteration(
         values.sourceRecipeId ?? null,
         values.sourceUrl ?? null,
         now,
+        recipeCode(),
       )
       .run()
+  // A code is random, so once in a very long while it is already taken:
+  // try again with another.
+  const insert = async (baseId: string | null) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await run(baseId)
+      } catch (error) {
+        if (attempt >= 4 || !String(error).includes('iterations.code')) {
+          throw error
+        }
+      }
+    }
+  }
   if (values.baseId !== null) {
     await insert(values.baseId)
     return id

@@ -26,6 +26,19 @@ export function ulid(now: number = Date.now()): string {
   return time + random
 }
 
+/**
+ * A recipe code: 8 random characters of the same alphabet (see
+ * `packages/core/src/codes.ts`). Not derived from the id, so it says
+ * nothing about when the recipe was made.
+ */
+export function recipeCode(): string {
+  let code = ''
+  for (const byte of crypto.getRandomValues(new Uint8Array(8))) {
+    code += ALPHABET[byte & 31]
+  }
+  return code
+}
+
 /** The creation time encoded in a ULID, in milliseconds since the epoch. */
 export function ulidTime(id: string): number {
   let time = 0

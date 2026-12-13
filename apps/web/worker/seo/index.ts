@@ -40,13 +40,13 @@ export async function pageFor(
     })
     return feedPage(brews)
   }
-  const match = /^\/(recipes|reblooms|users|u|brews)\/([^/]+)\/?$/.exec(
+  const match = /^\/(recipes|r|reblooms|users|u|brews)\/([^/]+)\/?$/.exec(
     pathname,
   )
   if (!match) return null
   const [, kind, rawId] = match
   const id = decodeURIComponent(rawId!)
-  if (kind === 'recipes') {
+  if (kind === 'recipes' || kind === 'r') {
     const detail = await getRecipeDetail(db, id, null)
     return detail ? recipePage(detail) : notFoundPage(pathname, 'recipe')
   }

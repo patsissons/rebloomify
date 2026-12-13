@@ -370,6 +370,31 @@ test('write a recipe from scratch, iterate on it, and favourite one exact iterat
     page.getByRole('heading', { name: 'Original recipe' }),
   ).toBeVisible()
   await expect(page.getByText('First recipe for this coffee')).toBeVisible()
+
+  // It has a short code, and buttons to share its short address.
+  const shown = (await page.getByTestId('recipe-code').textContent()) ?? ''
+  expect(shown).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/)
+  const code = shown.replace('-', '')
+  const shortUrl = `${new URL(firstUrl).origin}/r/${code}`
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const stack = page.getByTestId('share-stack')
+  await stack.getByRole('button', { name: 'Copy link to this recipe' }).click()
+  await expect(stack.getByRole('status')).toHaveText('Link copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    shortUrl,
+  )
+  await stack.getByRole('button', { name: 'QR code for this recipe' }).click()
+  const qr = page.getByRole('dialog')
+  await expect(qr.getByTestId('share-url')).toHaveText(shortUrl)
+  await expect(qr.getByRole('img')).toBeVisible()
+  await page.keyboard.press('Escape')
+  // The short address, typed in lower case with its hyphen, opens it.
+  await page.goto(`/r/${shown.toLowerCase()}`)
+  await expect(
+    page.getByRole('heading', { name: 'Original recipe' }),
+  ).toBeVisible()
+  await expect(page.getByTestId('recipe-code')).toHaveText(shown)
+  await page.goto(firstUrl)
   await expect(page.getByTestId('description')).toHaveText(
     'Sweet and clean.\nGreat iced.',
   )

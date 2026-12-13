@@ -71,6 +71,7 @@ const brewable: Brewable = {
 
 const iteration = (id: string, more: Partial<Iteration> = {}): Iteration => ({
   id,
+  code: 'K7M29QXA',
   brewableId: 'c1',
   baseId: null,
   ownerId: 'u1',

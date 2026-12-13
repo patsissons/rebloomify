@@ -270,6 +270,11 @@ export const iterations = sqliteTable(
   'iterations',
   {
     id: text('id').primaryKey(),
+    /**
+     * A short code for reading out and typing in (`recipeCode`). Every
+     * recipe has one; the column only allows null so it could be added.
+     */
+    code: text('code'),
     brewableId: text('brewable_id')
       .notNull()
       .references(() => brewables.id),
@@ -302,6 +307,7 @@ export const iterations = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (table) => [
+    uniqueIndex('iterations_code').on(table.code),
     index('iterations_brewable').on(table.brewableId, table.id),
     index('iterations_parent').on(table.parentId),
     index('iterations_author').on(table.authorId, table.updatedAt),
