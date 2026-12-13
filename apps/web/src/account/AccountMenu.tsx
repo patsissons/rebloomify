@@ -67,6 +67,11 @@ export function AccountMenu() {
 
   const shared = (
     <>
+      <DropdownMenuItem asChild>
+        <Link to="/feed">
+          <Newspaper aria-hidden="true" /> Feed
+        </Link>
+      </DropdownMenuItem>
       <DropdownMenuItem
         aria-label={`Switch to ${nextTheme} theme`}
         onSelect={() => {
@@ -80,11 +85,6 @@ export function AccountMenu() {
           <Moon aria-hidden="true" />
         )}
         {nextTheme === 'dark' ? 'Dark theme' : 'Light theme'}
-      </DropdownMenuItem>
-      <DropdownMenuItem asChild>
-        <Link to="/feed">
-          <Newspaper aria-hidden="true" /> Feed
-        </Link>
       </DropdownMenuItem>
     </>
   )
@@ -143,12 +143,12 @@ export function AccountMenu() {
             <User aria-hidden="true" /> Profile
           </Link>
         </DropdownMenuItem>
+        {shared}
         <DropdownMenuItem asChild>
           <Link to="/settings">
             <Settings aria-hidden="true" /> Settings
           </Link>
         </DropdownMenuItem>
-        {shared}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={async () => {
