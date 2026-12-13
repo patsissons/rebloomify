@@ -106,6 +106,26 @@ export const AI_MODELS = [
     effort: null,
   },
   {
+    id: 'anthropic/claude-opus-5.5',
+    name: 'Claude Opus 5.5',
+    maker: 'Anthropic',
+    inputPrice: 4,
+    outputPrice: 20,
+    scanCents: 1,
+    draftCents: 7.4,
+    effort: null,
+  },
+  {
+    id: 'anthropic/claude-fable-5.2',
+    name: 'Claude Fable 5.2',
+    maker: 'Anthropic',
+    inputPrice: 8,
+    outputPrice: 40,
+    scanCents: 2,
+    draftCents: 15,
+    effort: null,
+  },
+  {
     id: 'deepseek/deepseek-v4.1-flash-1017',
     name: 'DeepSeek V4.1 Flash',
     maker: 'DeepSeek',
@@ -123,6 +143,16 @@ export const AI_MODELS = [
     outputPrice: 10,
     scanCents: 0.3,
     draftCents: 2,
+    effort: null,
+  },
+  {
+    id: 'openai/gpt-6.3-astra',
+    name: 'GPT-6.3 Astra',
+    maker: 'OpenAI',
+    inputPrice: 8,
+    outputPrice: 40,
+    scanCents: 1.2,
+    draftCents: 8,
     effort: null,
   },
   {
@@ -145,6 +175,16 @@ export const AI_MODELS = [
     draftCents: 7,
     effort: null,
   },
+  {
+    id: 'google/gemini-4-carbon',
+    name: 'Gemini 4 Carbon',
+    maker: 'Google',
+    inputPrice: 4,
+    outputPrice: 20,
+    scanCents: 1.7,
+    draftCents: 9.3,
+    effort: null,
+  },
 ] as const satisfies readonly {
   id: string
   name: string
@@ -153,7 +193,9 @@ export const AI_MODELS = [
   outputPrice: number
   /**
    * Roughly what one bag scan and one recipe draft cost with it, in US
-   * cents, as measured on a real bag in December 2026. A guide only.
+   * cents. A guide only: measured on a real bag in December 2026, except
+   * for Claude Opus and Fable, GPT Astra and Gemini Carbon, which are
+   * scaled by price from their maker's measured model.
    */
   scanCents: number
   draftCents: number

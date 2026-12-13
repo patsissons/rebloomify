@@ -926,6 +926,15 @@ test('settings: connect an AI provider by pasting a key, and disconnect', async 
   await page.request.delete('/api/hub/connect')
   await page.reload()
   const hub = page.getByRole('region', { name: 'xBloom account' })
+  // Both connections say how the credential is kept.
+  await expect(hub.getByTestId('stored-safely')).toContainText(
+    'Your xBloom sign-in token is never stored in plain text',
+  )
+  await expect(
+    page
+      .getByRole('region', { name: 'AI connections' })
+      .getByTestId('stored-safely'),
+  ).toContainText('Your OpenRouter key is never stored in plain text')
   await expect(hub.getByTestId('hub-status')).toHaveText('Not connected.')
   await hub.getByRole('button', { name: 'Connect your xBloom account' }).click()
   await expect(

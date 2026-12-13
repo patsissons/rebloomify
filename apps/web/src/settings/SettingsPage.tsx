@@ -16,6 +16,7 @@ import {
   fetchHubConnection,
   saveAiModels,
 } from '@/lib/api'
+import { LockKeyhole } from 'lucide-react'
 import { ConnectProvider, type Provider } from './ConnectProvider'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
@@ -109,6 +110,23 @@ function ModelChoice({
   )
 }
 
+/** How a stored credential is kept, said plainly beside each connection. */
+function StoredSafely({ what, name }: { what: string; name: string }) {
+  return (
+    <p
+      data-testid="stored-safely"
+      className="text-muted-foreground flex max-w-prose items-start gap-1.5 text-xs"
+    >
+      <LockKeyhole aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        {what} is never stored in plain text. It is encrypted before it is
+        saved, is never sent back to your browser, and is deleted when you
+        disconnect {name}.
+      </span>
+    </p>
+  )
+}
+
 /** One AI connector: connect by approval, or by pasting a key. */
 function ProviderCard({
   provider,
@@ -168,6 +186,7 @@ function ProviderCard({
           onConnected={onChanged}
         />
       )}
+      <StoredSafely what={`Your ${provider.name} key`} name={provider.name} />
     </li>
   )
 }
@@ -256,6 +275,7 @@ function HubSection() {
           />
         </div>
       )}
+      <StoredSafely what="Your xBloom sign-in token" name="xBloom" />
     </section>
   )
 }
