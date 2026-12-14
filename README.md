@@ -120,7 +120,7 @@ Every recipe has a code: 8 random characters from Crockford's base32 alphabet (n
 - **Reading a code** (`normalizeRecipeCode` in `packages/core/src/codes.ts`): case, spaces and hyphens do not matter, O is read as 0, and I or L as 1. Codes are shown in two groups, as in `K7M2-9QXA`.
 - **Addresses.** `/r/<code>`, `/r/<id>`, `/recipes/<code>` and `/recipes/<id>` all show the recipe (`iterationIdFor` in the recipes store; ids are 26 characters and codes 8, so one is never taken for the other). `GET /api/iterations/:id` accepts either. Links inside the app use ids, and search engines are given `/recipes/<id>` as the canonical address.
 - **Search.** A whole code typed into a recipe search (`GET /api/recipes?q=`) finds exactly that recipe.
-- **Sharing** (`src/share/ShareStack.tsx`). The recipe page shows the code with three buttons for the short address `/r/<code>`: share (the device's share sheet, or copying where there is none), a QR code in a dialog, and copy link.
+- **Sharing** (`src/share/ShareStack.tsx`). The recipe page shows the code with three buttons for the short address `/r/<code>`: share (the device's share sheet, or copying where there is none), a QR code in a dialog, and copy link. A person's profile and their own **My recipes** page have the same three buttons for the profile's address (`profilePath`).
 
 ### Usernames
 

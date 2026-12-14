@@ -65,6 +65,19 @@ test('a person chooses a username and shares the short address', async ({
     page.getByRole('heading', { name: `Test named${number}` }),
   ).toBeVisible()
   await expect(page.getByTestId('profile-username')).toHaveText(`@${username}`)
+  // The profile can be shared by its short address.
+  const stack = page.getByTestId('share-stack')
+  await stack.getByRole('button', { name: 'QR code for your profile' }).click()
+  await expect(page.getByRole('dialog').getByTestId('share-url')).toHaveText(
+    new RegExp(`/u/${username}$`),
+  )
+  await page.keyboard.press('Escape')
+  await expect(
+    stack.getByRole('button', { name: 'Copy link to your profile' }),
+  ).toBeVisible()
+  await expect(
+    stack.getByRole('button', { name: 'Share your profile' }),
+  ).toBeVisible()
 
   // The address by id still works and moves to the short one.
   await page.goto(`/users/${user.id}`)

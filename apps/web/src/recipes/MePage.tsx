@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { profilePath } from '@rebloomify/core'
+import { ShareStack } from '@/share/ShareStack'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { BrewList } from '@/brews/BrewList'
@@ -39,12 +40,19 @@ function MyRecipes() {
       <section aria-label="My recipes" className="flex flex-col gap-3">
         <h2 className="text-2xl font-semibold tracking-tight">My recipes</h2>
         {user && (
-          <p className="text-sm">
-            <Link to={profilePath(user)} className="underline">
-              See your public profile
-            </Link>
-            , which shows your recipes and brews to everyone.
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 text-sm">
+            <p>
+              <Link to={profilePath(user)} className="underline">
+                See your public profile
+              </Link>
+              , which shows your recipes and brews to everyone.
+            </p>
+            <ShareStack
+              url={`${window.location.origin}${profilePath(user)}`}
+              label="your profile"
+              title={`${user.name} on ReBloomify`}
+            />
+          </div>
         )}
         {user && <UsernameForm />}
         {recipes.status === 'ready' &&

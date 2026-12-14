@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { formatRating, type Person } from '@rebloomify/core'
+import { formatRating, profilePath, type Person } from '@rebloomify/core'
 import { FavouriteRecipes } from '@/recipes/FavouriteRecipes'
 import { RecipeList } from '@/recipes/RecipeList'
 import { BrewList } from '@/brews/BrewList'
 import { Button } from '@/components/ui/button'
+import { ShareStack } from '@/share/ShareStack'
 import { fetchProfile, setFollow } from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 import { signInUrl, useSession } from '@/session/SessionContext'
@@ -74,7 +75,20 @@ export function ProfilePage() {
           />
         )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="text-2xl font-semibold tracking-tight">{user.name}</h2>
+          <div className="flex flex-wrap items-center gap-x-2">
+            <h2 className="text-2xl font-semibold tracking-tight">
+              {user.name}
+            </h2>
+            <ShareStack
+              url={`${window.location.origin}${profilePath(user)}`}
+              label={
+                viewer?.id === user.id
+                  ? 'your profile'
+                  : `${user.name}’s profile`
+              }
+              title={`${user.name} on ReBloomify`}
+            />
+          </div>
           {user.username && (
             <p data-testid="profile-username" className="text-sm">
               @{user.username}
