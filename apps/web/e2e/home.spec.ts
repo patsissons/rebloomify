@@ -102,6 +102,8 @@ test('community filter narrows to user-submitted recipes', async ({ page }) => {
   await page.goto('/?q=dial-in+kenya&author=community')
   await expect(page.getByRole('status')).toHaveText('1 recipe')
   await expect(page.getByTestId('recipe-card')).toContainText('by Sam')
+  // An xBloom author has no account here, so the name is not a link.
+  await expect(page.getByTestId('card-author')).toHaveCount(0)
 
   await page.getByLabel('Published by').selectOption('official')
   await expect(page.getByRole('status')).toHaveText('0 recipes')

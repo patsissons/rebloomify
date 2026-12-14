@@ -249,7 +249,20 @@ export function RecipeCard({
           </PageLink>
         </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-2">
-          <span>by {entry.author}</span>
+          <span>
+            by{' '}
+            {entry.authorId ? (
+              <Link
+                to={`/users/${entry.authorId}`}
+                data-testid="card-author"
+                className="underline-offset-4 hover:underline"
+              >
+                {entry.author}
+              </Link>
+            ) : (
+              entry.author
+            )}
+          </span>
           <FilterBadge
             variant="secondary"
             label={PUBLISHER_BADGES[publisher]}

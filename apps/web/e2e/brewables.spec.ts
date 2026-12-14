@@ -353,6 +353,14 @@ test('recipes for the same coffee are kept together, however it is spelled', asy
   await expect(card).toHaveCount(1)
   await expect(card).toContainText(`Café Tostador · Finca Prueba ${number}`)
   await expect(card).toContainText(`by Test first${number}`)
+  // The name of someone with an account here opens their profile.
+  await expect(card.getByTestId('card-author')).toHaveText(
+    `Test first${number}`,
+  )
+  await expect(card.getByTestId('card-author')).toHaveAttribute(
+    'href',
+    /^\/users\/[0-9A-Z]{26}$/,
+  )
   await expect(card).toContainText('Made on ReBloomify')
   // It counts every recipe for the coffee, opens on the coffee's first
   // recipe, and has no xBloom page to open.

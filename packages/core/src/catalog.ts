@@ -14,6 +14,8 @@ export const catalogEntrySchema = z.object({
   sourceName: z.string(),
   title: z.string(),
   author: z.string(),
+  /** The author's ReBloomify account: the owner of a coffee made here. */
+  authorId: z.string().nullable().default(null),
   official: z.boolean(),
   recipeType: recipeTypeSchema,
   machine: machineSchema.nullable(),

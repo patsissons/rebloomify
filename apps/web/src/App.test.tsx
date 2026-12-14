@@ -10,6 +10,7 @@ const entry: CatalogEntry = {
   sourceName: 'xBloom Recipe Hub',
   title: 'Guji Natural',
   author: 'Test Roasters',
+  authorId: null,
   official: true,
   recipeType: 'coffee',
   machine: 'studio',

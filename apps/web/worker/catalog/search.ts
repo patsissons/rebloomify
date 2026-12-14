@@ -35,6 +35,7 @@ export interface EntryRow {
   likes: number
   last_seen_at: number
   favourite_count: number
+  author_id?: string | null
   iteration_id: string | null
   iteration_count: number
   share_url: string
@@ -48,6 +49,7 @@ export function toEntry(row: EntryRow): CatalogEntry {
     sourceName: row.source_name,
     title: row.title,
     author: row.author,
+    authorId: row.author_id ?? null,
     official: row.official === 1,
     recipeType: row.recipe_type,
     machine: row.machine,
@@ -113,6 +115,10 @@ const FAVOURITE_COUNT = `(SELECT count(*) FROM iteration_favourites fc
     ELSE (SELECT si.id FROM iterations si
           WHERE si.catalog_entry_id = e.id ORDER BY si.id LIMIT 1)
   END) AS favourite_count,
+  -- Who to link the author's name to: the owner of a coffee made here.
+  CASE WHEN e.source_id = '${REBLOOM_SOURCE_ID}'
+    THEN (SELECT ob.created_by FROM brewables ob WHERE ob.id = e.external_id)
+  END AS author_id,
   CASE WHEN e.source_id = '${REBLOOM_SOURCE_ID}'
     THEN (SELECT ri.id FROM iterations ri
           WHERE ri.brewable_id = e.external_id AND ri.parent_id IS NULL)
