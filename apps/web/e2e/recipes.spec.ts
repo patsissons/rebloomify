@@ -1501,8 +1501,8 @@ test('choose which model reads bags and which drafts recipes', async ({
   const card = page.getByRole('listitem', { name: 'OpenRouter' })
   const scan = card.getByLabel('Reading a bag photo')
   const draft = card.getByLabel('Drafting a recipe')
-  await expect(scan).toHaveValue('deepseek/deepseek-v4.1-flash-1017')
-  await expect(draft).toHaveValue('deepseek/deepseek-v4.1-flash-1017')
+  await expect(scan).toHaveValue('deepseek/deepseek-v4.1-flash-1214')
+  await expect(draft).toHaveValue('deepseek/deepseek-v4.1-flash-1214')
   await expect(draft.locator('option:checked')).toContainText(
     'DeepSeek V4.1 Flash (under 1¢ each) · default',
   )

@@ -126,11 +126,11 @@ export const AI_MODELS = [
     effort: null,
   },
   {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    id: 'deepseek/deepseek-v4.1-flash-1214',
     name: 'DeepSeek V4.1 Flash',
     maker: 'DeepSeek',
-    inputPrice: 0.15,
-    outputPrice: 0.6,
+    inputPrice: 0.035,
+    outputPrice: 0.22,
     scanCents: 0.05,
     draftCents: 0.8,
     effort: 'high',
@@ -196,6 +196,8 @@ export const AI_MODELS = [
    * cents. A guide only: measured on a real bag in December 2026, except
    * for Claude Opus and Fable, GPT Astra and Gemini Carbon, which are
    * scaled by price from their maker's measured model.
+   * DeepSeek's were measured on its 1017 snapshot; 1214 is priced lower,
+   * so they are an upper bound.
    */
   scanCents: number
   draftCents: number
@@ -211,8 +213,8 @@ export const aiModelIdSchema = z.enum(
 export const DEFAULT_AI_MODELS = {
   // DeepSeek at high effort read a real bag as well as any model tried and
   // drafted as good a recipe, for a fraction of the others' price.
-  scan: 'deepseek/deepseek-v4.1-flash-1017',
-  draft: 'deepseek/deepseek-v4.1-flash-1017',
+  scan: 'deepseek/deepseek-v4.1-flash-1214',
+  draft: 'deepseek/deepseek-v4.1-flash-1214',
 } as const satisfies Record<string, AiModelId>
 
 /** The model for each job. */
