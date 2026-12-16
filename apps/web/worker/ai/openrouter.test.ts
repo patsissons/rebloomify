@@ -342,13 +342,13 @@ describe('choosing the model', () => {
       scanLabel(spy, 'dev-openrouter-key', photo),
     )
     expect(scan).toMatchObject({
-      model: 'deepseek/deepseek-v4.1-flash-1017',
+      model: 'deepseek/deepseek-v4.1-flash-1214',
       reasoning: { effort: 'high' },
     })
     const [draft] = await sentBy((spy) =>
       draftRecipe(spy, 'dev-openrouter-key', coffee),
     )
-    expect(draft!.model).toBe('deepseek/deepseek-v4.1-flash-1017')
+    expect(draft!.model).toBe('deepseek/deepseek-v4.1-flash-1214')
   })
 
   it('asks the chosen model, with the effort set for it', async () => {

@@ -232,11 +232,11 @@ describe('AI model choice', () => {
     ).toEqual(DEFAULT_AI_MODELS)
     expect(
       aiModelChoiceSchema.parse({
-        scan: 'deepseek/deepseek-v4.1-flash-1017',
+        scan: 'deepseek/deepseek-v4.1-flash-1214',
         draft: 'google/gemini-4-hydrogen',
       }),
     ).toEqual({
-      scan: 'deepseek/deepseek-v4.1-flash-1017',
+      scan: 'deepseek/deepseek-v4.1-flash-1214',
       draft: 'google/gemini-4-hydrogen',
     })
   })
