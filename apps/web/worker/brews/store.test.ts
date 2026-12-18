@@ -269,6 +269,36 @@ describe('stats', () => {
     })
   })
 
+  it('lists one person’s brews of a recipe on their own', async () => {
+    const guji = await recipe(alex, 'Guji Natural')
+    const other = await recipe(alex, 'Kenya AA')
+    await brew(sam, guji.iterationId, 2)
+    await brew(kim, guji.iterationId, 5)
+    await brew(sam, guji.iterationId, 4)
+    await brew(sam, other.iterationId, 1)
+
+    const mine = await listBrews(
+      db,
+      { iterationId: guji.iterationId },
+      { byUserId: sam.id },
+    )
+    // Newest first, and neither Kim's nor those of another recipe.
+    expect(mine.map((item) => [item.userId, item.rating])).toEqual([
+      [sam.id, 4],
+      [sam.id, 2],
+    ])
+    expect(await listBrews(db, { iterationId: guji.iterationId })).toHaveLength(
+      3,
+    )
+    expect(
+      await listBrews(
+        db,
+        { iterationId: guji.iterationId },
+        { byUserId: alex.id },
+      ),
+    ).toEqual([])
+  })
+
   it('counts who brewed a coffee and how they rated it', async () => {
     const guji = await recipe(alex, 'Guji Natural')
     const remix = await recipe(sam, 'Guji Natural')

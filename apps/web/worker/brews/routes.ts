@@ -207,14 +207,19 @@ export function brewRoutes(shareFetcher: typeof fetch = fetch) {
     })
   })
 
-  /** Brews of one exact recipe. */
+  /**
+   * Brews of one exact recipe. With `?mine=1`, only the brews of the
+   * person asking (none when signed out).
+   */
   routes.get('/iterations/:id/brews', async (c) => {
     const viewer = await currentUser(c)
+    const mine = c.req.query('mine') === '1'
+    if (mine && !viewer) return c.json({ brews: [] })
     return c.json({
       brews: await listBrews(
         c.env.DB,
         { iterationId: c.req.param('id') },
-        { viewerId: viewer?.id },
+        { viewerId: viewer?.id, ...(mine ? { byUserId: viewer?.id } : {}) },
       ),
     })
   })

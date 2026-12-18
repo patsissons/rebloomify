@@ -13,6 +13,7 @@ import {
   rankCatalogEntries,
   readPage,
   readPagePhoto,
+  recipeDetail,
   similarCatalogEntries,
   similarRecipes,
   type CatalogCandidate,
@@ -138,6 +139,8 @@ describe('similarRecipes', () => {
     url: null,
     doseG: null,
     evidence: [],
+    givenNotes: null,
+    base: null,
   }
 
   beforeEach(async () => {
@@ -300,12 +303,54 @@ describe('similarCatalogEntries', () => {
       url: null,
       doseG: null,
       evidence: [],
+      givenNotes: null,
+      base: null,
     }
     const found = await similarCatalogEntries(db, wanted, 5)
     expect(found.map((row) => row.title)).toEqual(['official-studio'])
     expect(
       await similarCatalogEntries(db, { ...wanted, kind: 'tea' }, 5),
     ).toEqual([])
+  })
+})
+
+describe('recipeDetail', () => {
+  it('gives every pour in full, and the bypass', () => {
+    const lines = recipeDetail({
+      ...STARTER_RECIPE,
+      rpm: 80,
+      bypass: { volumeMl: 30, temperatureC: 90 },
+      pours: [
+        {
+          volumeMl: 45,
+          temperatureC: 92,
+          flowRateMlPerS: 3.4,
+          pattern: 'spiral',
+          pauseS: 30,
+          agitateBefore: true,
+          agitateAfter: true,
+        },
+        {
+          volumeMl: 195,
+          temperatureC: 90,
+          flowRateMlPerS: 3,
+          pattern: 'circular',
+          pauseS: 0,
+          agitateBefore: false,
+          agitateAfter: false,
+        },
+      ],
+    })
+    expect(lines[0]).toContain('grinder speed 80 RPM')
+    expect(lines.slice(1)).toEqual([
+      '1. 45 ml at 92 C, 3.4 ml/s, spiral, agitated before and after, then 30 s',
+      '2. 195 ml at 90 C, 3 ml/s, circular, then 0 s',
+      'Bypass: 30 ml at 90 C added to the cup afterwards (kept as it is).',
+    ])
+    // Nothing is said of a bypass or a grinder the recipe does not use.
+    expect(
+      recipeDetail({ ...STARTER_RECIPE, rpm: null, bypass: null }),
+    ).toHaveLength(1 + STARTER_RECIPE.pours.length)
   })
 })
 

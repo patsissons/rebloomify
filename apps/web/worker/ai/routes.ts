@@ -341,8 +341,11 @@ export function aiRoutes(
 
   /**
    * Draft a recipe for a coffee from what a web search finds about it
-   * (the roaster's own brewing advice above all). Nothing is stored: the
-   * draft goes into the editor for the user to check and save.
+   * (the roaster's own brewing advice above all) and what the person
+   * wrote about it (`givenNotes`). Given the recipe being iterated on
+   * (`base`), the draft is that recipe adjusted. Nothing is stored, the
+   * notes and the base included: the draft goes into the editor for the
+   * user to check and save.
    */
   routes.post('/ai/draft-recipe', async (c) => {
     const user = await currentUser(c)

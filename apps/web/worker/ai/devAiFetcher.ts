@@ -19,6 +19,17 @@ const ROASTER_PAGE = `<!doctype html><html><head>
 <p>Medium roast. Brew guide: 16&nbsp;g of coffee to 250&nbsp;ml of water at 94&deg;C.</p>
 </body></html>`
 
+/** A draft prompt without what the person wrote in the notes box. */
+const withoutNotes = (prompt: string) =>
+  prompt.replace(/<<<NOTES[\s\S]*?NOTES>>>/g, '')
+
+/** Added to a draft's notes, so tests can tell what the prompt held. */
+const said = (prompt: string) =>
+  (prompt.includes('<<<NOTES') ? ' Notes were read.' : '') +
+  (prompt.includes('This is the recipe to adjust')
+    ? ' The recipe given was adjusted.'
+    : '')
+
 export const devAiFetcher: typeof fetch = async (input, init) => {
   const { hostname, pathname: path } = new URL(String(input))
   if (hostname !== 'openrouter.ai') {
@@ -66,24 +77,27 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
       // A recipe draft: numbers a little outside the machine's ranges, as
       // real models produce, with the pages the search returned.
       const prompt = String(request.messages[0]?.content ?? '')
-      if (prompt.includes('Overloaded')) {
+      // What the person wrote is not searched for the words that make
+      // this stand-in fail, so tests can type anything there.
+      const outside = withoutNotes(prompt)
+      if (outside.includes('Overloaded')) {
         return Response.json(
           { error: { message: 'The model is overloaded' } },
           { status: 503 },
         )
       }
-      if (prompt.includes('Searchless')) {
+      if (outside.includes('Searchless')) {
         return Response.json(
           { error: { message: 'Web search is unavailable' } },
           { status: 400 },
         )
       }
-      if (prompt.includes('Unsearchable')) {
+      if (outside.includes('Unsearchable')) {
         return Response.json({
           choices: [{ message: { content: 'I could not find anything.' } }],
         })
       }
-      const tea = prompt.includes('tea brewer')
+      const tea = outside.includes('tea brewer')
       const content =
         '```json\n' +
         JSON.stringify({
@@ -115,7 +129,8 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
               : '') +
             (prompt.includes("xBloom's own recipes for similar")
               ? ' Official recipes were compared.'
-              : ''),
+              : '') +
+            said(prompt),
           sources: [
             { title: 'Made up by the model', url: 'https://ignored.test/' },
           ],
@@ -157,12 +172,13 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
       request.messages[0].content.includes('You are drafting')
     ) {
       // A draft made without a web search (the second try).
-      if (request.messages[0].content.includes('Unsearchable')) {
+      const outside = withoutNotes(request.messages[0].content)
+      if (outside.includes('Unsearchable')) {
         return Response.json({
           choices: [{ message: { content: 'I could not find anything.' } }],
         })
       }
-      if (request.messages[0].content.includes('Overloaded')) {
+      if (outside.includes('Overloaded')) {
         return Response.json(
           { error: { message: 'The model is overloaded' } },
           { status: 503 },
@@ -182,7 +198,9 @@ export const devAiFetcher: typeof fetch = async (input, init) => {
                   { volumeMl: 180, temperatureC: 93, pauseS: 0 },
                 ],
                 foundGuidance: false,
-                notes: 'Drafted from similar coffees.',
+                notes:
+                  'Drafted from similar coffees.' +
+                  said(request.messages[0].content),
                 sources: [],
               }),
             },

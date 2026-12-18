@@ -560,8 +560,11 @@ export async function collectDraftEvidence(
   coffee: DraftInput,
 ): Promise<DraftEvidence[]> {
   try {
+    // Only the coffee is needed to find similar recipes: what the person
+    // wrote and the recipe being adjusted go with the draft itself.
+    const { givenNotes: _notes, base: _base, ...details } = coffee
     const { entries } = evidenceCandidatesSchema.parse(
-      await send('POST', '/api/ai/draft-evidence', coffee),
+      await send('POST', '/api/ai/draft-evidence', details),
     )
     const found = await Promise.all(
       entries.map(async (entry) => {
@@ -794,6 +797,15 @@ export async function fetchIterationBrews(
   signal?: AbortSignal,
 ): Promise<Brew[]> {
   const path = `/api/iterations/${encodeURIComponent(iterationId)}/brews`
+  return brewListSchema.parse(await getJson(path, signal)).brews
+}
+
+/** The signed-in person's own brews of one recipe, newest first. */
+export async function fetchMyIterationBrews(
+  iterationId: string,
+  signal?: AbortSignal,
+): Promise<Brew[]> {
+  const path = `/api/iterations/${encodeURIComponent(iterationId)}/brews?mine=1`
   return brewListSchema.parse(await getJson(path, signal)).brews
 }
 
