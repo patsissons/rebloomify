@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { Link } from 'react-router'
 import {
+  DRAFT_NOTES_MAX,
+  draftNotesFrom,
   isPageUrl,
   type CoffeeDetails,
   type Recipe,
@@ -9,7 +11,12 @@ import {
 } from '@rebloomify/core'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { draftRecipe, fetchAiConnection } from '@/lib/api'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  draftRecipe,
+  fetchAiConnection,
+  fetchMyIterationBrews,
+} from '@/lib/api'
 import { useLoad } from '@/lib/useLoad'
 
 const PROBLEMS = {
@@ -24,6 +31,11 @@ export const draftRequest = (
   tea: boolean,
   /** The dose in the editor, which the draft keeps. */
   doseG: number | null = null,
+  /**
+   * What the person wrote for the model, and the recipe being iterated
+   * on, which the draft then adjusts.
+   */
+  extra: { givenNotes?: string; base?: Recipe | null } = {},
 ) => ({
   kind: tea ? ('tea' as const) : ('coffee' as const),
   name: coffee.name ?? null,
@@ -34,6 +46,8 @@ export const draftRequest = (
   roast: coffee.roast ?? null,
   url: coffee.pageUrl?.trim() || null,
   doseG,
+  givenNotes: extra.givenNotes?.trim() || null,
+  base: extra.base ?? null,
 })
 
 /** An optional address of the roaster's own page for the coffee. */
@@ -189,32 +203,14 @@ export function DraftResult({
  * search finds) and from recipes here for similar coffees. It runs on the
  * user's own AI account. The draft replaces the recipe in the editor,
  * where it can be changed, or undone; nothing is saved by this.
+ *
+ * A box takes anything the person wants taken into account. Given the
+ * recipe being iterated on (`base`), the draft is that recipe adjusted,
+ * and the box starts with what is known about how it tasted (`notesFrom`).
  */
-export function DraftRecipe({
-  coffee,
-  tea,
-  doseG,
-  onPageUrl,
-  onDraft,
-}: {
-  coffee: Partial<CoffeeDetails>
-  /**
-   * Given where the coffee details are not on the same form (a new
-   * iteration of your own recipe), so the page can be set here.
-   */
-  onPageUrl?: (pageUrl: string) => void
-  tea: boolean
-  /** The dose in the editor: the draft is made for it. */
-  doseG: number
-  onDraft: (recipe: Recipe) => void
-}) {
+export function DraftRecipe(props: DraftRecipeProps) {
   const [version, setVersion] = useState(0)
   const connection = useLoad('ai-connection', fetchAiConnection, version)
-  const [state, setState] = useState<
-    | { kind: 'idle' | 'working' }
-    | { kind: 'done'; draft: RecipeDraft }
-    | { kind: 'problem'; message: string; detail: string | null }
-  >({ kind: 'idle' })
 
   // Connecting AI happens in another tab; pick it up when this one is back.
   useEffect(() => {
@@ -227,6 +223,65 @@ export function DraftRecipe({
   // account (the photo box above says how to).
   const ai = connection.status === 'ready' ? connection.data : null
   if (!ai?.connected) return null
+  return (
+    <DraftPanel
+      {...props}
+      onDisconnected={() => setVersion((current) => current + 1)}
+    />
+  )
+}
+
+interface DraftRecipeProps {
+  coffee: Partial<CoffeeDetails>
+  /**
+   * Given where the coffee details are not on the same form (a new
+   * iteration of your own recipe), so the page can be set here.
+   */
+  onPageUrl?: (pageUrl: string) => void
+  tea: boolean
+  /** The dose in the editor: the draft is made for it. */
+  doseG: number
+  onDraft: (recipe: Recipe) => void
+  /** The recipe being iterated on: the draft adjusts it. */
+  base?: Recipe
+  /**
+   * The stored recipe whose notes and whose brews by this person start
+   * the box off.
+   */
+  notesFrom?: { iterationId: string; message: string }
+}
+
+/** The panel itself, shown once an AI account is connected. */
+function DraftPanel({
+  coffee,
+  tea,
+  doseG,
+  onPageUrl,
+  onDraft,
+  base,
+  notesFrom,
+  onDisconnected,
+}: DraftRecipeProps & { onDisconnected: () => void }) {
+  const fromId = notesFrom?.iterationId ?? null
+  const brews = useLoad(`draft-notes:${fromId ?? ''}`, (signal) =>
+    fromId ? fetchMyIterationBrews(fromId, signal) : Promise.resolve([]),
+  )
+  // Null until the person writes in the box: until then it shows what is
+  // known about the recipe, which may still be arriving.
+  const [typed, setTyped] = useState<string | null>(null)
+  const [state, setState] = useState<
+    | { kind: 'idle' | 'working' }
+    | { kind: 'done'; draft: RecipeDraft }
+    | { kind: 'problem'; message: string; detail: string | null }
+  >({ kind: 'idle' })
+
+  const prefill = notesFrom
+    ? draftNotesFrom({
+        message: notesFrom.message,
+        brews: brews.status === 'ready' ? brews.data : [],
+      })
+    : ''
+  const notes = typed ?? prefill
   const what = tea ? 'tea' : 'coffee'
   const named = Boolean(coffee.name?.trim() || coffee.roaster?.trim())
   const url = coffee.pageUrl?.trim() ?? ''
@@ -234,15 +289,15 @@ export function DraftRecipe({
 
   async function draft() {
     setState({ kind: 'working' })
-    const result = await draftRecipe(draftRequest(coffee, tea, doseG)).catch(
-      () => ({ ok: false, reason: 'failed', detail: null }) as const,
-    )
+    const result = await draftRecipe(
+      draftRequest(coffee, tea, doseG, { givenNotes: notes, base }),
+    ).catch(() => ({ ok: false, reason: 'failed', detail: null }) as const)
     if (result.ok) {
       onDraft(result.draft.recipe)
       setState({ kind: 'done', draft: result.draft })
     } else {
       if (result.reason === 'not-connected') {
-        setVersion((current) => current + 1)
+        onDisconnected()
       }
       setState({
         kind: 'problem',
@@ -265,6 +320,33 @@ export function DraftRecipe({
           tea={tea}
         />
       )}
+      <label className="flex flex-col gap-1">
+        <span className="text-muted-foreground text-xs">
+          {base
+            ? 'How it tasted, and what to change (optional)'
+            : 'Anything to take into account (optional)'}
+        </span>
+        <Textarea
+          data-testid="draft-notes"
+          value={notes}
+          maxLength={DRAFT_NOTES_MAX}
+          placeholder={
+            base
+              ? 'e.g. Too sour and thin; I would like it sweeter.'
+              : `Paste the ${tea ? 'producer' : 'roaster'}’s brewing guidance, or say what you want from this ${what}.`
+          }
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        {notesFrom && (
+          <span className="text-muted-foreground text-xs">
+            {brews.status === 'error'
+              ? 'Your brews of this recipe could not be loaded; say how it tasted yourself.'
+              : 'Filled in from your brews of this recipe and its notes. Change or clear it.'}{' '}
+            It goes to the model with the recipe you started from, and is not
+            saved.
+          </span>
+        )}
+      </label>
       <Button
         type="button"
         variant="outline"
@@ -280,10 +362,16 @@ export function DraftRecipe({
       </Button>
       <p className="text-muted-foreground text-xs">
         {named
-          ? `Looks up the ${tea ? 'producer' : 'roaster'}’s brewing advice, compares ${tea ? '' : 'xBloom’s own recipes and '}recipes here for similar ${what}s, and turns them into a recipe for the Studio at the dose set above (${doseG} g). It replaces the recipe in the editor, and costs about a cent on your AI account with the default model.`
+          ? `Looks up the ${tea ? 'producer' : 'roaster'}’s brewing advice, compares ${tea ? '' : 'xBloom’s own recipes and '}recipes here for similar ${what}s, and turns them into a recipe for the Studio at the dose set above (${doseG} g). It replaces the recipe in the editor, and costs about a cent on your AI account with the default model.${base ? ' It adjusts the recipe you started from rather than starting again.' : ''}`
           : `Fill in the ${what}’s name or ${tea ? 'producer' : 'roaster'} first.`}
       </p>
-      {state.kind === 'done' && <DraftResult draft={state.draft} tea={tea} />}
+      {state.kind === 'done' && (
+        <DraftResult
+          draft={state.draft}
+          tea={tea}
+          lead={base ? 'Adjusted from the recipe you started from.' : undefined}
+        />
+      )}
       {state.kind === 'problem' && (
         <DraftProblem message={state.message} detail={state.detail} />
       )}

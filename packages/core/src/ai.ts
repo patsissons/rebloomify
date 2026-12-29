@@ -299,6 +299,46 @@ export const draftEvidenceSchema = z.object({
 export type DraftEvidence = z.infer<typeof draftEvidenceSchema>
 export const DRAFT_EVIDENCE_MAX = 5
 
+/** The most a person can say to the model about one draft, in characters. */
+export const DRAFT_NOTES_MAX = 2000
+/** How many brews' tasting notes are offered for one draft. */
+const DRAFT_NOTES_BREWS = 10
+
+/**
+ * What the notes box of a draft starts with when a recipe is being
+ * iterated on: the notes saved on that recipe, then how the person's own
+ * brews of it tasted, newest first. They can change or clear it before
+ * drafting. Brews that say nothing (no rating, no notes) are left out,
+ * and the oldest are dropped first when it would be too long.
+ */
+export function draftNotesFrom(
+  from: {
+    message?: string | null
+    /** Newest first; `brewedAt` in milliseconds. */
+    brews?: { rating: number | null; notes: string; brewedAt: number }[]
+  },
+  max = DRAFT_NOTES_MAX,
+): string {
+  const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+  const message = oneLine(from.message ?? '')
+  const lines = (from.brews ?? [])
+    .map((brew) => ({ ...brew, notes: oneLine(brew.notes) }))
+    .filter((brew) => brew.rating !== null || brew.notes !== '')
+    .slice(0, DRAFT_NOTES_BREWS)
+    .map((brew) => {
+      const day = new Date(brew.brewedAt).toISOString().slice(0, 10)
+      const rated =
+        brew.rating === null ? 'not rated' : `rated ${brew.rating} of 5`
+      return `Brew on ${day}, ${rated}${brew.notes ? `: ${brew.notes}` : ''}`
+    })
+  const text = () =>
+    [...(message ? [`Notes on the recipe: ${message}`] : []), ...lines].join(
+      '\n',
+    )
+  while (lines.length > 0 && text().length > max) lines.pop()
+  return text().slice(0, max).trim()
+}
+
 /**
  * Reply of `POST /api/ai/draft-evidence`: the catalogue recipes most like
  * the coffee, for the browser to fetch from xBloom.
@@ -344,6 +384,22 @@ export const draftRecipeRequestSchema = z
     doseG: z.number().min(1).max(25).nullish().default(null),
     /** xBloom's own recipes for similar coffees, fetched by the browser. */
     evidence: z.array(draftEvidenceSchema).max(DRAFT_EVIDENCE_MAX).default([]),
+    /**
+     * What the person wants taken into account, in their own words: the
+     * roaster's guidance for a new recipe, or how the recipe being
+     * iterated on tasted. Handed to the model as information; not stored.
+     */
+    givenNotes: z
+      .string()
+      .trim()
+      .max(DRAFT_NOTES_MAX)
+      .nullish()
+      .transform((value) => value || null),
+    /**
+     * The recipe being iterated on. When given, the model adjusts it
+     * instead of starting from nothing. Not stored.
+     */
+    base: recipeSchema.nullish().default(null),
   })
   .refine((body) => body.name !== null || body.roaster !== null, {
     message: 'Give a name or a roaster',

@@ -1864,3 +1864,162 @@ test('the roaster’s page is saved with the recipe, and its photo is offered', 
   ).toBe(401)
   await visitor.close()
 })
+
+test('a draft adjusts the recipe being iterated on, from how your own brews of it tasted', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const number = Date.now()
+  await page.request.post(`/api/dev/login?as=adjuster${number}`)
+  await page.request.put('/api/ai/key', {
+    data: { provider: 'openrouter', key: 'dev-openrouter-key' },
+  })
+  const made = await page.request.post('/api/iterations', {
+    data: {
+      name: `Adjust ${number}`,
+      message: 'Finer than the roaster says',
+      recipe: {
+        machine: 'studio',
+        cupType: 'omni',
+        doseG: 15,
+        ratio: 16,
+        grindSize: 48,
+        rpm: 100,
+        bypass: null,
+        pours: [
+          {
+            volumeMl: 240,
+            temperatureC: 92,
+            flowRateMlPerS: 3.4,
+            pattern: 'circular',
+            pauseS: 0,
+            agitateBefore: false,
+            agitateAfter: false,
+          },
+        ],
+      },
+      coffee: {
+        name: `Adjust coffee ${number}`,
+        roaster: 'Bright Side Roasters',
+        roasterRegion: null,
+        origin: null,
+      },
+    },
+  })
+  expect(made.status()).toBe(201)
+  const { iterationId } = (await made.json()) as { iterationId: string }
+  const brews = `/api/iterations/${iterationId}/brews`
+  await page.request.post(brews, {
+    data: { rating: 2, notes: 'Sour and thin' },
+  })
+  await page.request.post(brews, { data: { rating: null, notes: '' } })
+  const other = await browser.newContext()
+  await other.request.post(`/api/dev/login?as=adjustfan${number}`)
+  await other.request.post(brews, {
+    data: { rating: 5, notes: 'Someone else loved it' },
+  })
+
+  // Only the brews of the person asking; none for someone signed out.
+  const mine = await (await page.request.get(`${brews}?mine=1`)).json()
+  expect(mine.brews).toHaveLength(2)
+  expect((await (await other.request.get(brews)).json()).brews).toHaveLength(3)
+  expect((await (await request.get(`${brews}?mine=1`)).json()).brews).toEqual(
+    [],
+  )
+  await other.close()
+
+  // A new iteration: the box starts with the recipe's notes and how this
+  // person's brews of it tasted, and not with anyone else's.
+  await page.goto(`/remix/${iterationId}`)
+  const draft = page.getByTestId('draft-recipe')
+  const box = draft.getByTestId('draft-notes')
+  const again = draft.getByRole('button', {
+    name: 'Draft a recipe for this coffee',
+  })
+  await expect(
+    draft.getByText('How it tasted, and what to change'),
+  ).toBeVisible()
+  await expect(box).toHaveValue(
+    /^Notes on the recipe: Finer than the roaster says\nBrew on \d{4}-\d\d-\d\d, rated 2 of 5: Sour and thin$/,
+  )
+
+  // What is in the box when drafting is what is sent, with the recipe the
+  // editor started from (not what has been changed in it since). The
+  // stand-in's trigger words are harmless in what a person writes.
+  await page.getByLabel('Grind', { exact: true }).fill('40')
+  await box.fill('Sour and thin. Overloaded with acidity; make it sweeter.')
+  const evidenceSent = page.waitForRequest('**/api/ai/draft-evidence')
+  const draftSent = page.waitForRequest('**/api/ai/draft-recipe')
+  await again.click()
+  const evidence = (await evidenceSent).postDataJSON() as Record<
+    string,
+    unknown
+  >
+  expect(evidence).not.toHaveProperty('givenNotes')
+  expect(evidence).not.toHaveProperty('base')
+  const sent = (await draftSent).postDataJSON() as {
+    givenNotes: string
+    base: { grindSize: number }
+    doseG: number
+  }
+  expect(sent.givenNotes).toBe(
+    'Sour and thin. Overloaded with acidity; make it sweeter.',
+  )
+  expect(sent.base.grindSize).toBe(48)
+  expect(sent.doseG).toBe(15)
+  const status = draft.getByRole('status')
+  await expect(status).toContainText(
+    'Adjusted from the recipe you started from.',
+  )
+  await expect(status).toContainText('Notes were read.')
+  await expect(status).toContainText('The recipe given was adjusted.')
+  await expect(page.getByLabel('Grind', { exact: true })).toHaveValue('62')
+  // The pour kept the flow rate it had: the stand-in gave none.
+  await expect(
+    page.getByRole('radio', { name: '3.4 ml/s' }).first(),
+  ).toBeChecked()
+
+  // With the box cleared the recipe is still adjusted, from the advice.
+  await box.fill('')
+  const bare = page.waitForResponse('**/api/ai/draft-recipe')
+  await again.click()
+  expect(
+    ((await bare).request().postDataJSON() as { givenNotes: unknown })
+      .givenNotes,
+  ).toBeNull()
+  await expect(status).toContainText('The recipe given was adjusted.')
+  await expect(status).not.toContainText('Notes were read.')
+
+  // A new recipe: the box is empty, what is typed reaches the model, and
+  // there is no recipe to adjust.
+  await page.goto('/new')
+  await expect(box).toHaveValue('')
+  await expect(draft.getByText('Anything to take into account')).toBeVisible()
+  await page
+    .getByLabel('Coffee', { exact: true })
+    .fill(`Adjust new coffee ${number}`)
+  await box.fill('The roaster says 1:17 at 96 C.')
+  const fresh = page.waitForRequest('**/api/ai/draft-recipe')
+  await again.click()
+  expect(
+    (await fresh).postDataJSON() as { base: unknown; givenNotes: string },
+  ).toMatchObject({ base: null, givenNotes: 'The roaster says 1:17 at 96 C.' })
+  await expect(status).toContainText('Notes were read.')
+  await expect(status).not.toContainText('adjusted')
+  await expect(status).not.toContainText('Adjusted')
+
+  // An xBloom recipe that is not stored yet has no brews to tell of, and
+  // is the recipe adjusted.
+  await page.goto(
+    `/remix/link?url=${encodeURIComponent(`https://share-h5.xbloom.com/?id=TESTDYN${number}`)}`,
+  )
+  await expect(again).toBeEnabled()
+  await expect(box).toHaveValue('')
+  const linked = page.waitForRequest('**/api/ai/draft-recipe')
+  await again.click()
+  expect(
+    ((await linked).postDataJSON() as { base: unknown }).base,
+  ).not.toBeNull()
+  await expect(status).toContainText('The recipe given was adjusted.')
+})

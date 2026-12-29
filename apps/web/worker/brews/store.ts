@@ -136,7 +136,12 @@ export async function deleteBrew(
 export async function listBrews(
   db: D1Database,
   of: { userId: string } | { iterationId: string } | { brewableId: string },
-  options: { limit?: number; viewerId?: string | null } = {},
+  options: {
+    limit?: number
+    viewerId?: string | null
+    /** Only this person's brews, of whatever `of` names. */
+    byUserId?: string
+  } = {},
 ): Promise<Brew[]> {
   const [where, value] =
     'userId' in of
@@ -146,10 +151,10 @@ export async function listBrews(
         : ['w.brewable_id = ?1', of.brewableId]
   const { results } = await db
     .prepare(
-      `${BREW_SELECT} WHERE ${where} ORDER BY w.id DESC
-       LIMIT ${Math.min(options.limit ?? 50, 200)}`,
+      `${BREW_SELECT} WHERE ${where} AND (?3 IS NULL OR w.user_id = ?3)
+       ORDER BY w.id DESC LIMIT ${Math.min(options.limit ?? 50, 200)}`,
     )
-    .bind(value, options.viewerId ?? null)
+    .bind(value, options.viewerId ?? null, options.byUserId ?? null)
     .all<BrewRow>()
   return results.map(toBrew)
 }

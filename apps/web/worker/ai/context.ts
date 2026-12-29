@@ -253,6 +253,36 @@ export function recipeLine(recipe: Recipe): string {
   }. Pours: ${pours}.`
 }
 
+/**
+ * A recipe in full for the model to adjust: the headline numbers, then a
+ * line for each pour with everything the machine is told about it.
+ */
+export function recipeDetail(recipe: Recipe): string[] {
+  return [
+    `${recipeHeadline(recipe)}${
+      recipe.rpm === null ? '' : `, grinder speed ${recipe.rpm} RPM`
+    }`,
+    ...recipe.pours.map((pour, index) => {
+      const agitated = [
+        pour.agitateBefore ? 'before' : null,
+        pour.agitateAfter ? 'after' : null,
+      ]
+        .filter(Boolean)
+        .join(' and ')
+      return `${index + 1}. ${pour.volumeMl} ml at ${pour.temperatureC} C, ${
+        pour.flowRateMlPerS
+      } ml/s, ${pour.pattern}${
+        agitated ? `, agitated ${agitated}` : ''
+      }, then ${pour.pauseS} s`
+    }),
+    ...(recipe.bypass
+      ? [
+          `Bypass: ${recipe.bypass.volumeMl} ml at ${recipe.bypass.temperatureC} C added to the cup afterwards (kept as it is).`,
+        ]
+      : []),
+  ]
+}
+
 /** The evidence the browser sent, as lines for the model. */
 export function officialLines(
   evidence: DraftEvidence[],

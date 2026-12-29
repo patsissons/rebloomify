@@ -53,8 +53,11 @@ interface RemixBase {
   coffee: Coffee
   /** How saving stores the result. */
   from:
-    /** A new iteration based on a stored one. */
-    | { baseId: string }
+    /**
+     * A new iteration based on a stored one. Its notes, where they are to
+     * hand, start off what a draft is told about how it tasted.
+     */
+    | { baseId: string; message?: string }
     /** A new iteration based on an xBloom recipe, stored on saving. */
     | { entryId: number }
     | { shareUrl: string }
@@ -99,7 +102,7 @@ export function RemixPage() {
         authorName: iteration.authorName,
         title: `${iterationLabel(iteration)} for ${brewableLabel(brewable)}`,
         coffee: coffeeOf(brewable),
-        from: { baseId: iteration.id },
+        from: { baseId: iteration.id, message: iteration.message },
       }}
     />
   )
@@ -378,6 +381,18 @@ function RemixEditor({ base }: { base: RemixBase }) {
   })
   // A coffee already here, picked on the form: the recipe is saved for it.
   const [brewableId, setBrewableId] = useState<string | null>(null)
+  // A draft adjusts the recipe the editor started from, unless that was
+  // only the starter recipe of a new one.
+  const adjusts = base.from !== 'scratch' && !('brewableId' in base.from)
+  // A stored recipe has notes, and brews by this person, to tell a draft.
+  const draftNotesOf =
+    base.from === 'scratch'
+      ? null
+      : 'baseId' in base.from
+        ? { iterationId: base.from.baseId, message: base.from.message ?? '' }
+        : 'editId' in base.from
+          ? { iterationId: base.from.editId, message: base.from.message }
+          : null
   const [photo, setPhotoOnly] = useState<string | null>(null)
   // The part of the photo to show. A different photo starts uncropped.
   const [photoCrop, setPhotoCrop] = useState<PhotoCrop | null>(null)
@@ -613,6 +628,8 @@ function RemixEditor({ base }: { base: RemixBase }) {
               coffee={coffee}
               tea={tea}
               doseG={recipe.doseG}
+              base={adjusts ? base.recipe : undefined}
+              notesFrom={draftNotesOf ?? undefined}
               // Its own step, so Undo brings back the recipe it replaced.
               onDraft={(draft) => setRecipe(draft, { separate: true })}
             />

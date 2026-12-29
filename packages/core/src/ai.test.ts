@@ -4,11 +4,14 @@ import {
   AI_MODELS,
   aiModelChoiceSchema,
   DEFAULT_AI_MODELS,
+  DRAFT_NOTES_MAX,
+  draftNotesFrom,
   draftRecipeRequestSchema,
   draftToRecipe,
   labelScanSchema,
   setAiModelsSchema,
 } from './ai'
+import { STARTER_RECIPE } from './iterations'
 import { isWaterBalanced, studioRangeIssues, totalPourVolumeMl } from './recipe'
 
 const pour = (volumeMl: number, temperatureC: number, extra = {}) => ({
@@ -149,6 +152,101 @@ describe('draftRecipeRequestSchema', () => {
     expect(
       draftRecipeRequestSchema.parse({ roaster: ' Bright Side ', name: '' }),
     ).toMatchObject({ kind: 'coffee', roaster: 'Bright Side', name: null })
+  })
+
+  it('takes what the person wrote, up to a limit, and nothing as none', () => {
+    const coffee = { name: 'Harvest Moon' }
+    expect(draftRecipeRequestSchema.parse(coffee)).toMatchObject({
+      givenNotes: null,
+      base: null,
+    })
+    expect(
+      draftRecipeRequestSchema.parse({ ...coffee, givenNotes: '  \n ' })
+        .givenNotes,
+    ).toBeNull()
+    expect(
+      draftRecipeRequestSchema.parse({ ...coffee, givenNotes: ' Too sour. ' })
+        .givenNotes,
+    ).toBe('Too sour.')
+    expect(
+      draftRecipeRequestSchema.safeParse({
+        ...coffee,
+        givenNotes: 'x'.repeat(DRAFT_NOTES_MAX),
+      }).success,
+    ).toBe(true)
+    expect(
+      draftRecipeRequestSchema.safeParse({
+        ...coffee,
+        givenNotes: 'x'.repeat(DRAFT_NOTES_MAX + 1),
+      }).success,
+    ).toBe(false)
+  })
+
+  it('takes a recipe to adjust, which must be a recipe', () => {
+    const coffee = { name: 'Harvest Moon' }
+    expect(
+      draftRecipeRequestSchema.parse({ ...coffee, base: STARTER_RECIPE }).base,
+    ).toEqual(STARTER_RECIPE)
+    expect(
+      draftRecipeRequestSchema.safeParse({ ...coffee, base: { doseG: 15 } })
+        .success,
+    ).toBe(false)
+  })
+})
+
+describe('draftNotesFrom', () => {
+  const day = (date: string) => Date.parse(`${date}T23:30:00Z`)
+  const brews = [
+    { rating: 2, notes: ' Sour,\n thin ', brewedAt: day('2026-12-12') },
+    { rating: null, notes: '', brewedAt: day('2026-12-11') },
+    { rating: null, notes: 'Better cold', brewedAt: day('2026-12-10') },
+    { rating: 4, notes: '', brewedAt: day('2026-12-09') },
+  ]
+
+  it('gives the recipe’s notes, then each brew that says something', () => {
+    expect(
+      draftNotesFrom({ message: ' Finer grind\nthan before ', brews }),
+    ).toBe(
+      [
+        'Notes on the recipe: Finer grind than before',
+        'Brew on 2026-12-12, rated 2 of 5: Sour, thin',
+        'Brew on 2026-12-10, not rated: Better cold',
+        'Brew on 2026-12-09, rated 4 of 5',
+      ].join('\n'),
+    )
+  })
+
+  it('is empty when there is nothing to say', () => {
+    expect(draftNotesFrom({})).toBe('')
+    expect(draftNotesFrom({ message: '  ', brews: [brews[1]!] })).toBe('')
+    expect(draftNotesFrom({ message: 'Just this' })).toBe(
+      'Notes on the recipe: Just this',
+    )
+  })
+
+  it('keeps to the limit by dropping the oldest brews first', () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      rating: 3,
+      notes: `brew ${index} ${'x'.repeat(300)}`,
+      brewedAt: day('2026-12-12') - index * 86_400_000,
+    }))
+    const text = draftNotesFrom({ message: 'Kept', brews: many })
+    expect(text.length).toBeLessThanOrEqual(DRAFT_NOTES_MAX)
+    expect(text).toContain('Notes on the recipe: Kept')
+    expect(text).toContain('brew 0 ')
+    expect(text).not.toContain('brew 9 ')
+    // Whole lines only: the last one is not cut off.
+    expect(text.endsWith('x'.repeat(300))).toBe(true)
+    expect(draftNotesFrom({ message: 'y'.repeat(50) }, 20)).toHaveLength(20)
+  })
+
+  it('offers at most ten brews', () => {
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      rating: 3,
+      notes: `n${index}`,
+      brewedAt: day('2026-12-12'),
+    }))
+    expect(draftNotesFrom({ brews: many }).split('\n')).toHaveLength(10)
   })
 })
 
